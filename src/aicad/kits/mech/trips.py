@@ -98,6 +98,7 @@ class Trips(Declaration):
     its homing's), `seek_only`, `homing` the controller's homing (a `cnc.Homing`, as `trips_ok` checked it)."""
 
     measured_by = Measured("aicad.kits.mech.kernel.trips_measured:run_trips")
+    scope = "assembly"
     settles_pressed = "aicad.kits.mech.kernel.trips_measured:sweep_pressed"
 
     switch: object = None

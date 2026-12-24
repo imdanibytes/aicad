@@ -105,7 +105,7 @@ def _wait(root: Path, job_id: int) -> jobs.Job:
 def test_async_returns_at_once_and_the_job_passes_with_the_run_s_records(project, capsys):
     _hold(project)
     code, out = _cli(capsys, "run", "build", "parts/hold.py", "--async")
-    assert code == 0 and out.startswith("job 1 started: build on parts/hold.py at fast (aicad jobs show 1")
+    assert code == 0 and out.startswith("job 1 started: build on parts/hold.py at edit (aicad jobs show 1")
     job = jobs.find(project, 1)
     assert job.state == jobs.RUNNING and job.record["argv"][:3] == ["run", "build", "parts/hold.py"]
     code, out = _cli(capsys, "jobs")
@@ -118,7 +118,7 @@ def test_async_returns_at_once_and_the_job_passes_with_the_run_s_records(project
     plain = json.loads(out)["steps"]
     drop = lambda steps: [{k: v for k, v in s.items() if k != "up_to_date"} for s in steps]
     assert drop(job.record["steps"]) == drop(plain)  # the second run is up to date: the job's run was cached
-    assert "> build: parts/hold.py at fast" in (job.dir / jobs.LOG).read_text()
+    assert "> build: parts/hold.py at edit" in (job.dir / jobs.LOG).read_text()
 
 
 def test_a_failing_task_fails_with_its_exit_and_its_first_failure(project, capsys):
@@ -486,7 +486,7 @@ def test_the_mcp_run_tool_starts_a_job_and_shares_it_with_the_cli(project, capsy
     result = _call(tools.run, task="build", target="parts/hold.py", root=str(project), async_=True)
     reply = result.structured_content
     assert not result.is_error and reply["started"] and reply["job"]["id"] == 1 and reply["job"]["state"] == "running"
-    assert result.content[0].text.startswith("job 1 started: build on parts/hold.py at fast")
+    assert result.content[0].text.startswith("job 1 started: build on parts/hold.py at edit")
     # the same run from the CLI (its key is the tool's): the running job, not a second one
     code, out = _cli(capsys, "run", "build", "parts/hold.py", "--async")
     assert code == 0 and out.startswith("job 1 already running")

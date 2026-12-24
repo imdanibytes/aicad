@@ -380,7 +380,7 @@ def test_fuzz_a_filtered_build_runs_exactly_the_kept_checks_as_the_full_build_do
 def test_aicad_build_only_is_partial_and_exits_3_when_what_ran_passed(project, capsys):
     code, out = _run(capsys, "build", "parts/kit.py", "--only", "reach", "--only", "min_wall", "--no-skills")
     assert code == PARTIAL_EXIT == 3
-    assert out.splitlines()[1] == "partial — 2 of 4 checks run (--only reach,min_wall), 2 checks passed at fast"
+    assert out.splitlines()[1] == "partial — 2 of 4 checks run (--only reach,min_wall), 2 checks passed at edit"
     code, out = _run(capsys, "build", "parts/kit.py", "--skip", "min", "--checks", "--no-skills")
     assert code == 3
     assert [row.split("  pass  ")[1].split("  ")[0] for row in out.splitlines()[2:]] == [
@@ -390,7 +390,7 @@ def test_aicad_build_only_is_partial_and_exits_3_when_what_ran_passed(project, c
 def test_aicad_build_only_exits_1_when_what_ran_failed(project, capsys):
     code, out = _run(capsys, "build", "parts/kit.py", "--only", "cables_ok", "-o", "slack=1mm", "--no-skills")
     assert code == 1
-    assert out.splitlines()[1] == "FAILED — 2 of 4 checks run (--only cables_ok), 1 check passed at fast, 1 failed"
+    assert out.splitlines()[1] == "FAILED — 2 of 4 checks run (--only cables_ok), 1 check passed at edit, 1 failed"
 
 
 def test_aicad_build_json_says_partial_and_not_ok(project, capsys):
@@ -507,7 +507,7 @@ def test_the_mcp_build_takes_only_and_skip(tools, project, capsys):
         "only": ["cables_ok", "reach"], "skip": ["cables_ok slack"], "run": 2, "of": 4, "passed": True}
     text = result.content[0].text.splitlines()
     assert text[0] == ("build partial — 2 of 4 checks run (--only cables_ok,reach --skip cables_ok slack), 2 checks passed "
-                       "at fast")
+                       "at edit")
     expected = json.loads(_run(capsys, "build", "parts/kit.py", "--only", "cables_ok,reach", "--skip", "cables_ok slack",
                                "--json")[1])
     assert [c["name"] for c in reply["checks"]] == [c["name"] for c in expected["checks"]]

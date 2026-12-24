@@ -42,6 +42,10 @@ class Declaration:
     # measures each check at its heaviest form at or below it, and leaves out one whose lightest is above it
     # (`build_order` and the analysis kits' declarations are heavy alone)
     levels: ClassVar[tuple] = ("fast",)
+    # what it is about: one "part", one "joint" (two parts that meet, a screw through them), or an "assembly" (how its
+    # parts work together: a motion, stiffness, a belt, the wiring). A build after an edit (`--level edit`) measures the
+    # first two, and says the third is still to run
+    scope: ClassVar[str] = "part"
     # W3 (Decision 24): the "module:function" that settles a sweep's `pressed` pairs where this declaration is among
     # the same checks(): `settle(node, sweep, declared, measure) -> CheckResult` (a limit switch's trips_ok)
     settles_pressed: ClassVar[str] = ""
@@ -157,6 +161,7 @@ class StackCheck(Declaration):
     in the checking part's frame (`kernel.measure._stack_check`); `within`, it lies inside the level instead."""
 
     measured_by = Measured("aicad.kernel.measure:run_stack_check", names="aicad.kernel.measure:name_stack")
+    scope = "joint"
 
     stack: object = None
     layer: str = ""
@@ -171,12 +176,13 @@ class StackCheck(Declaration):
 @dataclass(frozen=True, eq=False)
 class Check(Declaration):
     measured_by = Measured("aicad.kernel.measure:run_check", guarded=False)  # its function is the user's
+    scope = "part"
 
     ok: bool = False
     measured: object = None
     expected: object = None
     # a failed check's message ends ": <fix>"; a passed one's message is its `note`, else "measured <measured>,
-    # expected <expected>", else "passed" (G1: a kit's analytic checks, `aicad.kits.mech.check_of`)
+    # expected <expected>", else "passed" (G1: a kit's analytic checks, `aicad.checks.check_of`)
     fix: str | None = field(default=None, kw_only=True)
     note: str | None = field(default=None, kw_only=True)
 

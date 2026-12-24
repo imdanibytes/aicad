@@ -79,7 +79,8 @@ def test_ping(client):
 
 @pytest.mark.parametrize("overrides", [None, {"wall": "3mm", "pcb.thickness": "2mm"}])
 def test_a_worker_build_equals_the_in_process_build(client, enclosure, overrides):
-    local = build_file("parts/enclosure.py", root=enclosure, overrides=overrides, cache=BuildCache(None))
+    local = build_file("parts/enclosure.py", root=enclosure, overrides=overrides, cache=BuildCache(None),
+                       level="edit")
     remote = client.build("parts/enclosure.py", overrides=overrides, root=str(enclosure))
     assert remote["result"] == local.to_dict()
     assert remote["text"] == format_result(local, root=enclosure)
@@ -296,7 +297,7 @@ def test_keyboard_interrupt_still_propagates(worker_project):
 def test_sys_exit_through_the_worker_is_the_same_user_code_error_without_a_restart(client, worker_project):
     pid = client.ping()["pid"]
     for target in (f"{QUITTER}:Quitter", f"{QUITTER}:CheckQuitter", "parts/exits_on_import.py"):
-        local = build_file(target, root=worker_project)
+        local = build_file(target, root=worker_project, level="edit")
         reply = client.build(target, root=str(worker_project))
         codes = [d["code"] for d in reply["result"]["diagnostics"]] + [c["code"] for c in reply["result"]["checks"]]
         assert "kernel-crash" not in codes and "user-code-error" in codes

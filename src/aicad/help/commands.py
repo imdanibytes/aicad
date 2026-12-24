@@ -22,10 +22,11 @@ SKIP_HELP = ("do not run the checks (and card rules) whose names, or the functio
 
 NO_SKILLS_HELP = ("leave the skills block (each skill's Check items) and the cards block out of the text; the JSON "
                   "keeps \"skills\" and \"cards\" (aicad test's text never has the blocks)")
-LEVEL_HELP = ("the check level (aicad help levels): fast (the default) runs each check's cheap, coarse form; medium "
-              "a closer one; heavy the exact, pedantic one (the full sweeps, build_order, the analyses), each check "
+LEVEL_HELP = ("the check level (aicad help levels): edit (the default) runs the checks about one part or one joint; fast "
+              "every check, in its cheap, coarse form; medium a closer one; heavy the exact, pedantic one (the full sweeps, build_order, the analyses), each check "
               "at its heaviest form at or below the level. A lower level may miss a problem, never invents one; "
               "the counts line says the level and the line under it what a heavier one would still check")
+TEST_LEVEL_HELP = LEVEL_HELP.replace("edit (the default)", "edit").replace("; fast every", "; fast (the default) every")
 READ_LEVEL_HELP = "with --checks: the check level they run at (aicad help levels; default fast)"
 ON_HELP = ("run only the checks declared on these parts and below, comma-separated or repeated paths, full or "
            "relative to the root (--on engine.lubrication; a pattern's name, every instance's: --on engine.blocks); "

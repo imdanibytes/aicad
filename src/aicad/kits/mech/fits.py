@@ -134,6 +134,7 @@ class FitsOk(Declaration):
     children read against their mates (`aicad.kits.mech.kernel.fits_measured`)."""
 
     measured_by = Measured("aicad.kits.mech.kernel.fits_measured:run_fits_ok")
+    scope = "joint"
 
     material_reads = ("expansion",)
 

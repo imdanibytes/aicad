@@ -86,6 +86,7 @@ class ControllerOk(Declaration):
     `Board` below it with `<letter>_step` ports) and the `firmware` row's name."""
 
     measured_by = Measured("aicad.kits.cnc.kernel.controller_measured:run_controller")
+    scope = "assembly"
 
     machine: object = None
     board: object = None

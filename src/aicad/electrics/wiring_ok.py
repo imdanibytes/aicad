@@ -90,6 +90,7 @@ class WiringRule(Declaration):
     every cable below the root), so the check cache never stores a result they could change."""
 
     measured_by = Measured("aicad.electrics.kernel.wiring_measured:run_wiring")
+    scope = "assembly"
 
     machine: object = None
     rule: str = ""

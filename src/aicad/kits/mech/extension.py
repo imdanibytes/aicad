@@ -495,6 +495,7 @@ class SpringsOk(Declaration):
     as `turns_ok`' sweep solves it."""
 
     measured_by = Measured("aicad.kits.mech.kernel.springs_measured:run_springs_ok")
+    scope = "assembly"
 
     members: tuple = ()
     poses: tuple = ()

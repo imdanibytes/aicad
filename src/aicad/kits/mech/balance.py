@@ -77,6 +77,7 @@ class BalanceOk(Declaration):
     `loads` stated, `followers` solved at each pose."""
 
     measured_by = Measured("aicad.kits.mech.kernel.balance_measured:run_balance")
+    scope = "assembly"
 
     motions: tuple = ()
     poses: tuple = ()
@@ -125,6 +126,7 @@ class DrivesAny(Declaration):
     or at `accel` (linear); `drag` a `FanLaw`; `loads` stated; read at each of `poses` (`(q, label)`)."""
 
     measured_by = Measured("aicad.kits.mech.kernel.balance_measured:run_drives_any")
+    scope = "assembly"
 
     motor: object = None
     motions: tuple = ()

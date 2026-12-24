@@ -110,6 +110,7 @@ class Holds(Declaration):
     the defaults), `deflection` (a limit, or None)."""
 
     measured_by = Measured("aicad.structure.kernel.structure_measured:run_holds")
+    scope = "assembly"
 
     path: tuple = ()
     loads: tuple | None = None

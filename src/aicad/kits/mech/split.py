@@ -109,6 +109,7 @@ class SplitBore(Declaration):
     `start` to `end` (mm, the assembly's own axes), its diameter `d` (mm), and the kit call's name `call`."""
 
     measured_by = Measured("aicad.kits.mech.kernel.split_bores:run")
+    scope = "joint"
 
     a: object = None
     b: object = None

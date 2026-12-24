@@ -85,11 +85,11 @@ def _step_text(out: str) -> list[str]:
 def test_run_build_prints_what_aicad_build_prints_and_exits_as_it(project, capsys):
     built, build_out = _run(capsys, "build", "parts/kit.py", "--no-skills", "--checks")
     ran, run_out = _run(capsys, "run", "build", "--no-skills", "--checks")
-    assert run_out.splitlines()[0] == "> build: parts/kit.py at fast"
+    assert run_out.splitlines()[0] == "> build: parts/kit.py at edit"
     assert ran == built == 0 and _step_text(run_out) == build_out.splitlines()
     code, reply = _json(capsys, "run", "build")
     _, build = _json(capsys, "build", "parts/kit.py")
-    assert code == 0 and reply["steps"][0]["build"]["ok"] and reply["steps"][0]["build"]["level"] == "fast"
+    assert code == 0 and reply["steps"][0]["build"]["ok"] and reply["steps"][0]["build"]["level"] == "edit"
     assert reply["steps"][0]["build"]["failed_checks"] == sum(c["status"] != "pass" for c in build["checks"])
     code, reply = _json(capsys, "run", "verify", "-o", "wall=3mm")
     built, build = _json(capsys, "build", "parts/kit.py", "--level", "heavy", "-o", "wall=3mm")
@@ -175,7 +175,7 @@ def test_dry_run_and_the_list_print_the_build_lines(project, capsys):
     assert "  verify   built-in  a pass of the design: every check at its exact form" in lines
     walls = next(i for i, line in enumerate(lines) if line.startswith("  walls "))
     assert lines[walls].split() == ["walls", "the", "walls", "alone"]  # no built-in mark
-    assert lines[walls + 1].strip() == "aicad build parts/kit.py --only min_wall"
+    assert lines[walls + 1].strip() == "aicad build parts/kit.py --level fast --only min_wall"
     code, reply = _json(capsys, "run")
     names = [t["name"] for t in reply["tasks"]]
     assert names == ["build", "check", "verify", "fab", "walls", "thin", "release", "twice"]

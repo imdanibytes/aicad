@@ -960,6 +960,7 @@ class WoodJoint(Declaration):
     `kind` (`"wood.mortise_tenon"` ...), its parts `a` and `b`, and its `meeting` node."""
 
     measured_by = Measured("aicad.kits.wood.kernel.wood_checks:run_joint")
+    scope = "joint"
 
     call: str = ""
     kind: str = ""
@@ -984,6 +985,7 @@ class WoodMovement(Declaration):
     (mm). Naming a board here holds it flat: its `wood-cup` warning is dropped."""
 
     measured_by = Measured("aicad.kits.wood.kernel.wood_checks:run_movement")
+    scope = "joint"
 
     board: object = None
     held_by: tuple = ()

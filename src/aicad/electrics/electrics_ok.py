@@ -94,6 +94,7 @@ class ElectricsRule(Declaration):
     `machine`'s tree that its circuits reach, so the check cache keys the result on them too (`CheckStore._above`)."""
 
     measured_by = Measured("aicad.electrics.kernel.electrics_measured:run_electrics")
+    scope = "assembly"
 
     machine: object = None
     rule: str = ""

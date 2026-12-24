@@ -229,7 +229,7 @@ def test_mcp_and_actions_take_the_format():
     assert "fab" in (actions.__doc__ or "")
     assert actions.run_level("export", {"format": "FAB"}) == "heavy"
     assert actions.run_level("export", {"format": "step"}) == "fast"
-    assert actions.run_level("build", {"format": "fab"}) == "fast"
+    assert actions.run_level("build", {"format": "fab"}) == "edit"
 
 
 # --- the review leftovers ------------------------------------------------------------------------------------

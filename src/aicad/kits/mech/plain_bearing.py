@@ -522,6 +522,7 @@ class OilHolesOk(Declaration):
     read against the housing's feed (`aicad.kits.mech.kernel.oil_holes_measured`)."""
 
     measured_by = Measured("aicad.kits.mech.kernel.oil_holes_measured:run_oil_holes_ok")
+    scope = "joint"
 
     def default_name(self) -> str:
         return "oil_holes_ok"

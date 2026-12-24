@@ -274,6 +274,7 @@ class StyleOk(Declaration):
     from the palette, and the `safety` devices that may wear the brand's safety colours."""
 
     measured_by = Measured("aicad.kits.brand.kernel.brand_style:measure_style")
+    scope = "assembly"
 
     product: object = None
     brand: Brand | None = None

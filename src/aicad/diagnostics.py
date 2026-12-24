@@ -14,7 +14,7 @@ from aicad.process import PROCESSES, processes
 from aicad.refs.tags import Tag
 from aicad.core.wording import and_list, count_text as _count
 from aicad.check_index import ago
-from aicad.levels import NAMES as CHECK_LEVELS
+from aicad.levels import NAMES as CHECK_LEVELS, Level
 from aicad.tasks import level_run
 
 # The version of the structured output (`BuildResult.to_dict()` and every
@@ -890,8 +890,8 @@ def above_text(above, root=None, target: str | None = None, overrides=None) -> s
 
 def _heavier_form(form: str | None, level: str | None) -> bool:
     """Whether a result measured at `form` was produced by a form heavier than the run's `level` (a heavier
-    result replayed for a lighter run: check levels)."""
-    return form in CHECK_LEVELS and level in CHECK_LEVELS and CHECK_LEVELS.index(form) > CHECK_LEVELS.index(level)
+    result replayed for a lighter run: check levels). A fast form is what a run at edit measures."""
+    return form in CHECK_LEVELS and level in CHECK_LEVELS and Level(form) > max(Level(level), Level.FAST)
 
 
 def format_result(result, root: str | os.PathLike | None = None, *, passed: bool = False, brief: bool = False) -> str:

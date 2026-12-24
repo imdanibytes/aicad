@@ -66,6 +66,7 @@ class Poses(Declaration):
     point"); `posed` `(name, Moved)` of each pose given a name. Measured by `aicad.kits.mech.kernel.poses_measured`."""
 
     measured_by = Measured("aicad.kits.mech.kernel.poses_measured:run_poses")
+    scope = "assembly"
     levels = ("fast", "heavy")
 
     sweeps: tuple = ()
@@ -417,6 +418,7 @@ class Every(Declaration):
     `aicad.kits.mech.kernel.every_measured`: analytic, so fast alone."""
 
     measured_by = Measured("aicad.kits.mech.kernel.every_measured:run_every")
+    scope = "assembly"
 
     space: Space | None = field(default=None, compare=False)
     test: object = field(default=None, compare=False)

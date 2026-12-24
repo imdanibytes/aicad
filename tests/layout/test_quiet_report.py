@@ -121,7 +121,7 @@ def test_the_cli_build_and_test_take_checks(project, capsys):
     assert main(["build", "parts/plate.py"]) == 1
     quiet = capsys.readouterr().out.splitlines()
     status = quiet[1]  # the tree's one line, then the counts line
-    assert status == "FAILED — 2 checks passed at fast, 1 failed, 1 warning", quiet
+    assert status == "FAILED — 2 checks passed at edit, 1 failed, 1 warning", quiet
     assert not any("  pass  " in line for line in quiet)
     assert main(["build", "parts/plate.py", "--checks"]) == 1
     loud = capsys.readouterr().out.splitlines()
@@ -151,7 +151,7 @@ def test_the_mcp_build_and_test_take_checks(project):
         quiet = anyio.run(lambda: tools.build(file="parts/plate.py")).content[0].text.splitlines()
         loud = anyio.run(lambda: tools.build(file="parts/plate.py", checks="all")).content[0].text.splitlines()
         tested = anyio.run(lambda: tools.test(checks="all")).content[0].text.splitlines()
-    assert quiet[0] == "build FAILED — 2 checks passed at fast, 1 failed, 1 warning"
+    assert quiet[0] == "build FAILED — 2 checks passed at edit, 1 failed, 1 warning"
     assert not any("  pass  " in line for line in quiet)
     assert sum("  pass  " in line for line in loud) == 2
     assert sum("  pass  " in line for line in tested) == 2

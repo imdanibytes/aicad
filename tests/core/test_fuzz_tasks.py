@@ -82,7 +82,7 @@ def test_fuzz_a_plan_puts_each_dependency_first_once_or_names_the_cycle(graph):
 KEYS = ("description", "target", "level", "only", "skip", "on", "fail_fast", "timeout", "overrides", "depends",
         "export", "levels", "")
 VALUES = st.one_of(
-    st.sampled_from(["fast", "medium", "heavy", "exact", "fab", "step", "gcode", "90s", "20min", "2h", "0", "-1",
+    st.sampled_from(["edit", "fast", "medium", "heavy", "exact", "fab", "step", "gcode", "90s", "20min", "2h", "0", "-1",
                      "soon", "", "parts/a.py", "verify", "a", "build"]),
     st.booleans(), st.integers(-5, 5000), st.floats(allow_nan=True, allow_infinity=True),
     st.lists(st.sampled_from(["verify", "a", "b", "walls_ok", "", "zz"]), max_size=3),
@@ -110,7 +110,7 @@ def test_fuzz_a_tasks_table_reads_or_is_refused_as_bad_profile(table):
     for name, task in tasks.items():
         assert all(d in tasks for d in task.depends)
         assert plan(tasks, name)[-1] is task
-        assert task.level in ("fast", "medium", "heavy")
+        assert task.level in ("edit", "fast", "medium", "heavy")
         assert task.export != "fab" or task.level == "heavy"
 
 
@@ -118,10 +118,10 @@ PREFIXES = st.none() | st.lists(st.sampled_from(["min_wall", "turns", "oil", "ki
 PARAMS = st.dictionaries(st.sampled_from(["x_pos", "y_pos", "wall"]), st.sampled_from(["1mm", "2mm", "3"]), max_size=3)
 
 
-@given(st.builds(Task, st.just("t"), level=st.sampled_from(["fast", "medium", "heavy"]),
+@given(st.builds(Task, st.just("t"), level=st.sampled_from(["edit", "fast", "medium", "heavy"]),
                  only=st.tuples(st.sampled_from(["a", "b"])), fail_fast=st.booleans(),
                  timeout=st.none() | st.floats(0, 1e4), overrides=PARAMS, export=st.sampled_from([None, FAB, "step"])),
-       st.none() | st.sampled_from(["fast", "medium", "heavy"]), PREFIXES, PREFIXES, PREFIXES,
+       st.none() | st.sampled_from(["edit", "fast", "medium", "heavy"]), PREFIXES, PREFIXES, PREFIXES,
        st.none() | st.just(True), st.none() | st.floats(0, 1e4), PARAMS)
 def test_fuzz_the_line_s_flags_win_over_a_task_s_fields(task, level, only, skip, on, fail_fast, timeout, overrides):
     run = with_flags(task, level=level, only=only, skip=skip, on=on, fail_fast=fail_fast, timeout=timeout,

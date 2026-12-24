@@ -27,6 +27,7 @@ class BeltRule(Declaration):
     `aicad.kits.mech.kernel.belt_measured`."""
 
     measured_by = Measured("aicad.kits.mech.kernel.belt_measured:run_belt_rule")
+    scope = "assembly"
 
     belt: object = None
     rule: str = ""

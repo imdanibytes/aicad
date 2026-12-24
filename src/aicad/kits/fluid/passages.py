@@ -108,6 +108,7 @@ class Passages(Declaration):
     adds a leak's trail as waypoints, each with the part it lies on, as the result's `measured`."""
 
     measured_by = Measured("aicad.kits.fluid.kernel.fluid_checks:run_passages")
+    scope = "assembly"
     levels = ("fast", "medium", "heavy")
     typical_seconds: ClassVar[float] = CHAMBERS_SECONDS
 

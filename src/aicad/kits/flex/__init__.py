@@ -1024,6 +1024,7 @@ class FlexCheck(Declaration):
     one)."""
 
     measured_by = Measured("aicad.kits.flex.kernel.flexures:run")
+    scope = "part"
 
     kind: str = "stress"
     cycles: float = 1e5

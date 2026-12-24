@@ -431,6 +431,7 @@ class GrownOk(Declaration):
     the margin. Measured by `aicad.kernel.grow.check`."""
 
     measured_by = Measured("aicad.kernel.grow.check:run_grown_ok")
+    scope = "part"
 
     grow: object = None
 

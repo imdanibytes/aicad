@@ -50,29 +50,29 @@ def graded_wall(t=None, *, name=None):
 # --- levels and forms ---------------------------------------------------------------------------------------------
 
 
-def test_the_levels_are_ordered_fast_medium_heavy_and_parse_from_their_names():
-    assert LEVELS == (Level.FAST, Level.MEDIUM, Level.HEAVY)
-    assert Level.FAST < Level.MEDIUM < Level.HEAVY and Level.HEAVY >= "medium" and not Level.MEDIUM > "heavy"
+def test_the_levels_are_ordered_and_parse_from_their_names():
+    assert LEVELS == (Level.EDIT, Level.FAST, Level.MEDIUM, Level.HEAVY)
+    assert Level.EDIT < Level.FAST < Level.MEDIUM < Level.HEAVY and Level.HEAVY >= "medium" and not Level.MEDIUM > "heavy"
     assert parse(" Heavy ") is Level.HEAVY and str(parse("fast")) == "fast" and json.dumps(Level.MEDIUM) == '"medium"'
     with pytest.raises(AicadError) as err:
         parse("slow")
-    assert err.value.code == "bad-check-args" and "fast, medium, heavy" in str(err.value)
+    assert err.value.code == "bad-check-args" and "edit, fast, medium, heavy" in str(err.value)
 
 
 def test_a_check_runs_at_its_heaviest_form_at_or_below_the_level():
     plain, heavy, graded, medium = MinWall(), HeavyWall(), GradedWall(), MediumWall()
-    assert forms(plain) == (Level.FAST,) and forms(GradedWall) == LEVELS
-    assert [form_at(plain, lv) for lv in LEVELS] == [Level.FAST] * 3  # fast alone: the same at every level
-    assert [form_at(heavy, lv) for lv in LEVELS] == [None, None, Level.HEAVY]  # heavy alone: only at heavy
-    assert [form_at(graded, lv) for lv in LEVELS] == list(LEVELS)
-    assert [form_at(medium, lv) for lv in LEVELS] == [None, Level.MEDIUM, Level.HEAVY]
+    assert forms(plain) == (Level.FAST,) and forms(GradedWall) == LEVELS[1:]
+    assert [form_at(plain, lv) for lv in LEVELS] == [Level.FAST] * 4  # fast alone: the same at every level
+    assert [form_at(heavy, lv) for lv in LEVELS] == [None, None, None, Level.HEAVY]  # heavy alone: only at heavy
+    assert [form_at(graded, lv) for lv in LEVELS] == [Level.FAST, *LEVELS[1:]]  # at edit, its fast form
+    assert [form_at(medium, lv) for lv in LEVELS] == [None, None, Level.MEDIUM, Level.HEAVY]
     assert lowest(heavy) is Level.HEAVY and lowest(medium) is Level.MEDIUM and sits_at(medium) is Level.MEDIUM
 
 
 def test_runs_at_moves_a_check_and_runs_its_heaviest_form_from_there_up():
     up, down = MinWall(runs_at="heavy"), GradedWall(runs_at="fast")
-    assert [form_at(up, lv) for lv in LEVELS] == [None, None, Level.FAST]
-    assert [form_at(down, lv) for lv in LEVELS] == [Level.HEAVY] * 3
+    assert [form_at(up, lv) for lv in LEVELS] == [None, None, None, Level.FAST]
+    assert [form_at(down, lv) for lv in LEVELS] == [None] + [Level.HEAVY] * 3
     assert lowest(down) is Level.HEAVY and sits_at(up) is Level.HEAVY
 
 
@@ -493,18 +493,18 @@ def _run(capsys, *argv) -> tuple[int, str]:
 
 def test_aicad_build_level_runs_the_heavier_checks(project, capsys):
     code, out = _run(capsys, "build", "parts/kit.py", "--no-skills")
-    assert code == 0 and "ok — 1 check passed at fast" in out and "heavy: 1 never run (thick)" in out
+    assert code == 0 and "ok — 1 check passed at edit" in out and "heavy: 1 never run (thick)" in out
     code, out = _run(capsys, "build", "parts/kit.py", "--no-skills", "--level", "heavy")
     assert code == 1 and "FAILED — 1 check passed at heavy, 1 failed" in out
     code, out = _run(capsys, "build", "parts/kit.py", "--no-skills")
-    assert code == 1 and "heavy: 1 current (1 failed: thick)" in out  # the current failure fails the fast build
+    assert code == 1 and "heavy: 1 current (1 failed: thick)" in out  # the current failure fails the build
     reply = json.loads(_run(capsys, "build", "parts/kit.py", "--json")[1])
-    assert reply["level"] == "fast" and reply["above"]["heavy"]["current"][0]["name"] == "thick"
+    assert reply["level"] == "edit" and reply["above"]["heavy"]["current"][0]["name"] == "thick"
 
 
 def test_aicad_build_on_and_an_unknown_path(project, capsys):
     code, out = _run(capsys, "build", "parts/kit.py", "--no-skills", "--on", "kit")
-    assert code == 3 and "partial — 1 of 1 check run (--on kit), 1 check passed at fast" in out
+    assert code == 3 and "partial — 1 of 1 check run (--on kit), 1 check passed at edit" in out
     code, out = _run(capsys, "build", "parts/kit.py", "--no-skills", "--on", "nope")
     assert code == 1 and "unknown-path" in out
 
@@ -544,7 +544,7 @@ def test_the_actions_take_a_level_and_on():
     action = ACTIONS["build"]
     params = validate("build", action, {"target": "x.py", "level": "medium", "on": ["a.b"]})
     assert params["level"] == "medium" and params["on"] == ["a.b"]
-    assert validate("build", action, {"target": "x.py"})["level"] == "fast"
+    assert validate("build", action, {"target": "x.py"})["level"] == "edit"
     with pytest.raises(WorkerError):
         validate("build", action, {"target": "x.py", "level": "slow"})
     assert run_level("export", {"format": "fab"}) == "heavy" and run_level("export", {"format": "stl"}) == "fast"

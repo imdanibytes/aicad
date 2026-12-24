@@ -5,4 +5,4 @@ enclosure  wall=2mm web=1.2mm usb_gap=0.5mm end_gap=3mm side_gap=8mm standoff=6m
   enclosure.plug  connector=USB_C clearance=0.3mm point=4.425mm counterbore=0mm  1 port
   enclosure.knob  radius=10mm height=15mm bore_depth=10mm  1 port
   enclosure.shaft_room  clear=0.5mm length=20mm  1 port
-ok — 13 checks passed at fast
+ok — 13 checks passed at edit

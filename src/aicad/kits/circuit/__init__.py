@@ -37,6 +37,7 @@ class StartsOk(Declaration):
     """`circuit.starts_ok(...)`: the function's own words."""
 
     measured_by = Measured("aicad.kits.circuit.kernel.starts_measured:measure_starts")
+    scope = "assembly"
 
     subject: object = None
     by: Quantity | None = None
@@ -57,6 +58,7 @@ class CircuitTempsOk(Declaration):
     """`circuit.temps_ok(...)`: the function's own words."""
 
     measured_by = Measured("aicad.kits.circuit.kernel.starts_measured:measure_temps")
+    scope = "assembly"
     keyed = False
 
     def default_name(self) -> str:

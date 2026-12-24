@@ -457,8 +457,8 @@ _CORE_TOPICS = (
      ("wiring to the pin: a port's pins, cores landed by role or wiring=, bridges and junctions, wiring_ok's rules, "
       "wiring.md, the wiring diagram and FluidNC's pins (the text of aicad help wiring)")),
     ("levels", "aicad.levels:levels_text",
-     "check levels: fast, medium and heavy, --level, runs_at=, --on, and what a build says above its level",
-     ("check levels: fast, medium and heavy forms of a check, aicad build --level, runs_at= on a declaration, --on, "
+     "check levels: edit, fast, medium and heavy, --level, runs_at=, --on, and what a build says above its level",
+     ("check levels: edit for what an edit touched, fast, medium and heavy forms of a check, aicad build --level, runs_at= on a declaration, --on, "
       "and the line a build prints for what a heavier level would still check (the text of aicad help levels)")),
     ("tasks", "aicad.tasks:tasks_text",
      "build tasks: a project's named builds in project.toml's [tasks], aicad run TASK, the built-in verify and fab",

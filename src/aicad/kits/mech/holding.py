@@ -161,6 +161,7 @@ class Folds(Declaration):
     checked)."""
 
     measured_by = Measured("aicad.kits.mech.kernel.linkage_checks:run_folds")
+    scope = "assembly"
 
     moves: tuple = ()
     at: float = 0.0

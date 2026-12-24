@@ -96,6 +96,7 @@ class FliesOk(OnMotor, Declaration):
     """`propeller.flies_ok(...)`: the function's own words."""
 
     measured_by = Measured("aicad.kits.propeller.kernel.propeller_measured:measure_flies")
+    scope = "joint"
 
     thrust: float = 0.0
     reserve: float = 2.0
@@ -109,6 +110,7 @@ class BladesOk(OnMotor, Declaration):
     """`propeller.blades_ok(...)`: the function's own words."""
 
     measured_by = Measured("aicad.kits.propeller.kernel.propeller_measured:measure_blades")
+    scope = "part"
 
     margin: float = 3.0
 

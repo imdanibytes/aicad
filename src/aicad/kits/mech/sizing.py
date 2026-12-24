@@ -47,6 +47,7 @@ class Drives(Declaration):
     (`expanded`)."""
 
     measured_by = Measured("aicad.kits.mech.kernel.sizing_measured:run_drives")
+    scope = "assembly"
     loading = Loading("aicad.kits.mech.kernel.drive_load:push")  # its peak force, which `holds_ok` adds up
 
     motor: object = None
@@ -97,6 +98,7 @@ class Sag(Declaration):
     `span` (or None: from its supports), `limit`, `share` (the rods carrying the load, or None)."""
 
     measured_by = Measured("aicad.kits.mech.kernel.sizing_measured:run_sag")
+    scope = "assembly"
 
     rod: object = None
     load: object = None
@@ -116,6 +118,7 @@ class Lifts(Declaration):
     mass), `arm` (or None: the horn's), `preload` (a force pressing the load down, or None)."""
 
     measured_by = Measured("aicad.kits.mech.kernel.sizing_measured:run_lifts")
+    scope = "assembly"
 
     servo: object = None
     load: object = None

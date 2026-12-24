@@ -223,7 +223,7 @@ def test_the_wall_bracket_text_ends_with_its_skills(tmp_path):
     assert code == 0, out
     lines = out.splitlines()
     block = skills_lines(json.loads(_cli("build", _bracket(tmp_path), "--json")[1])["skills"])
-    assert lines[-1 - len(block):] == ["ok — 5 checks passed at fast", *block]  # M2d Task 5 (sanctioned edit 8)
+    assert lines[-1 - len(block):] == ["ok — 5 checks passed at edit", *block]  # M2d Task 5 (sanctioned edit 8)
 
 
 def _vector(out: dict) -> list[float]:

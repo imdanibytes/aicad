@@ -87,6 +87,7 @@ class StiffnessOk(Declaration):
     adds the tool)."""
 
     measured_by = Measured("aicad.structure.kernel.stiffness_measured:run_stiffness_ok")
+    scope = "assembly"
     voice: ClassVar[Voice] = GENERIC
     end: ClassVar[str] = "aicad.structure.kernel.stiffness_loops:PointEnd"
 

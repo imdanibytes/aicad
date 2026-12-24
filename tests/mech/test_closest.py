@@ -83,17 +83,17 @@ def _run(capsys, *argv) -> tuple[int, str]:
 
 def test_aicad_build_prints_the_closest_line_under_the_counts(project, capsys):
     project()
-    code, out = _run(capsys, "build", "parts/rig.py", "--no-skills")
+    code, out = _run(capsys, "build", "parts/rig.py", "--level", "fast", "--no-skills")
     lines = out.splitlines()
     counts = next(i for i, line in enumerate(lines) if line.startswith("ok — "))
     [line] = [x for x in lines if x.startswith("turns(car): closest ")]
     assert lines.index(line) > counts
     assert line.startswith("turns(car): closest car and base, 1mm at ") or \
         line.startswith("turns(car): closest base and car, 1mm at "), line
-    code, out = _run(capsys, "build", "parts/rig.py", "--no-skills", "--json")
+    code, out = _run(capsys, "build", "parts/rig.py", "--level", "fast", "--no-skills", "--json")
     [check] = json.loads(out)["checks"]
     assert check["closest"]["distance"] == {"value": pytest.approx(1.0, abs=1e-6), "unit": "mm"}
-    code, out = _run(capsys, "build", "parts/rig.py", "--brief")
+    code, out = _run(capsys, "build", "parts/rig.py", "--level", "fast", "--brief")
     assert "closest car" not in out and "closest base" not in out  # --brief: counts, failures, warnings
 
 

@@ -931,6 +931,7 @@ class NailJoint(Declaration):
     through `a` into `b`, `skew` or square to their contact; `call` the kit call's name."""
 
     measured_by = Measured("aicad.kits.framing.kernel.framing_measured:run_nail")
+    scope = "joint"
 
     a: object = None
     b: object = None
@@ -950,6 +951,7 @@ class CutJoint(Declaration):
     """One `framing.notch` or `framing.trim` of the checking assembly (`aicad.kits.framing.kernel.framing_spans.run_cut`)."""
 
     measured_by = Measured("aicad.kits.framing.kernel.framing_spans:run_cut")
+    scope = "joint"
 
     kind: str = "notch"
     a: object = None
@@ -971,6 +973,7 @@ class TieJoint(Declaration):
     tying `a` to `b`, its legs the parts `on_a` and `on_b`."""
 
     measured_by = Measured("aicad.kits.framing.kernel.framing_measured:run_tie")
+    scope = "joint"
 
     a: object = None
     b: object = None
@@ -1039,6 +1042,7 @@ class Span(Declaration):
     (snow) or along the member (`on_plan=False`: a floor's)."""
 
     measured_by = Measured("aicad.kits.framing.kernel.framing_spans:run_span")
+    scope = "assembly"
 
     member: object = None
     supports: tuple = ()
@@ -1213,6 +1217,7 @@ class Uplift(Declaration):
     the anchors that tie it to them and on down `path` (pairs of members, each tied to the next)."""
 
     measured_by = Measured("aicad.kits.framing.kernel.framing_measured:run_uplift")
+    scope = "assembly"
 
     member: object = None
     supports: tuple = ()
@@ -1273,6 +1278,7 @@ class NailsHold(Declaration):
     of `size` through `a` into `b`) against `shear` and `withdrawal`, each a design force or a `Load`."""
 
     measured_by = Measured("aicad.kits.framing.kernel.framing_measured:run_nails_hold")
+    scope = "assembly"
 
     a: object = None
     b: object = None
@@ -1352,6 +1358,7 @@ class Racking(Declaration):
     `face`, over `shared` walls, against its sheathing's racking resistance."""
 
     measured_by = Measured("aicad.kits.framing.kernel.framing_measured:run_racking")
+    scope = "assembly"
 
     wall: object = None
     wind: Quantity | None = None

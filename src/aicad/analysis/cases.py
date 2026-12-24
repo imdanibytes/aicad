@@ -50,6 +50,10 @@ class InCase(Declaration):
         return tuple(str(f) for f in forms(self.inner) if f >= self.needs) or (str(self.needs),)
 
     @property
+    def scope(self) -> str:
+        return self.inner.scope
+
+    @property
     def analysis(self) -> bool:
         return self.inner.analysis
 
@@ -76,6 +80,7 @@ class Within(Declaration):
     analyses its value rests on run at, under which it is not read (a stand-in's value would be no answer)."""
 
     measured_by = Measured("aicad.analysis.kernel.cases_measured:within")
+    scope = "assembly"
     keyed = False
     limit: Requirement
     case: Case | None = None
@@ -111,6 +116,7 @@ class CaseHolds(Declaration):
     """That `case` says something the design can answer (`problems`: what is wrong with it, each in words)."""
 
     measured_by = Measured("aicad.analysis.kernel.cases_measured:case_holds")
+    scope = "part"
     keyed = False
     case: Case
     problems: tuple = ()

@@ -19,6 +19,7 @@ class FeetOk(Declaration):
     """`feet_ok(self)`'s declaration: `machine`, the assembly standing on its feet (the checking part)."""
 
     measured_by = Measured("aicad.structure.kernel.feet_measured:run_feet")
+    scope = "assembly"
 
     machine: object = None
 

@@ -248,7 +248,7 @@ def _run(capsys, *argv) -> tuple[int, str]:
 def test_a_cli_build_ends_with_the_skills_block(project, capsys):
     code, out = _run(capsys, "build", "parts/rest.py")
     assert code == 0
-    assert out == "rest  1 port\nok — 0 checks passed at fast\n" + BLOCK + "\n"
+    assert out == "rest  1 port\nok — 0 checks passed at edit\n" + BLOCK + "\n"
     assert "guides:" not in out
 
 
@@ -306,7 +306,7 @@ def test_no_skills_leaves_the_block_out_of_the_cli_text_and_keeps_the_json(proje
     """L1 final fixes (after-probe point 15): `--no-skills` on `aicad build` and `aicad test`; the default is
     unchanged, and the JSON keeps `"skills"`."""
     code, out = _run(capsys, "build", "parts/rest.py", "--no-skills")
-    assert code == 0 and out == "rest  1 port\nok — 0 checks passed at fast\n"
+    assert code == 0 and out == "rest  1 port\nok — 0 checks passed at edit\n"
     code, out = _run(capsys, "build", "parts/rest.py", "--no-skills", "--json")
     assert [s["name"] for s in json.loads(out)["skills"]] == ["alpha", "always", "gamma"]
     code, plain = _run(capsys, "test", str(project))

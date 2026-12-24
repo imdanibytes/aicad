@@ -1114,6 +1114,7 @@ class WeldJoint(Declaration):
     "socket"), the `branch` tube, the parts it is welded `onto`, and the kit call's `call` name."""
 
     measured_by = Measured("aicad.kits.weld.kernel.welds:run_joint")
+    scope = "joint"
 
     kind: str = "cope"
     branch: object = None
@@ -1132,6 +1133,7 @@ class WeldVents(Declaration):
     out for its air: an end no joint seals, a hole into it, or a vent a cope drilled."""
 
     measured_by = Measured("aicad.kits.weld.kernel.welds:run_vents")
+    scope = "joint"
 
     joints: tuple = ()  # `(kind, branch, onto parts, vent)` of each joint
 

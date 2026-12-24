@@ -293,7 +293,7 @@ def test_the_same_project_reads_the_same_in_process_and_through_the_worker(rig, 
     elsewhere.mkdir()
     monkeypatch.chdir(elsewhere)
     target = str(rig / "parts" / "rig.py")
-    local = build_file(target, overrides={"reach": "3.5mm"}, cache=BuildCache(None))
+    local = build_file(target, overrides={"reach": "3.5mm"}, cache=BuildCache(None), level="edit")
     with WorkerClient() as client:
         reply = client.build(target, overrides={"reach": "3.5mm"})
     assert reply["result"] == json.loads(json.dumps(local.to_dict()))

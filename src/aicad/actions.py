@@ -21,7 +21,7 @@ flat)`:
 
 | action | params (beyond `target`, `overrides`, `root`, `debug` when it builds) | output |
 |---|---|---|
-| `build` | `checks?` (L1: the text lists the passing checks too), `only?`, `skip?` (check-name prefixes: a partial build), `on?` (part paths: their checks and their parts' below, partial too), `level?` (`fast`, `medium`, `heavy`: check levels), `fail_fast?` | none: the reply is the build |
+| `build` | `checks?` (L1: the text lists the passing checks too), `only?`, `skip?` (check-name prefixes: a partial build), `on?` (part paths: their checks and their parts' below, partial too), `level?` (`edit`, the default, `fast`, `medium`, `heavy`: check levels), `fail_fast?` | none: the reply is the build |
 | `inspect` | `path?`, `checks?`, `depth?`, `kinds?` (M6c: the levels of parts below, what each lists) | `{"path", "kind": "part"/"feature"/"port"/"ref", "node"}`; a part's carries `depth`/`kinds` when given, and when its text pages its node's parts gain `collapsed` (the range they print as) and `below` (leaf parts) |
 | `measure` | `expr` (a string, or a list of them: M2d Task 8) or `clearances` (a motion port, W2), `all?`, `checks?` | `aicad.kernel.measure_expr.measure`: `{"expr", "value", "location"?}`; for a list, `{"results": [...]}`; `{"clearances": {...}}` (`kernel.measure.clearances`) |
 | `query` | `selector`, `render?`, `view?`, `size?`, `checks?` | `aicad.kernel.query.query`, `png` base64 |
@@ -49,7 +49,7 @@ runs it at the heavy level (`run_level`: `build_order` too), so it refuses `chec
 cache (`_with_build_orders`, as `--only build_order` does); with `checks` true
 its build runs every check at the request's level first; `checks=false` runs none, and
 every assembly is then reported not exploded. The others' builds run at the
-request's `level` (check levels: `fast` by default).
+request's `level` (check levels: `edit` by default for `build`, `fast` for the rest).
 
 `run_tests(dir)` is the directory runner behind `aicad test`: it builds the
 main part of every `parts/*.py` under `dir` (the project root), skips
@@ -67,6 +67,7 @@ from typing import Callable, NamedTuple
 from aicad.client import WorkerError
 from aicad.diagnostics import ERROR, INTERNAL, SCHEMA, format_result
 from aicad.errors import AicadError, _plain
+from aicad.levels import BUILD, DEFAULT, NAMES as LEVEL_NAMES
 from aicad.profile import PROJECT_FILE, Profile, cache_max_size, find_profile, find_root, using
 from aicad.replies import KINDS as INSPECT_KINDS  # what an inspected part lists (M6c §2), the `kinds` param
 from aicad.replies import FRAMES, MAX_FRAMES, MIN_FRAMES, annotate_tree, pose_suffix
@@ -121,12 +122,13 @@ def _strings(value) -> bool:
 
 
 REQUIRED_STRING = Param(_string, "string", required=True)
-# check levels (`aicad.levels`): the level a build's checks run at; null for fast
-LEVEL = Param(_optional(lambda v: isinstance(v, str) and v in ("fast", "medium", "heavy")),
-              "must be fast, medium, heavy or null", default="fast")
+# check levels (`aicad.levels`): the level a build's checks run at; null for the action's default (`run_level`)
+LEVEL = Param(_optional(lambda v: isinstance(v, str) and v in LEVEL_NAMES),
+              f"must be {', '.join(LEVEL_NAMES)} or null", default=str(BUILD))
 # a read's (and export's) `level`: null when not given, so a read whose build runs no checks refuses one given
 # (`run`); its build runs at `run_level`'s fast by default
 READ_LEVEL = LEVEL._replace(default=None)
+TEST_LEVEL = LEVEL._replace(default=str(DEFAULT))  # `test` is a project's gate: every check it can read cheaply
 # `--on`: the part paths whose checks (and their parts' below) run; null or [] for every part
 PATHS = Param(_optional(lambda v: isinstance(v, list) and all(isinstance(p, str) and p.strip() for p in v)),
               "must be a list of part paths (non-empty strings) or null")
@@ -194,12 +196,12 @@ def runs_checks(name: str, params: dict) -> bool:
 
 def run_level(name: str, params: dict) -> str:
     """The check level the build behind action `name` runs at (check levels, `aicad.levels`): the request's `level`
-    (`fast` by default); `heavy` for the fab pack's export, so a pack never ships on a coarse pass (it replays what is
+    (by default `edit` for `build`, `fast` for the rest); `heavy` for the fab pack's export, so a pack never ships on a coarse pass (it replays what is
     current). An exploded render's build runs at the request's level too; the build orders it reads, heavy alone, run
     by themselves after it, at heavy (`_with_build_orders`)."""
     if name == "export" and str(params.get("format", "")).lower() == "fab":
         return "heavy"
-    return params.get("level") or "fast"
+    return params.get("level") or str(BUILD if name == "build" else DEFAULT)
 
 
 class ActionSpec(NamedTuple):
@@ -1154,7 +1156,7 @@ ACTIONS: dict[str, ActionSpec] = {
     "build": ActionSpec(_build, {**BUILD_PARAMS, "checks": BOOL, "only": PREFIXES, "skip": PREFIXES,
                                  "fail_fast": BOOL, "on": PATHS, "level": LEVEL}, needs_build=True),
     "test": ActionSpec(_test, {"dir": REQUIRED_STRING, "debug": BOOL, "determinism": BOOL, "checks": BOOL,
-                           "only": PREFIXES, "skip": PREFIXES, "level": LEVEL}, needs_build=False),
+                           "only": PREFIXES, "skip": PREFIXES, "level": TEST_LEVEL}, needs_build=False),
     "inspect": ActionSpec(_inspect, {**BUILD_PARAMS, "path": Param(
         _optional(lambda v: _string(v) or (isinstance(v, list) and bool(v) and all(isinstance(p, str) for p in v))),
         "must be a string, a non-empty list of strings or null"), "checks": CHECKS, "level": READ_LEVEL,

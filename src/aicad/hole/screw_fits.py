@@ -18,6 +18,7 @@ class ScrewFits(Declaration):
     """`screw_fits(...)`'s declaration (M6a spec §4), measured on the placed assembly (`kernel.hole_checks`)."""
 
     measured_by = Measured("aicad.hole.kernel.hole_checks:run_screw_fits")
+    scope = "joint"
     reads_world = False
 
     screw: object = None

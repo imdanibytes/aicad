@@ -301,10 +301,10 @@ def slowest_of(seconds: float | None, checks, shown: int = 3, level: str | None 
     if not top:
         return None
     hint = f"slowest: {', '.join(f'{p} {s:.0f}s' for p, s in top)}: aicad build --skip {top[0][0]} to iterate"
-    slow = [c for c in timed if level == "fast" and c.seconds > SLOW_AT_FAST]
+    slow = [c for c in timed if level in ("edit", "fast") and c.seconds > SLOW_AT_FAST]
     if slow:  # check levels: declared, never measured, so moved by hand; the slowest named
         worst = max(slow, key=lambda c: c.seconds)
-        hint += (f"; {worst.name} took {worst.seconds:.0f}s at fast: runs_at=\"heavy\" on its declaration runs it "
+        hint += (f"; {worst.name} took {worst.seconds:.0f}s at {level}: runs_at=\"heavy\" on its declaration runs it "
                  f"only at --level heavy")
     return {"seconds": round(seconds, 1), "groups": [{"prefix": p, "seconds": round(s, 1)} for p, s in top],
             "hint": hint}
@@ -345,6 +345,7 @@ class Partial:
 @dataclass(frozen=True)
 class MinWall(Declaration):
     measured_by = Measured("aicad.kernel.measure:run_min_wall")
+    scope = "part"
     reads_world = False
 
     t: Quantity | None = None  # None: the profile's min_wall
@@ -365,6 +366,7 @@ class MinWall(Declaration):
 @dataclass(frozen=True)
 class MaxOverhang(Declaration):
     measured_by = Measured("aicad.kernel.measure:run_max_overhang")
+    scope = "part"
 
     a: Quantity | None = None  # None: the profile's max_overhang
 
@@ -378,6 +380,7 @@ class Refused(Declaration):
     (its `error`'s code, message and line), and the checks after it still run."""
 
     measured_by = Measured("aicad.kernel.measure:run_refused", guarded=False)
+    scope = "part"
 
     error: AicadError | None = field(default=None, compare=False)
     what: str = ""
@@ -432,6 +435,7 @@ def declares(fn=None, *, many: bool = False):
 @dataclass(frozen=True, eq=False)
 class NoInterference(Declaration):
     measured_by = Measured("aicad.kernel.measure:run_no_interference", names="aicad.kernel.measure:name_pair")
+    scope = "joint"
     reads_world = False
 
     a: Part = None
@@ -452,6 +456,7 @@ class Apart(Declaration):
     parts' bodies (`kernel.measure.run_apart`)."""
 
     measured_by = Measured("aicad.kernel.measure:run_apart", names="aicad.kernel.measure:name_pair")
+    scope = "joint"
     reads_world = False
 
     a: Part = None
@@ -465,6 +470,7 @@ class Apart(Declaration):
 @dataclass(frozen=True, eq=False)
 class Fits(Declaration):
     measured_by = Measured("aicad.kernel.measure:run_fits", names="aicad.kernel.measure:name_fits")
+    scope = "joint"
     reads_world = False
 
     x: Part = None
@@ -491,6 +497,7 @@ def _face_name(face: "Port | Ref") -> str:
 @dataclass(frozen=True, eq=False)
 class Gap(Declaration):
     measured_by = Measured("aicad.kernel.measure.at_pose:run_gap", names="aicad.kernel.access:name_position")
+    scope = "joint"
     reads_world = False
 
     a: "Port | Ref" = None
@@ -511,6 +518,7 @@ class Smooth(Declaration):
     curvature across their shared edges (`kernel.measure._smooth`, `kernel.surfaces.continuity`)."""
 
     measured_by = Measured("aicad.kernel.measure:run_smooth")
+    scope = "joint"
 
     a: "Port | Ref" = None
     b: "Port | Ref" = None
@@ -536,6 +544,7 @@ class PartDistance(Declaration):
     pinion's origin and a rack's runs mostly along the rack."""
 
     measured_by = Measured("aicad.kernel.measure:run_part_distance", names="aicad.kernel.measure:name_pair")
+    scope = "joint"
     reads_world = False
 
     a: object = None
@@ -611,6 +620,7 @@ class RigidSweep(Declaration):
     still for its motion are its own, read without the export rule."""
 
     measured_by = Measured("aicad.kernel.measure:run_rigid_sweep", names="aicad.kernel.measure:name_sweep")
+    scope = "assembly"
     # check levels: fast reads the poses at t = 0, `rest_t` and 1 (a gear's samples: its first and last), medium 12 of
     # its steps (all when fewer), heavy the certified sweep (`kernel.measure.grid._rigid_sweep`)
     levels = ("fast", "medium", "heavy")
@@ -716,6 +726,7 @@ class Swept(Declaration):
     the first failure, else one pass."""
 
     measured_by = Measured("aicad.kernel.measure:run_swept", names="aicad.kernel.measure:name_sweep")
+    scope = "assembly"
     levels = ("fast", "medium", "heavy")  # each of its sweeps at the form (`RigidSweep.levels`)
 
     sweeps: tuple = ()
@@ -756,6 +767,7 @@ class ThreadsMate(Declaration):
     child and a tapped `Holes` of another, measured on the placed assembly (`kernel.thread_checks`)."""
 
     measured_by = Measured("aicad.kernel.measure:run_threads_mate")
+    scope = "joint"
     reads_world = False
 
     screw: object = None
@@ -778,6 +790,7 @@ class HoleCheck(Declaration):
     (`aicad.hole.checks.auto_checks`) and named `<feature>: <kind>`."""
 
     measured_by = Measured("aicad.hole.kernel.hole_checks:run_hole_check")
+    scope = "part"
 
     holes: object = None
     kind: str = ""
@@ -799,6 +812,7 @@ class Reach(Declaration):
     Measured on the placed assembly (`kernel.access`)."""
 
     measured_by = Measured("aicad.kernel.access:run_reach", names="aicad.kernel.access:name_position")
+    scope = "assembly"
     # check levels: fast reads each screw's first tool piece straight in (`kernel.access.fast_reach`); heavy the
     # whole approach (the hand, a ball-end key's tilts, the fixes, the `without=` state verified)
     levels = ("fast", "heavy")

@@ -151,7 +151,7 @@ aicad build parts/stand.py --no-skills
 stand  0 ports
   stand.plate  1 port
   stand.bracket  width=40mm wall=3mm bolt=M3  2 ports
-ok — 4 checks passed at fast, 3 info
+ok — 4 checks passed at edit, 3 info
 heavy: 1 never run (build_order):
   aicad run verify --async
 ```

@@ -129,6 +129,7 @@ class SealWasher(Part):
 @dataclass(frozen=True, eq=False)
 class Seated(Declaration):
     measured_by = Measured("aicad.kits.fluid.kernel.fluid_seats:run_seated")
+    scope = "joint"
 
     seal: object = field(default=None, compare=False)
     pressure: Quantity | None = None

@@ -176,6 +176,7 @@ class Revolved(Declaration):
     origin, left out of those parts. `rotor`: the rotor's name in a pose's label (`wheel at 12deg`)."""
 
     measured_by = Measured("aicad.kits.mech.kernel.spin_measured:run_revolved", names="aicad.kernel.measure:name_sweep")
+    scope = "assembly"
     reads_world = False
 
     about: object = None

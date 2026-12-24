@@ -26,6 +26,7 @@ class Covers(Declaration):
     area moves with (None: fixed)."""
 
     measured_by = Measured("aicad.kits.mech.kernel.covers_measured:run_covers")
+    scope = "assembly"
 
     tip: object = None
     area: object = None

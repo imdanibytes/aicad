@@ -27,7 +27,7 @@ FIXTURES = Path(__file__).parent / "fixtures" / "projects"
 REPO = Path(__file__).parent.parent
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 # the enclosure fixture is a 1d `Part` with child parts that calls mate(): exactly its two `deprecated` warnings (M2a)
-OK = {"ok": True, "errors": 0, "warnings": 2, "failed_checks": 0, "level": "fast"}
+OK = {"ok": True, "errors": 0, "warnings": 2, "failed_checks": 0, "level": "edit"}
 # measure's and render's build block: their checks do not run by default, so it says no level
 UNCHECKED = {**{k: v for k, v in OK.items() if k != "level"}, "checked": False}
 
@@ -136,7 +136,7 @@ def test_a_building_tool_matches_the_cli(tools, enclosure, capsys, tool, params,
     assert not result.is_error
     assert result.structured_content == cli_json(capsys, *argv)
     unchecked = tool in ("inspect", "measure", "query", "render") and not params.get("checks")
-    assert result.structured_content["build"] == (UNCHECKED if unchecked else OK)
+    assert result.structured_content["build"] == (UNCHECKED if unchecked else {**OK, "level": "fast"})
     assert text_of(result) == cli(capsys, *argv)[1].rstrip("\n")
 
 

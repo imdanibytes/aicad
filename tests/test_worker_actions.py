@@ -86,7 +86,7 @@ def test_the_registry_names_every_action():
 def test_build_keeps_its_reply_shape(worker, enclosure):
     reply = _act(worker, enclosure, "build")
     assert set(reply) == {"schema", "id", "result", "text", "cache"}
-    local = build_file("parts/enclosure.py", root=enclosure, cache=BuildCache(None))
+    local = build_file("parts/enclosure.py", root=enclosure, cache=BuildCache(None), level="edit")
     assert reply["result"] == json.loads(json.dumps(local.to_dict()))
     assert reply["text"] == format_result(local, root=enclosure)
 

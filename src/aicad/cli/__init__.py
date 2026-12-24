@@ -1,7 +1,7 @@
 """The `aicad` command line (spec §6): a thin, in-process front end over
 `aicad.actions`, the same actions the build worker serves.
 
-    aicad build   TARGET [--checks] [--no-skills] [--brief] [--level fast|medium|heavy] [--only PREFIX,...]
+    aicad build   TARGET [--checks] [--no-skills] [--brief] [--level edit|fast|medium|heavy] [--only PREFIX,...]
                   [--skip PREFIX,...] [--on PATH,...] [--fail-fast]
                                               the build: a short part tree, then the text form
     aicad run     [TASK [TARGET]] [--dry-run] [build's flags]   a project's task by name, its steps each a build
@@ -45,7 +45,7 @@
                                               names, or a part aicad has none of yet; no query, the kinds
     aicad card    [NAME]                      the spec cards' index, or a card: its specs, their helpers,
                                               values with sources, roles, rules and conventions (M2e)
-    aicad test    [DIR] [--checks] [--no-skills] [--level fast|medium|heavy] [--only PREFIX,...] [--skip PREFIX,...]
+    aicad test    [DIR] [--checks] [--no-skills] [--level edit|fast|medium|heavy] [--only PREFIX,...] [--skip PREFIX,...]
                                               every parts/*.py main part, a line each
     aicad help    [TOPIC | NAME] [--root DIR] the topics, the core's first, then each kit's under the kit, a
                                               line each; or a topic's page (every feature, lint, project.toml
@@ -112,12 +112,12 @@ runs the `build_order` checks alone after it, at heavy, through the check
 cache (`--checks` runs every check at the level asked first); `--no-checks`
 runs none, and every assembly is listed `not exploded`.
 
-Check levels (`aicad help levels`): `build` and `test` take `--level
-fast|medium|heavy` (default fast), and so do the reads with `--checks`. Each
-check runs at its heaviest form at or below the level: fast is coarse and
-cheap, heavy exact and pedantic, and a lower level may miss a problem but
-never invents one. The counts line says the level (`ok — 133 checks passed
-at fast`) and the line under it what a heavier level would still check:
+Check levels (`aicad help levels`): `build` (default edit), `test` and the
+reads with `--checks` (default fast) take `--level edit|fast|medium|heavy`.
+`edit` runs the checks about one part or one joint, the others every check
+at its heaviest form at or below the level: fast is coarse and cheap, heavy
+exact and pedantic. The counts line says the level (`ok — 133 checks passed
+at edit`) and the line under it what a heavier level would still check:
 current (its result is in the check cache: a current failure fails the
 build), out of date (last status and when, from `.aicad/cache/checks-last.json`)
 or never run, and the command (`aicad build --level heavy`). Only a heavy
@@ -208,9 +208,10 @@ from pathlib import Path
 
 from aicad import trace
 from aicad.actions import ACTION_CACHE, ACTIONS, run, run_level, runs_checks, validate
-from aicad.levels import NAMES as LEVEL_NAMES
+from aicad.levels import BUILD, DEFAULT, NAMES as LEVEL_NAMES
 from aicad.help.commands import (BRIEF_HELP, CHECKS_HELP, DEPTH_HELP, FAIL_FAST_HELP, KINDS_HELP, LEVEL_HELP, NO_SKILLS_HELP,
-                             NO_SKILLS_NOOP_HELP, ONLY_HELP, ON_HELP, READ_LEVEL_HELP, SKIP_HELP, TEST_ONLY_HELP)
+                             NO_SKILLS_NOOP_HELP, ONLY_HELP, ON_HELP, READ_LEVEL_HELP, SKIP_HELP, TEST_LEVEL_HELP,
+                             TEST_ONLY_HELP)
 from aicad import check_index
 from aicad.cli import feedback_command
 from aicad.client import WorkerError
@@ -1115,7 +1116,7 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--only", action="append", default=[], type=parse_prefixes, metavar="PREFIX,...", help=ONLY_HELP)
     cmd.add_argument("--skip", action="append", default=[], type=parse_prefixes, metavar="PREFIX,...", help=SKIP_HELP)
     cmd.add_argument("--fail-fast", action="store_true", help=FAIL_FAST_HELP)
-    cmd.add_argument("--level", choices=LEVEL_NAMES, default="fast", help=LEVEL_HELP)
+    cmd.add_argument("--level", choices=LEVEL_NAMES, default=str(BUILD), help=LEVEL_HELP)
     cmd.add_argument("--on", action="append", default=[], type=parse_prefixes, metavar="PATH,...", help=ON_HELP)
 
     add_run_arguments(add("run", cmd_run, RUN_HELP, [output, limit]), parse_override, parse_prefixes)
@@ -1374,7 +1375,7 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--only", action="append", default=[], type=parse_prefixes, metavar="PREFIX,...",
                      help=TEST_ONLY_HELP)
     cmd.add_argument("--skip", action="append", default=[], type=parse_prefixes, metavar="PREFIX,...", help=SKIP_HELP)
-    cmd.add_argument("--level", choices=LEVEL_NAMES, default="fast", help=LEVEL_HELP)
+    cmd.add_argument("--level", choices=LEVEL_NAMES, default=str(DEFAULT), help=TEST_LEVEL_HELP)
 
     cmd = add("help", cmd_help, "reference text: with no topic, the topics a line each; <<topics>>"
               + "; or an exported name (mech.Swing, BallBearingSpec, Source): its signature, docstring and fields",

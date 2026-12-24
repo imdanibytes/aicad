@@ -245,12 +245,12 @@ On = Annotated[str | list[str] | None, Field(
     description="run only the checks declared on these parts and below, paths full or relative to the root, e.g. "
                 "\"engine.lubrication\" or [\"x\", \"y\"]: partial, as `only`, which it narrows when both are "
                 "given; a path that names no part is refused (unknown-path)")]
-Level = Annotated[Literal["fast", "medium", "heavy"], Field(
-    description="the check level (aicad://help/levels): fast (the default, cheap and coarse: every build while "
-                "working), medium (a closer look after a group of changes), heavy (exact and pedantic: the full "
-                "sweeps, build_order and the analyses; before calling the design done). A lower level may miss a "
-                "problem, never invents one; the counts line says the level and the line under it what a heavier "
-                "one would still check (current, out of date, never run). Only a heavy pass is a pass of the design")]
+Level = Annotated[Literal["edit", "fast", "medium", "heavy"], Field(
+    description="the check level (aicad://help/levels): edit (build's default, every build while working: the "
+                "checks about one part or one joint), fast (test's default: every check, cheap and coarse), medium "
+                "(closer, after a group of changes), heavy (exact: the full sweeps, build_order and the analyses; "
+                "before calling the design done). A lower level may miss a problem, never invents one; the counts "
+                "line says the level and the line under it what a heavier one would still check (current, out of date, never run). Only a heavy pass is a pass of the design")]
 Skills = Annotated[bool, Field(
     description="false leaves the skills block (each skill's Check items) and the cards block out of the text; the "
                 "structured reply keeps \"skills\" and \"cards\" (test's text never has the blocks)")]
@@ -503,14 +503,14 @@ class AicadTools:
 
     async def build(self, file: File, overrides: Overrides = None, root: Root = None,
                     debug: Debug = False, checks: Checks = "failed", skills: Skills = True, only: Only = None,
-                    skip: Skip = None, on: On = None, level: Level = "fast") -> CallToolResult:
+                    skip: Skip = None, on: On = None, level: Level = "edit") -> CallToolResult:
         """Build a part file and report its diagnostics and checks. Call it at checkpoints (a sub-assembly done, a
         batch of edits made, before exporting); inspect, measure and render without checks answer faster between them.
         `only` and `skip` run some of the checks, by name prefix (only="cables_ok": the cable rules alone, in the time
         the geometry and those checks take; skip="reach": all but the reach checks, about 31s of the router's 94s
         cold build): a partial build, never ok, so build without them before calling the design done. `on` keeps the
-        checks declared on some parts and below (partial too). `level` (fast by default) runs each check at its
-        heaviest form at or below it: ok at fast while working; ok at heavy before calling the design done.
+        checks declared on some parts and below (partial too). `level` (edit by default: the checks about one part or
+        one joint) runs each check at its heaviest form at or below it: edit while working, heavy before calling the design done.
 
         Returns the short part tree (a line per part: path, params with values, port count), then the counts line
         (`ok — 18 checks passed, 1 warning` or `FAILED — 1 error (bad-override), ...`: the first error's code is on it),
@@ -1019,7 +1019,7 @@ class AicadTools:
                 description="the part file every step builds, relative to the root (default: the task's target, "
                             "else [tasks] target, else the one parts/*.py)")] = None,
             root: Root = None,
-            level: Annotated[Literal["fast", "medium", "heavy"] | None, Field(
+            level: Annotated[Literal["edit", "fast", "medium", "heavy"] | None, Field(
                 description="the check level, over the task's (a fab export stays heavy)")] = None,
             only: Only = None, skip: Skip = None, on: On = None,
             fail_fast: Annotated[bool | None, Field(
@@ -1038,7 +1038,7 @@ class AicadTools:
         is the done gate, `build` the quick look, and its own tasks in project.toml's [tasks]. A param given wins over the task's field; `overrides` adds to the task's key by key.
         The first step that fails stops the run. Each step's limit is the task's timeout, else the server's.
         A heavy run (`verify`) outlasts a tool call: `async_=true` starts it as a job (`aicad run TASK --async`), a
-        process of its own that outlives the call, and returns at once; carry on at `fast` and read it with the `jobs`
+        process of its own that outlives the call, and returns at once; carry on at `edit` and read it with the `jobs`
         tool (`wait`).
 
         Returns a header per step (`> verify: parts/engine.py at heavy`), `up to date` when it measured nothing (every

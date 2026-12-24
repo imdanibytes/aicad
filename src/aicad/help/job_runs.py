@@ -46,7 +46,7 @@ true): wait again.
 
 Working
   aicad run verify --async          the design is ready: start the done gate, carry on
-  aicad build parts/x.py            keep working at fast meanwhile
+  aicad build parts/x.py            keep working at edit meanwhile
   aicad jobs                        glance at it
   aicad jobs wait 3                 read it once it ends: passed is a pass of the design; failed names its failure
 When a heavier level still has checks to run, the line under a build names the project's task for it where that

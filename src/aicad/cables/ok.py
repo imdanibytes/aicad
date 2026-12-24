@@ -29,6 +29,7 @@ class CableRule(Declaration):
     check cache keys them (`aicad.check_cache`: by its path from `machine`, and one declared above it by the tree that holds both)."""
 
     measured_by = Measured("aicad.cables.kernel.measured:run_cable_rule")
+    scope = "assembly"
 
     machine: object = None
     cable: object = None
@@ -59,6 +60,7 @@ class ChainRule(Declaration):
     riding it."""
 
     measured_by = Measured("aicad.cables.kernel.measured:run_chain_rule")
+    scope = "assembly"
 
     machine: object = None
     chain: object = None
@@ -75,6 +77,7 @@ class ClipRule(Declaration):
     `cables` through it, sampled over `motions`, gravity `down` (a direction in `machine`'s axes)."""
 
     measured_by = Measured("aicad.cables.kernel.clip_measured:run_clip_rule")
+    scope = "assembly"
 
     machine: object = None
     clip: object = None
@@ -97,6 +100,7 @@ class SheathRule(Declaration):
     `machine`) and its `members`, sampled over `motions`."""
 
     measured_by = Measured("aicad.cables.kernel.sheath_measured:run_sheath_rule")
+    scope = "assembly"
 
     machine: object = None
     sheath: object = None

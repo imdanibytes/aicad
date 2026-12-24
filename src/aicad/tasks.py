@@ -37,7 +37,7 @@ from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 
 from aicad.errors import AicadError
-from aicad.levels import NAMES as LEVELS
+from aicad.levels import BUILD, DEFAULT, NAMES as LEVELS
 from aicad.process import EXPORT_FORMATS, export_hooks
 from aicad.settings import PROJECT_FILE, import_project_kits, read_toml, refused, split_override
 from aicad.supervise import TimeoutSettingError, parse_timeout
@@ -88,7 +88,7 @@ class Task:
 KEYS = tuple(f.name for f in fields(Task) if f.name not in ("name", "builtin"))  # a `[tasks.<name>]`'s keys
 
 BUILTIN = {
-    "build": Task("build", "the quick look: what aicad build does", level="fast", builtin=True),
+    "build": Task("build", "the quick look: what aicad build does", level=str(BUILD), builtin=True),
     "check": Task("check", "the medium checks", level="medium", builtin=True),
     "verify": Task("verify", "a pass of the design: every check at its exact form", level="heavy", builtin=True),
     "fab": Task("fab", "verify, then the fab pack", level="heavy", depends=("verify",), export=FAB, builtin=True),
@@ -226,18 +226,23 @@ def build_line(task: Task, target: str | None = None) -> str:
     when it also sets flags only a build takes (`only`, `skip`, `on`, `fail_fast`). `target` (else the task's, else
     `TARGET`) is the file built; `depends` are steps of their own, not in the line."""
     target = shlex.quote(target or task.target or "TARGET")
-    common = [*(["--level", task.level] if task.level != "fast" else []),
-              *(word for key, value in task.overrides.items() for word in ("-o", shlex.quote(f"{key}={value}"))),
+    common = [*(word for key, value in task.overrides.items() for word in ("-o", shlex.quote(f"{key}={value}"))),
               *(["--timeout", f"{task.timeout:g}"] if task.timeout is not None else [])]
     filters = [*(["--only", shlex.quote(",".join(task.only))] if task.only else []),
                *(["--skip", shlex.quote(",".join(task.skip))] if task.skip else []),
                *(["--on", shlex.quote(",".join(task.on))] if task.on else []),
                *(["--fail-fast"] if task.fail_fast else [])]
-    build = " ".join(["aicad", "build", target, *common, *filters])
+    build = " ".join(["aicad", "build", target, *_level(task, BUILD), *common, *filters])
     if task.export is None:
         return build
-    export = " ".join(["aicad", "export", target, "--format", shlex.quote(task.export), *common])
+    export = " ".join(["aicad", "export", target, "--format", shlex.quote(task.export), *_level(task, DEFAULT),
+                       *common])
     return f"{build} && {export}" if filters else export
+
+
+def _level(task: Task, default) -> list[str]:
+    """`task`'s `--level`, for a command that runs at `default` without one."""
+    return ["--level", task.level] if task.level != default else []
 
 
 def with_flags(task: Task, *, level: str | None = None, only=None, skip=None, on=None, fail_fast: bool | None = None,
@@ -462,7 +467,7 @@ levels; 3: jobs, aicad help jobs).
 A task's fields, each optional (the flag it stands for):
   description   one line, shown by aicad run
   target        the file, parts/x.py[:Class], relative to the root                       TARGET
-  level         fast, medium or heavy (default fast)                                      --level
+  level         edit, fast, medium or heavy (default fast)                                --level
   only, skip    check-name prefixes, lists                                                --only, --skip
   on            part paths: the checks declared on them and below                        --on
   fail_fast     stop at the first failing check                                           --fail-fast
@@ -478,7 +483,7 @@ format, a bad timeout, an override -o refuses (an empty key or value, nan or inf
 naming no task, a cycle (release -> verify -> release).
 
 The built-in tasks, there with no [tasks] at all, each changed by a [tasks.<name>] of its name:
-  build    level fast: the quick look, what aicad build does
+  build    level edit: the quick look, what aicad build does
   check    level medium
   verify   level heavy: a pass of the design, the done gate
   fab      depends on verify, then export fab (heavy)

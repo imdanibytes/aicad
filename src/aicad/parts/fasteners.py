@@ -385,6 +385,7 @@ class Grip(Declaration):
     or `BlindRivet` anywhere below the checking assembly) whose grip is read from the build."""
 
     measured_by = Measured("aicad.kernel.grip:run_grip")
+    scope = "joint"
 
     fastener: object = None
 

@@ -141,7 +141,7 @@ def test_build_brief_is_the_counts_line_and_the_findings(enclosure, capsys):
     code, out, _ = _run(capsys, "build", "parts/enclosure.py", "--brief")
     assert code == 0
     lines = out.splitlines()
-    assert lines[0] == "ok — 0 checks passed at fast, 2 warnings, 1 info"
+    assert lines[0] == "ok — 0 checks passed at edit, 2 warnings, 1 info"
     assert [line.split()[2] for line in lines[1:]] == ["warning", "warning"], out
     assert "move the body into its own Part and make enclosure an Assembly (a Part with child parts is an error from M3)" in out
     assert "unused-port" not in out and "skills:" not in out and "check designing" not in out

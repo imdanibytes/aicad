@@ -93,6 +93,7 @@ class SealedOk(Declaration):
     """`cabinet.sealed_ok(shell)`'s declaration (`aicad.kits.cabinet.kernel.measure.measure_sealed`)."""
 
     measured_by = Measured(f"{_KERNEL}:measure_sealed")
+    scope = "assembly"
     shell: object = field(default=None, compare=False)
 
     def default_name(self) -> str:
@@ -104,6 +105,7 @@ class EntriesOk(Declaration):
     """`cabinet.entries_ok(shell)`'s declaration (`measure_entries`)."""
 
     measured_by = Measured(f"{_KERNEL}:measure_entries")
+    scope = "assembly"
     shell: object = field(default=None, compare=False)
 
     def default_name(self) -> str:
@@ -115,6 +117,7 @@ class VentsOk(Declaration):
     """`cabinet.vents_ok(shell)`'s declaration (`measure_vents`)."""
 
     measured_by = Measured(f"{_KERNEL}:measure_vents")
+    scope = "assembly"
     shell: object = field(default=None, compare=False)
 
     def default_name(self) -> str:

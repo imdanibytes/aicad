@@ -35,7 +35,7 @@ def test_no_file_and_no_table_are_the_builtins(tmp_path):
     for root in (tmp_path, _project(tmp_path, '[project]\nprocess = "none"\n')):
         tasks = read_tasks(root)
         assert list(tasks) == ["build", "check", "verify", "fab"]
-        assert {n: t.level for n, t in tasks.items()} == {"build": "fast", "check": "medium", "verify": "heavy",
+        assert {n: t.level for n, t in tasks.items()} == {"build": "edit", "check": "medium", "verify": "heavy",
                                                          "fab": "heavy"}
         assert tasks["fab"].depends == ("verify",) and tasks["fab"].export == "fab"
         assert all(t.builtin for t in tasks.values())
@@ -128,7 +128,7 @@ def test_read_tasks_alone_imports_the_project_kits(kiln_project):
 
 def test_a_builtin_changed(tmp_path):
     tasks = read_tasks(_project(tmp_path, '[tasks.build]\nskip = ["reach"]\n[tasks.verify]\nfail_fast = true\n'))
-    assert tasks["build"] == Task("build", BUILTIN["build"].description, skip=("reach",), builtin=True)
+    assert tasks["build"] == Task("build", BUILTIN["build"].description, level="edit", skip=("reach",), builtin=True)
     assert tasks["verify"].fail_fast and tasks["verify"].level == "heavy" and tasks["verify"].builtin
     assert list(tasks) == ["build", "check", "verify", "fab"]
     assert read_tasks(_project(tmp_path, '[tasks.build]\nlevel = "medium"\n'))["build"].level == "medium"
@@ -157,7 +157,7 @@ overrides = { y_pos = "1mm" }
         ("parts/router.py", "medium", 120.0, True, {"x_pos": "150mm"})
     assert (other.target, other.level, other.overrides) == ("parts/other.py", "fast", {"x_pos": "150mm", "y_pos": "1mm"})
     # a built-in keeps its own level over [tasks] level, and takes the other defaults
-    assert (tasks["build"].level, tasks["verify"].level) == ("fast", "heavy")
+    assert (tasks["build"].level, tasks["verify"].level) == ("edit", "heavy")
     assert (tasks["build"].target, tasks["build"].timeout) == ("parts/router.py", 120.0)
 
 
@@ -171,8 +171,8 @@ def test_fab_export_forces_heavy(tmp_path):
     ('[tasks.t]\nlevels = "fast"\n', "tasks.t.levels", "unknown key (keys: description, target, level"),
     ('[tasks]\ndescription = "x"\n', "tasks.description", "unknown key (keys: target, level, timeout"),
     ('[tasks]\nonly = "x"\n', "tasks.only", "unknown key"),
-    ('[tasks.t]\nlevel = "exact"\n', "tasks.t.level", "expected one of fast, medium, heavy, got 'exact'"),
-    ('[tasks]\nlevel = 3\n', "tasks.level", "expected one of fast, medium, heavy"),
+    ('[tasks.t]\nlevel = "exact"\n', "tasks.t.level", "expected one of edit, fast, medium, heavy, got 'exact'"),
+    ('[tasks]\nlevel = 3\n', "tasks.level", "expected one of edit, fast, medium, heavy"),
     ('[tasks.t]\nonly = "walls_ok"\n', "tasks.t.only", "expected a list of names"),
     ('[tasks.t]\nskip = [""]\n', "tasks.t.skip", "expected a list of names"),
     ('[tasks.t]\non = [3]\n', "tasks.t.on", "expected a list of names"),
@@ -280,10 +280,10 @@ def test_build_line():
     assert build_line(task) == ("aicad build parts/engine.py --level heavy -o x_pos=150mm -o 'name=a b' "
                                 "--timeout 3600 --only passages_ok,walls_ok --skip reach --on engine.cooling "
                                 "--fail-fast")
-    assert build_line(Task("t", timeout=0.0), "p.py") == "aicad build p.py --timeout 0"
+    assert build_line(Task("t", timeout=0.0), "p.py") == "aicad build p.py --level fast --timeout 0"
     assert build_line(BUILTIN["fab"], "parts/a.py") == "aicad export parts/a.py --format fab --level heavy"
     assert build_line(Task("s", export="step", skip=("reach",)), "p.py") == \
-        "aicad build p.py --skip reach && aicad export p.py --format step"
+        "aicad build p.py --level fast --skip reach && aicad export p.py --format step"
 
 
 def test_a_project_with_tasks_still_loads_its_profile(tmp_path):

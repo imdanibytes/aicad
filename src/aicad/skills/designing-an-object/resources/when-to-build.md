@@ -80,7 +80,8 @@ variable changes (a probe got "ok — 60 checks passed" in 1.1s for another
 | which way up, how it looks, what is in the way | `aicad render FILE --no-checks` (`--views`, `--section xz:0`) |
 | where it is at a pose (the carriage at the end of its travel) | `measure` or `render` with `-o x_travel=60mm` |
 | do the checks of one kind pass (the cable rules, after editing the cables) | `aicad build FILE --only cables_ok` (partial) |
-| does it pass: checks, lints, strokes, holds, reach | `aicad build FILE` |
+| does the part I changed pass, and its joints | `aicad build FILE` |
+| does it all pass: strokes, holds, reach, wiring | `aicad build FILE --level fast` |
 
 `inspect`, `measure` and `render` make the geometry and run the lints, but
 not the checks: they answer in seconds, cold, cached or just after an
@@ -128,19 +129,32 @@ checkpoint: the Check's `checks-pass` needs a full build. `aicad test`
 takes them too and is then never ok. `--on PATH,...` (MCP `on=`) keeps
 the checks declared on those parts and below, partial too.
 
-## Check levels: fast while working, heavy at the end
+## Check levels: edit while working, heavy at the end
 
-`aicad build` runs each check at the fast level by default: its cheap,
-coarse form (a sweep's rest and end poses), or the check itself where it is
-cheap and exact already. A fast failure is real: fix it at once. A fast
-pass means only that nothing was found at fast, and the counts line says
-so (`ok — 133 checks passed at fast`); the line under it names what a
-heavier level would still check (current, out of date, never run) and the
-command. Build `--level medium` after a group of changes and `--level
-heavy` at a milestone and before calling the design done: heavy runs the
-full sweeps, `build_order` and the analyses, and only a heavy pass is a
-pass of the design (`aicad help levels`). A heavy run on a large model
-takes minutes: run it in the background and keep working at fast.
+Check a design as software is tested: what you just changed after each
+edit, how the parts work together when a group of them is done, everything
+exactly at the end.
+
+| when | software's name | run |
+|---|---|---|
+| after each edit | unit tests | `aicad build FILE`: the checks about the part you changed and its joints |
+| a sub-assembly is finished | integration tests | `aicad build FILE --on SUBASSEMBLY --level medium` |
+| a group of changes to the machine is done | system tests, a quick look | `aicad run check` (`--level medium`) |
+| before calling it done | system tests | `aicad run verify` (`--level heavy`) |
+
+`aicad build` runs at `edit`: each check about one part (a wall, a hole) or
+one joint (a fit, a screw, a clearance between two parts). A check about a
+whole assembly (a motion, stiffness, a belt, the wiring) does not run. It
+has not passed either: the line under the counts names each as out of date
+or never run, under `fast`, with the command that runs it. `--level fast`
+runs every check in its cheap, coarse form.
+
+A failure at any level is real: fix it at once. A pass says only that
+nothing was found at that level, and the counts line says which (`ok — 133
+checks passed at edit`). Only a heavy pass, with the full sweeps,
+`build_order` and the analyses, is a pass of the design (`aicad help
+levels`). A heavy run on a large model takes minutes: run it in the
+background and keep working at edit.
 
 ## Build a sub-assembly in its own file
 
@@ -173,7 +187,7 @@ Build the whole machine:
   project's target at `--level heavy` (never a partial build: no `--only`,
   `--skip` or `--on`; `aicad help tasks`). It is long, so start it as a
   job when the design is ready, `aicad run verify --async`, carry on at
-  fast, and read it with `aicad jobs wait` (`aicad help jobs`).
+  edit, and read it with `aicad jobs wait` (`aicad help jobs`).
 
 Between checkpoints, settle each edit with `measure` or `render`: whether
 a moved clip clears its neighbour is a `measure` (about 4s), not a build

@@ -116,6 +116,7 @@ class Before(Declaration):
     measured by `aicad.kits.mech.kernel.events_measured` (both found by bisection, the module docstring)."""
 
     measured_by = Measured("aicad.kits.mech.kernel.events_measured:run_before")
+    scope = "assembly"
 
     a: Event | None = None
     b: Event | None = None

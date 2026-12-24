@@ -134,8 +134,8 @@ class Process:
     - `lints`: the codes of the body lints its parts get, in the order they run; `lints_module` the kernel module
       that implements its own (`CODES`, and `lint(code)`, the part's findings of that code, which
       `aicad.kernel.lint.body_lints` runs; `TREE_LINTS`, code -> `(built, profile) -> diagnostics`, its lints over the
-      whole tree, run once by `aicad.kernel.lint.lint`; `HOLE_EDGE`, true where its `findings(node, profile)` holds the
-      part's `hole-edge` findings too, stored with its own: `aicad.hole.kernel.hole_edge.findings`).
+      whole tree, run once by `aicad.kernel.lint.lint`). A body lint reads its part alone, as its findings are kept
+      until the part changes (`aicad.kernel.kept_findings`); one that reads other parts is a tree lint.
     - `lint_infos`: the `aicad.lints.LintInfo` of each lint it brings (its body lints and its tree lints: what each
       measures and its fix, `aicad help lints`), merged into `aicad.lints.lints()` by the kit's section
       (`aicad.kit.process_section`); its codes are the kit's (no other kit may take one), and allowable

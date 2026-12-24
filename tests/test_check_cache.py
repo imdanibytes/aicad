@@ -119,7 +119,7 @@ def _write(root: Path, state: dict) -> None:
 
 def _build(root: Path, cache=None, only=None):
     """Every build from this one line: the line that calls `build_file` is where the root part was made, which a
-    result may name, so it is keyed (`CheckStore._key`'s `made`)."""
+    result may name, and results are compared by every field."""
     return build_file("parts/machine.py", root=root, cache=cache, only=only)
 
 
@@ -288,12 +288,12 @@ def test_a_sibling_a_check_reads_reruns_it(machine):
     assert replayed == EVERY - WALLS
 
 
-def test_a_line_shift_reruns_the_checks_over_the_parts_it_moved(machine):
-    """A line added at the top of `parts/lib.py`: every feature's source line in it moves, which a result may
-    name, so every check over a part made there re-runs."""
+def test_a_line_shift_replays_every_check_with_the_lines_as_they_are_now(machine):
+    """A line added at the top of `parts/lib.py` moves every feature's source line in it, and changes no part:
+    `edit` holds each replayed result to a fresh build's, its source line among it."""
     _, _, edit = machine
     replayed, measured = _ran(edit(pad=1))
-    assert measured == EVERY
+    assert measured == set() and replayed == EVERY
 
 
 def test_an_edit_and_its_undo_replay(machine):
@@ -514,9 +514,11 @@ def test_catalogue_items_are_keyed_by_value():
                                                _Context(None))
 
 
-def test_a_declarations_source_line_is_keyed():
-    a, b = MinWall(source="x.py:1"), MinWall(source="x.py:2")
-    assert _canon(a, _Context(None)) != _canon(b, _Context(None))
+def test_a_source_line_is_left_out_of_the_key_and_listed():
+    a, b = _Context(None), _Context(None)
+    assert _canon(MinWall(source="x.py:1"), a) == _canon(MinWall(source="x.py:2"), b) != \
+        _canon(MinWall(source=None), _Context(None))
+    assert (a.lines, b.lines) == (["x.py:1"], ["x.py:2"])
 
 
 def test_the_siblings_a_check_reads_are_keyed():

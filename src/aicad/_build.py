@@ -473,12 +473,13 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
     afters = []  # what the processes' build hooks yielded: each called on the diagnostics after the checks
     from aicad.kernel import check_pool
 
+    store, kept = _kept(cache, profile, built)
     with _caught(diagnostics, part, debug, "a lint"):
         if check_pool.WORK.get() is None:  # a check worker measures its checks alone (`check_pool`): no lints
             _stage("lint", part)
-            # each process's build hook round the lints (`Process.build`: X1 §5, each cnc part's findings beside its
-            # body in the cache); every hook is entered and its after kept though another's entry fails (its error
-            # then stops the lints, as a lint's would: the wood process's held-flat step still runs after the checks)
+            # each process's build hook round the lints (`Process.build`); every hook is entered and its after kept
+            # though another's entry fails (its error then stops the lints, as a lint's would: the wood process's
+            # held-flat step still runs after the checks)
             with span("build.lint"), contextlib.ExitStack() as hooks:
                 failed = None
                 for hook in _build_hooks():
@@ -491,7 +492,7 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
                         afters.append(after)
                 if failed is not None:
                     raise failed
-                diagnostics += lint(built, profile)
+                diagnostics += lint(built, profile, kept)
         linted = True
     if not checking:
         return diagnostics, checks, linted, None
@@ -514,7 +515,6 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
         chose["names"], chose["functions"], chose["paths"] = every, made, where
         return chosen.wants
 
-    store = _check_store(cache, profile, built)
     with _caught(diagnostics, part, debug, "checks()"):
         with span("build.checks"):
             naming = {"named": chosen.names} if chosen is not None else {}  # `--only` naming a heavier check runs it
@@ -563,14 +563,17 @@ def _build_hooks() -> list:
     return list(dict.fromkeys(p.build for p in processes().values() if p.build is not None))
 
 
-def _check_store(cache, profile: Profile, built):
-    """The check cache's store for one run (`aicad.check_cache.CheckStore`), for a cache that keys verdicts
-    (`BuildCache`); None for none. `built`: the build's evaluated root."""
-    if getattr(cache, "verdict_key", None) is None:
-        return None
+def _kept(cache, profile: Profile, built) -> tuple:
+    """One run's view of what `cache` keeps of `built`, its evaluated root: the check cache's store
+    (`aicad.check_cache.CheckStore`; None for a cache that keys no verdicts) and the parts' body findings
+    (`aicad.kernel.kept_findings.KeptFindings`); None and None for a cache that stores no entries."""
+    if not all(hasattr(cache, m) for m in ("get", "put", "discard")):
+        return None, None
     from aicad.check_cache import CheckStore
+    from aicad.kernel.kept_findings import KeptFindings
 
-    return CheckStore(cache, profile, built)
+    store = CheckStore(cache, profile, built)
+    return store if getattr(cache, "verdict_key", None) is not None else None, KeptFindings(store)
 
 
 def _check_warnings(checks: list[CheckResult]) -> list[Diagnostic]:

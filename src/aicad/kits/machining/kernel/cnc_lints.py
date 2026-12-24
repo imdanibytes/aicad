@@ -18,23 +18,8 @@ count of its holes that fail:
   standard drill (`drill_entry`), an error.
 
 Each finding points at the feature's line and flags its faces, so `allow(code, on=self.taps, reason=...)` scopes it;
-an error finding fails the build until allowed (`aicad.diagnostics.allowable_errors()`, the CNC process's `errors`).
-
-**Stored** (X1 §5): a build with a cache (`_build` lints inside `storing(cache)`) keeps each node's findings, the
-feature and the B-rep ones alike, beside its body under `findings_key` and replays them on a hit: the router paid
-about 3.6s of `cnc-hole-depth` on every warm build for findings that could not have changed. The key is the node's
-effective key (`Built.key`: its part key, or its last cut's), its path (the messages name it; a pattern's instances
-share one part key) and a canonical dump of `LINT_FIELDS`, the profile fields and inherited values (its shop, its
-material) the lints read that no part key holds (`aicad.cache`: lint-only fields are not in it). A cold run records its reads (`recording_reads`), and one that read a field outside `LINT_FIELDS` is not
-stored, so a lint that starts reading another field degrades to unstored, never stale. An entry holds each
-diagnostic's fields but its path, source and flags, and the 1-based indices of its faces and its place's in the body's face map (the
-order `kernel.serialize` stores tags in, which a cached body reads back the same); a replay rebuilds the path, source
-and flags from those faces with `kernel.lint._face_sources`, as the cold run made them, so `allow(on=)` and an edit
-that moves a feature's line see a replay exactly as they see a cold one. A value with no exact JSON form
-(`verdicts._value`) or a face not in the map leaves the findings unstored."""
-import json
+an error finding fails the build until allowed (`aicad.diagnostics.allowable_errors()`, the CNC process's `errors`)."""
 import math
-from contextlib import contextmanager
 
 import numpy as np
 
@@ -46,7 +31,6 @@ from aicad.kernel.lint_common import SKIPPED, _walk, face_diag as _diag, feature
 from aicad.core.vec import dot as _dot
 from aicad.steps import steps_of
 from aicad.traits import capable
-from aicad.run_context import cnc_findings_store as STORE, cnc_findings_faces as _FACES
 from aicad.hole.kernel.drill_entry import entries
 from aicad.hole.kernel.hole_edge import _count
 from aicad.kernel.cnc_brep import first_sample as _at
@@ -60,51 +44,15 @@ SIDE = 0.25  # mm: the beside-the-bore ray runs this far out from the bore's wal
 EXITED = 0.05  # mm: a hole whose axis meets nothing until this far past its depth has no floor: it came out (#42)
 
 
-FORMAT = 9  # the stored findings' entry (`_dump`); 2: the hole-edge findings among them; 3: a plate's cut holes; 4: a
-# finding's place (where a hole breaks out: `face_diag(place=)`); 5: a tap that comes out into air within its depth
-# read as through (#42); 6: a drilling's entry read on its entry face only (a hole cutting into a pocket open at its
-# mouth breaks out into it); 7: a drilling out into air as deep as the material beside it (#215); 8: where a drill
-# starts, tall walls; 9: the largest part the mill takes
-# The profile fields the CNC lints read (`shop_of`, `material_of`, the cutter): keyed, as no part key holds them
-# (`part.<attr>`: what the part inherits, `aicad.run_context.INHERITED`)
-LINT_FIELDS = frozenset({"cnc.cutter", "cnc.shop", "cnc.travel", "density", "material", "materials", "process", "part.material",
-                         "part.process", "part.shop"})
-# What a stored diagnostic holds; its path, source and flags are rebuilt from its faces (`_replay`)
-_STORED = ("level", "code", "message", "measured", "expected", "location", "suppressed_reason", "cause", "detail")
-
-
-@contextmanager
-def storing(cache):
-    """Inside the block, `findings` stores and replays through `cache` (the build's `aicad.cache.BuildCache`; `_build`
-    lints in one); None, or a cache with no `get`/`put`/`discard`, stores nothing."""
-    token = STORE.set(cache if all(hasattr(cache, m) for m in ("get", "put", "discard")) else None)
-    try:
-        yield
-    finally:
-        STORE.reset(token)
-
-
 def findings(node, profile, only: frozenset | None = None) -> list[Diagnostic]:
-    """Every CNC finding on `node`'s body as modelled (local coordinates), or those of `only` the faces of one step
-    (`step_findings`), made once per node, profile and step; with a `STORE`, replayed from it when stored under
-    `findings_key`, else made and stored (the module's docstring)."""
+    """Every CNC finding on `node`'s body as modelled (local coordinates) its process runs, or those of `only` the
+    faces of one step (`step_findings`), made once per node, profile and step."""
     memo = node.__dict__.get("_cnc_findings")
     if memo is None or memo[0] is not profile:
         memo = node.__dict__["_cnc_findings"] = (profile, {})
-    if only in memo[1]:
-        return memo[1][only]
-    store = STORE.get()
-    key = findings_key(node, profile, only) if store is not None else None
-    found = None
-    if key is not None:
-        data = store.get(key)
-        found = _replay(node, data) if data is not None else None
-        if data is not None and found is None:
-            store.discard(key)  # an entry that does not read is a miss
-    if found is None:
-        found = _made(node, profile, store, key, only)
-    memo[1][only] = found
-    return found
+    if only not in memo[1]:
+        memo[1][only] = feature_findings(node, profile, only) + brep_findings(node, profile, only)
+    return memo[1][only]
 
 
 def step_findings(node, profile, made, step) -> list[Diagnostic]:
@@ -112,104 +60,6 @@ def step_findings(node, profile, made, step) -> list[Diagnostic]:
     whole body stands in the cutter's way, but a corner, a wall or a pocket is read only where one of its faces is the
     step's, the mill travels over those faces alone (`cnc-size`), and its blank is the step before's (no `cnc-stock`)."""
     return findings(node, profile, frozenset(made.faces(step)))
-
-
-def _made(node, profile, store, key, only=None) -> list[Diagnostic]:
-    """The findings made from the body, stored under `key` when they read no field outside `LINT_FIELDS` and every
-    value and face has an exact stored form."""
-    from aicad.hole.kernel import hole_edge
-    from aicad.profile import _reads, recording_reads
-
-    made: list = []
-    token = _FACES.set(made)
-    try:
-        with recording_reads() as reads:
-            found = feature_findings(node, profile, only) + brep_findings(node, profile, only)
-        # the hole-edge lint's too (`kernel.hole_edge`), stored with them: what it reads beyond the body is the holes'
-        # specs, cut nominal on a cnc part, which the node's key holds
-        if only is None:
-            found += hole_edge._made(node, profile)
-    finally:
-        _FACES.reset(token)
-        outer = _reads.get()
-        if outer is not None:  # a recording around the lints still sees what they read
-            outer |= reads
-    faces = {id(d): (f, place) for d, f, place in made}
-    if key is not None and reads <= LINT_FIELDS and all(id(d) in faces for d in found):  # each made by `_diag`
-        data = _dump(node, found, [faces[id(d)] for d in found])
-        if data is not None:
-            store.put(key, data)
-    return found
-
-
-def findings_key(node, profile, only: frozenset | None = None) -> str | None:
-    """The key `node`'s findings are stored under (the module's docstring): a sha256 over its effective key, path
-    and `LINT_FIELDS` as the profile and the part's owners have them, and the faces it reads (`only`); None for a node with no key, one whose
-    body its owner solves (`solved_by_owner`: a belt's band, a cable, which keep the empty part's key while the body
-    follows the pose), or whose shop or material is not plain data (the lints say so, uncached)."""
-    import hashlib
-
-    from aicad.cache import Unkeyable, _profile_dump
-    from aicad.kernel.serialize import _face_map
-
-    if node.key is None or node.local_body is None or getattr(type(node.part), "solved_by_owner", False):
-        return None
-    try:
-        read = _profile_dump(profile, LINT_FIELDS, node.part)
-    except Unkeyable:
-        return None
-    face_map = _face_map(node.local_body.shape)
-    step = None if only is None else sorted(face_map.FindIndex(key.face) for key in only)
-    stuff = ["cnc-findings", FORMAT, node.key, node.part.path, read, step]
-    return hashlib.sha256(json.dumps(stuff, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-
-
-def _dump(node, found: list[Diagnostic], faces: list) -> bytes | None:
-    """The stored entry of `found` (`faces[i]` the faces `found[i]` was made on and its place's, `face_diag`), or None when a value has no exact
-    JSON form or a face is not in the body's face map."""
-    from aicad.kernel.serialize import _face_map
-    from aicad.verdicts import _Unstorable, _value
-
-    face_map = _face_map(node.local_body.shape)
-    rows = []
-    try:
-        for d, (fs, place) in zip(found, faces, strict=True):
-            indices = [face_map.FindIndex(f) for f in fs]
-            where = [face_map.FindIndex(f) for f in place]
-            if any(i == 0 for i in (*indices, *where)):
-                return None
-            rows.append({**{f: _value(getattr(d, f)) for f in _STORED}, "faces": indices, "place": where})
-    except _Unstorable:
-        return None
-    return json.dumps({"cnc_findings": FORMAT, "diagnostics": rows}, separators=(",", ":")).encode("utf-8")
-
-
-def _replay(node, data: bytes) -> list[Diagnostic] | None:
-    """The findings stored in `data`, their path, source and flags rebuilt from their faces as `_diag` makes them;
-    None for an entry that does not read (another format, corrupt, a face index outside the body's map)."""
-    from OCP.TopoDS import TopoDS
-
-    from aicad.kernel.lint_common import _face_sources
-    from aicad.kernel.serialize import _face_map
-    from aicad.verdicts import _back
-
-    try:
-        entry = json.loads(data)
-        if entry["cnc_findings"] != FORMAT:
-            return None
-        face_map, source = _face_map(node.local_body.shape), _face_sources(node)
-        out = []
-        for row in entry["diagnostics"]:
-            indices, where = row["faces"], row["place"]
-            if any(type(i) is not int or not 1 <= i <= face_map.Extent() for i in (*indices, *where)):
-                return None
-            faces = [TopoDS.Face(face_map.FindKey(i)) for i in indices]
-            place = [TopoDS.Face(face_map.FindKey(i)) for i in where]
-            out.append(_diag(_back(row["level"]), _back(row["code"]), node.part, _back(row["message"]), source,
-                             faces, place, **{f: _back(row[f]) for f in _STORED[3:]}))
-        return out
-    except Exception:  # builtin-ok: an entry that does not read is a miss
-        return None
 
 
 def _drilled(rays, a, r: float, seat: float, depth: float | None = None) -> tuple[float, bool, float] | None:
@@ -412,10 +262,11 @@ def _group(found: list) -> list:
 def brep_findings(node, profile, only=None) -> list[Diagnostic]:
     """The B-rep lints over `node`'s body (see `kernel.cnc_brep`): corners, pockets, walls, undercuts, setups, stock and
     knife edges, each graded by `aicad.kits.machining.cnc_rules`, grouped by the faces' features (one diagnostic each, its worst
-    reading and the count); `only`: those with a face in it (a later step's, `step_findings`)."""
+    reading and the count): those the part's own process runs (a turned part has its thin walls read, not its corners
+    or its setups), or, with `only`, those with a face in it (a later step's, `step_findings`)."""
     from aicad.kernel import cnc_brep as brep
     from aicad.kernel.lint_common import _face_names, _face_sources
-    from aicad.process import material_of, shop_of
+    from aicad.process import material_of, process_of, processes, shop_of
 
     part = node.part
     shop = shop_of(part, profile).value
@@ -428,6 +279,12 @@ def brep_findings(node, profile, only=None) -> list[Diagnostic]:
     cutter = own.value if own is not None else None
     out = []
 
+    codes = CODES if only is not None else processes()[process_of(part, profile).value].lints
+
+    def of(code: str, read) -> list:
+        """What `read()` finds on the body, where `code` is run."""
+        return read() if code in codes else []
+
     def mine(*faces) -> bool:
         return only is None or any(FaceKey(f) in only for f in faces)
 
@@ -439,8 +296,9 @@ def brep_findings(node, profile, only=None) -> list[Diagnostic]:
 
     # cnc-undercut, then cnc-setups (the faces some axis reaches); a hole's faces come from its spec (a modelled
     # thread's flanks face every way: drilled and tapped along its axis, never an undercut)
-    unreached = [f for f in body.faces if mine(f.face) and not f.hole and not brep.shares(body, f)]
-    why = ("rays from it along each of the part's six axes it does not face away from meet the part" if brep.holds(body)
+    unreached = of("cnc-undercut", lambda: [f for f in body.faces
+                                            if mine(f.face) and not f.hole and not brep.shares(body, f)])
+    why = unreached and ("rays from it along each of the part's six axes it does not face away from meet the part" if brep.holds(body)
            else "no one axis reaches it all, and the part has no flat or round face to be held by for a second setup")
     for group in _group([("cnc-undercut", flags_of([f.face]), f) for f in unreached]):
         f = group[0][2]
@@ -452,7 +310,7 @@ def brep_findings(node, profile, only=None) -> list[Diagnostic]:
                          f"'cnc-undercut', on=..., reason=\"a T-slot cutter\" or the special cutter that reaches it)",
                          source, faces, measured="no axis", expected="an axis reaches it",
                          location=_at(brep, f)))
-    cover = brep.setups(body, mine)
+    cover = of("cnc-setups", lambda: brep.setups(body, mine))
     if len(cover) > rules.SETUPS.value:
         axes = ", ".join(brep.AXIS_NAMES[i] for i in cover)
         needs = brep.forced(body, cover, mine)
@@ -468,7 +326,7 @@ def brep_findings(node, profile, only=None) -> list[Diagnostic]:
                          expected=f"<= {rules.SETUPS.value:g}"))
     # cnc-inside-corner
     found = []
-    for r, h, k, faces, point, via in brep.corners(body):
+    for r, h, k, faces, point, via in of("cnc-inside-corner", lambda: brep.corners(body)):
         if not mine(*faces):
             continue
         need = rules.corner_need(h, cutter)
@@ -503,7 +361,7 @@ def brep_findings(node, profile, only=None) -> list[Diagnostic]:
                          measured=f"r {r:g}mm", expected=f"r >= {need:.2f}mm", location=tuple(point)))
     # cnc-pocket-depth
     seen, found = set(), []
-    for f, k, depth, width, how, cavity in brep.pockets(body):
+    for f, k, depth, width, how, cavity in of("cnc-pocket-depth", lambda: brep.pockets(body)):
         if cavity in seen or not mine(f.face):
             continue
         seen.add(cavity)
@@ -532,7 +390,7 @@ def brep_findings(node, profile, only=None) -> list[Diagnostic]:
     column_text = (f"{column}" + (f", {rules.PLASTIC_FOR_WOOD.note.removeprefix('assumed: ')}, assumed" if assumed
                                   else ""))
     found = []
-    for t, fa, fb, mid, grown in brep.thin_walls(body, recommended.value):
+    for t, fa, fb, mid, grown in of("cnc-thin-wall", lambda: brep.thin_walls(body, recommended.value)):
         if not mine(fa.face, fb.face):
             continue
         level = rules.graded(True, t < feasible.value - 1e-9, shop)
@@ -551,7 +409,7 @@ def brep_findings(node, profile, only=None) -> list[Diagnostic]:
     # cnc-tall-wall
     advised, most = (f.value for f in rules.WALL_REACH)
     found = [("cnc-tall-wall", flags_of([fa.face, fb.face]), (tall, t, fa, fb, p))
-             for tall, t, fa, fb, p in brep.tall_walls(body, advised) if mine(fa.face, fb.face)]
+             for tall, t, fa, fb, p in of("cnc-tall-wall", lambda: brep.tall_walls(body, advised)) if mine(fa.face, fb.face)]
     for group in _group(found):
         tall, t, fa, fb, p = max((g[2] for g in group), key=lambda x: x[0] / x[1])
         out.append(_diag(rules.graded(True, tall / t > most + 1e-9, shop), "cnc-tall-wall", part,
@@ -563,7 +421,7 @@ def brep_findings(node, profile, only=None) -> list[Diagnostic]:
                          [fa.face, fb.face], measured=f"{tall / t:.1f} x", expected=f"<= {advised:g} x",
                          location=tuple(p)))
     # cnc-acute-edge
-    acute = [e for e in brep.acute_edges(body, rules.ACUTE) if mine(*e[1])]
+    acute = [e for e in of("cnc-acute-edge", lambda: brep.acute_edges(body, rules.ACUTE)) if mine(*e[1])]
     for group in _group([("cnc-acute-edge", flags_of(list(faces)), (a, faces, mid)) for a, faces, mid in acute]):
         a, faces, mid = min((g[2] for g in group), key=lambda x: x[0])
         many = f" ({len(group)} edges)" if len(group) > 1 else ""
@@ -592,8 +450,8 @@ def brep_findings(node, profile, only=None) -> list[Diagnostic]:
                          f"join, or allow('cnc-size', reason=...) naming the machine", source, [],
                          measured=f"{across}mm", expected=f"within {most}"))
     # cnc-stock
-    if only is not None:
-        return out  # its blank is the step before's
+    if only is not None or "cnc-stock" not in codes:
+        return out  # its blank is the step before's, or its own process's
     if column == "metal" and not str(material.value).startswith("aluminium"):
         # the vise's finding: a steel part read as cast aluminium plate. aicad knows no steel plate or flat bar grid,
         # so it says the blank and not where it comes from
@@ -692,4 +550,3 @@ def rail_datums(built, profile) -> list[Diagnostic]:
 
 # the CNC lints over the whole tree, each run once (`aicad.kernel.lint.lint`): a rail's datum face
 TREE_LINTS = {"rail-datum": rail_datums}
-HOLE_EDGE = True  # `findings` holds the part's hole-edge findings too, stored with the CNC ones (`hole_edge.findings`)

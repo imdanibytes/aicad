@@ -26,7 +26,6 @@ from aicad.diagnostics import INFO_NOTES
 from aicad.diagnostics import WARNING
 from aicad.diagnostics import ERROR
 from aicad.diagnostics import subject_of
-from aicad.run_context import cnc_findings_faces
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built
 from aicad.kernel.evaluate import port_frame
@@ -301,21 +300,15 @@ LEVELS = {"error": ERROR, "warning": WARNING, "info": INFO}
 def face_diag(level: str, code: str, part, message: str, source, faces, place=(), **kw) -> Diagnostic:
     """A finding at `part`'s path, its source and flags read from `faces` (none: the part's own line), and, where it
     happens elsewhere (`place`: the faces a hole breaks out through), a `Place` flag of those faces' flags; its location
-    as plain floats (a B-rep reading's are numpy's), as `Built.to_world` makes them and a replay stores them. Inside a
-    process's stored findings (`aicad.run_context.cnc_findings_faces` set: the CNC lints'), it is recorded with its
-    faces and its place's, so it can be stored and replayed."""
+    as plain floats (a B-rep reading's are numpy's), as `Built.to_world` makes them."""
     if kw.get("location") is not None:
         kw["location"] = tuple(float(c) for c in kw["location"])
     reads = hasattr(source, "flags")
     flags = source.flags(*faces) if faces and reads else frozenset()
     where = source.flags(*place) if place and reads else frozenset()
-    d = Diagnostic(LEVELS[level], code, part.path, message,
-                   source=source(*faces) if faces else part._source,
-                   flags=flags | {Place(where)} if where else flags, **kw)
-    made = cnc_findings_faces.get()
-    if made is not None:
-        made.append((d, tuple(faces), tuple(place)))
-    return d
+    return Diagnostic(LEVELS[level], code, part.path, message,
+                      source=source(*faces) if faces else part._source,
+                      flags=flags | {Place(where)} if where else flags, **kw)
 
 
 def feature_faces(table, feature) -> list:

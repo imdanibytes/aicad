@@ -41,11 +41,9 @@ part (`_entry`, #55.3): before that it is entering it, not breaking out of it. A
 that the hole's side cuts into (its floor lower down, square to the axis) is not the entry: the hole breaks out into it.
 
 Nut traps, belt clamps and panel cut-outs are pockets, not drilled holes, and are not read (`kernel.lint_common.SKIPPED`).
-A cnc part's findings are made with its CNC ones and kept beside its body in a build cache (its lints module's `HOLE_EDGE`: `cnc_lints`' "Stored"); any other part's are made on each build (each hole's
-rays test only the faces near it: 441 holes in a plate read in about 0.3s)."""
+Each hole's rays test only the faces near it: 441 holes in a plate read in about 0.3s."""
 import math
 from dataclasses import dataclass
-from importlib import import_module
 
 import numpy as np
 from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
@@ -270,13 +268,7 @@ def pin_plates(reader, parts, frame, origin, point, normal, d: float, skip=()) -
 
 
 def findings(node, profile) -> list[Diagnostic]:
-    """`node`'s `hole-edge` findings: where its process's lints module holds them among its own (`HOLE_EDGE`: the CNC
-    lints, stored beside the body in a build cache and replayed on a hit, as they are), from its `findings`; any other
-    part's made once per node and profile."""
-    module = processes()[process_of(node.part, profile).value].lints_module
-    lints = import_module(module) if module is not None else None
-    if lints is not None and vars(lints).get("HOLE_EDGE"):
-        return [d for d in lints.findings(node, profile) if d.code == CODE]
+    """`node`'s `hole-edge` findings, made once per node and profile."""
     memo = node.__dict__.get("_hole_edge")
     if memo is not None and memo[0] is profile:
         return memo[1]

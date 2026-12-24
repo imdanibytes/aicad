@@ -90,18 +90,9 @@ build that hits throughout is not linted and checked again; a read's
 files its checks read (`read_project_file`, after the keys were made) are
 listed in the entry and read again before it replays.
 
-Beside each cnc part's body, a build that lints (with or without its
-checks) stores its CNC lints' findings (`kernel.cnc_lints`, X1 §5), the
-feature and the B-rep ones, under `cnc_lints.findings_key`: the node's
-effective key (its part key, or its last cut's), its path, and a canonical
-dump of the profile fields and inherited values those lints read
-(`cnc_lints.LINT_FIELDS`: `cnc.shop`, `cnc.cutter`, `part.material`, ...;
-lint-only fields, so no part key holds them). The
-entry is JSON: each diagnostic's fields but its path, source and flags,
-which a replay rebuilds from the 1-based indices of its faces in the body's
-face map, the order this entry format stores tags in. A warm render at a
-new pose then lints no cnc body again (the router's `cnc-hole-depth` alone
-was about 3.6s of a 10s render).
+Beside the bodies, a build keeps each part's body findings (the making rules
+of its process: `aicad.kernel.kept_findings`) under what the part is, and
+each check's result (`aicad.check_cache`).
 
 `BuildCache(dir)` holds entries in memory and, with a `dir`, on disk as
 `<dir>/<key>.aicb`, written atomically. The memory store is an LRU bounded
@@ -118,7 +109,7 @@ it), else `$AICAD_CACHE_MAX`'s, else 2 GB. A hit touches the entry's mtime
 calls, collects the least recently used entries down to 80% of the cap once
 the store's estimated size passes it, never the entry stored last. Every
 kind of entry shares the one directory and suffix (bodies, cut bodies, check
-entries, verdicts, the CNC lints' findings), so one collection covers them
+entries, verdicts, the parts' findings), so one collection covers them
 all; and the facet store beside it (`<root>/.aicad/facets/*.npz`, the analysis layer's solved analyses, P4)
 counts against the same cap, so a collection (`after_build`, `collect`, and the facet store's own `after_run`)
 covers both directories, least recently used first across them (`gc_scope`); `aicad cache [--gc|--clear]`

@@ -66,16 +66,17 @@ from aicad.kernel.print_lints import _build_volume, _overhang, _thin_wall
 from aicad.kernel.made import Made
 
 
-def lint(built: Built, profile: Profile) -> list[Diagnostic]:
+def lint(built: Built, profile: Profile, kept=None) -> list[Diagnostic]:
     """Run every v1 lint over `built` and its children, in tree order: each
     body gets its own process's body lints (`body_lints`), and the whole
     tree the process-independent ones (`unused-port`). Each body is linted
     as modelled (`local_body`); locations are world points. A part with an
-    unknown process raises `unknown-process`."""
+    unknown process raises `unknown-process`. `kept` (`aicad.kernel.kept_findings.KeptFindings`): each part's body
+    findings are replayed from it where nothing they read has changed."""
     diags: list[Diagnostic] = []
     lints = body_lints()
     for node in _walk(built):
-        diags += [_placed(d, node) for d in body_findings(node, profile, lints)]
+        diags += [_placed(d, node) for d in body_findings(node, profile, lints, kept)]
     for name, tree_lint, *args in (("port", _port_lints, profile), ("unsupported-loads", _unsupported_loads),
                                    ("unstated-loads", _unstated_loads), ("openings", _openings, profile),
                                    ("internal-voids", _internal_voids), ("unused-ports", _unused_ports),
@@ -88,11 +89,15 @@ def lint(built: Built, profile: Profile) -> list[Diagnostic]:
     return diags
 
 
-def body_findings(node: Built, profile: Profile, lints: dict) -> list[Diagnostic]:
+def body_findings(node: Built, profile: Profile, lints: dict, kept=None) -> list[Diagnostic]:
     """The body lints (`lints`, `body_lints()`) of `node`'s own body as modelled, for its process and each later step's, located in the
     part's own frame: the same for every copy of a part but for the paths they name."""
     if node.local_body is None or node.part.kind == "tool":  # a Tool only cuts: no lints
         return []
+    return _made(node, profile, lints) if kept is None else kept.of(node, profile, lambda: _made(node, profile, lints))
+
+
+def _made(node: Built, profile: Profile, lints: dict) -> list[Diagnostic]:
     made = Made(node, profile)
     first, *later = made.steps
     codes = processes()[first.process].lints

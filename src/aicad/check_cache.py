@@ -22,7 +22,7 @@ are exactly the parts they name to those parts' subtrees (**Narrowed**, below).
   outside aicad (`cache.kit_sources`), where the aicad package is
   (a result's source may point into it), and the whole profile (checks read fields no part key holds) less the
   fields only drawings and the fab pack read (`profile.not_checked()`: `[drawing]`, `[cnc] tolerance`);
-- `N`'s path, the lines that made it (`source_of`, where it was constructed and first recorded) and its subtree
+- `N`'s path and its subtree
   digest (`_Identities.subtree`): a Merkle digest over every node below `N`, each node's identity, how it placed its
   children (`Built.placed_by`), and each child's placement record (`_RELATION`, by value), place in its assembly's
   own frame (`Built.within`, exact floats) and digest, by name (not its meetings, which no check reads);
@@ -67,9 +67,9 @@ their operand's; a `check()` (with `mass()` or not) is never stored. Every other
 (`tests/test_check_keys.py`).
 
 **A node's identity** (`_Identities.node`) is what the part is, not the source it came from: its classes (aicad's
-by name; a user's by name with every attribute, data by value and a method by where its code is), its recorded
+by name; a user's by name with every attribute, data by value and a method by name), its recorded
 state by value (`vars(part)`: params, external state, every feature with its arguments, its ports, joints,
-motions, specs, and the source lines that made them; not what places it in its owner, `_RELATION`, which its owner's
+motions and specs; not what places it in its owner, `_RELATION`, which its owner's
 digest holds, nor its origin datum, made on first use, `_LAZY`), the sha256 of its evaluated body as the build
 cache stores it (`Built.own_key`'s entry: body, datum frames, face roles, notes, tool boxes, drilled frames,
 resolved points) and of the cut its assembly applied to it (`Built.key`'s entry), the values it inherits from
@@ -91,6 +91,11 @@ dict's items, a str's value), an enum member with its value, an object by every 
 compared or not, anything set after init, its slots; a `cached_property` left out, as derived), a shared object
 or a cycle by a back reference. An object whose class keeps state out of reach (an extension type: a shape, a
 deque) has no canonical form.
+
+**Source lines** are in no key: a comment or a part added above moves them and changes nothing a check reads. The key
+holds that there is one, which are the same line, and the lines themselves are listed in the order they are met
+(`_Context.lines`), so a stored result says each by its place and is replayed with the lines as they are now
+(`aicad.source_lines`). A result that names a line its key did not meet is not stored.
 
 **User code.** Data is keyed by value and code only by name, so no user code may run while a check measures: each
 check is measured under `sys.monitoring` (`_Watch`), and one during which any user code ran (a part's method a kit
@@ -129,9 +134,8 @@ cut's digest is in the host's identity here, so a changed bundle changes the hos
 (`tests/mech/test_check_cache.py`, a printed host with a `TIE_SLOT` in a cable-free sub-assembly).
 
 A check that read project files (`read_project_file`) lists them in its entry, which replays only while each reads
-the same (`verdicts._unchanged`), as the whole build's verdicts do. The lints run again whenever the whole build's
-verdicts miss (a tenth of a second on the plotter; about 2s on the router, R2's CNC lints read every machined
-body's B-rep).
+the same (`verdicts._unchanged`), as the whole build's verdicts do. Each part's lints are kept beside its checks
+(`aicad.kernel.kept_findings`); those over the whole tree run again whenever the whole build's verdicts miss.
 
 Assumed, as the whole build's verdicts assume: a check is a function of its inputs (`Part.checks()`' contract: no
 clock, environment or file opened directly), aicad's evaluation is deterministic (the build cache's bodies are), and
@@ -147,9 +151,10 @@ import os
 import sys
 import threading
 import types
+import typing
 from pathlib import Path
 
-from aicad import check_index, flexible, verdicts
+from aicad import check_index, flexible, source_lines, verdicts
 from aicad.errors import frame_kind as _kind
 from aicad.cache import Unkeyable, _canonical, _versions, check_dump, inherited, kit_sources, scalar_key
 from aicad.analysis.kits import read_through
@@ -166,7 +171,7 @@ from aicad.profile import Profile
 from aicad.project import _reading_root
 from aicad.core.part_fields import optional
 
-FORMAT = 2  # 2: check levels, a key per form (`_form_key`)
+FORMAT = 3  # 2: check levels, a key per form (`_form_key`); 3: no source lines (`aicad.source_lines`)
 
 # A part's attributes that place it in its owner (and, for a pattern's instance, its pattern, which its owner holds):
 # keyed as its relation to the tree above it, not its state
@@ -218,7 +223,8 @@ class _Context:
     """One canonical form's references: a part (or its feature, port, pattern) by its path from `base`, as
     `["up", k, "a.b"]` (k owners up from `base`, then down by names); `reach` is the largest k met. An object met
     twice is `["seen", i]` the second time (shared state, and cycles); `kept` holds every object met, so no id is
-    reused while the form is made."""
+    reused while the form is made; `lines` every source line met, in order, which the form leaves out
+    (`aicad.source_lines`)."""
 
     def __init__(self, base):
         self.base = base
@@ -226,6 +232,7 @@ class _Context:
         self.reach = 0
         self.seen: dict[int, int] = {}
         self.kept: list = []
+        self.lines: list[str] = []
 
     def path(self, part) -> list:
         names, p = [], part
@@ -249,12 +256,16 @@ def _registered(owner, node) -> str | None:
 
 def _canon(value, ctx: _Context) -> object:
     """`value` as JSON-ready key material, by value and type. A part in the tree, a pattern, a recorded port or
-    feature: by path (`_Context.path`; its content is that node's identity). A function: by where its code is,
-    with what it closes over and its defaults by value (aicad's code is keyed by `_versions`; no user code may run
-    while a check measures, `_Watch`). A shape: `CheckUnkeyable`."""
+    feature: by path (`_Context.path`; its content is that node's identity). A function: by its name (and,
+    unless it is the user's, where its code is), with what it closes over and its defaults by value (aicad's code is
+    keyed by `_versions`; no user code may run while a check measures, `_Watch`). A source line: that one is
+    there (`ctx.lines` has which). A shape: `CheckUnkeyable`."""
     kind = type(value)
     if value is None:
         return None
+    if kind is str and source_lines.is_line(value):
+        ctx.lines.append(value)
+        return ["line"]
     scalar = scalar_key(value)
     if scalar is not None:
         return scalar
@@ -291,7 +302,7 @@ def _canon(value, ctx: _Context) -> object:
     if kind is tuple:  # immutable: by value, never a back reference (an equal tuple may or may not be shared)
         return ["tuple", [_canon(v, ctx) for v in value]]
     if kind is frozenset:
-        return ["frozenset", _sorted(_canon(v, ctx) for v in value)]
+        return ["frozenset", _sorted(value, ctx)]
     if id(value) in ctx.seen:
         return ["seen", ctx.seen[id(value)]]
     ctx.seen[id(value)] = len(ctx.seen)
@@ -299,15 +310,15 @@ def _canon(value, ctx: _Context) -> object:
     if kind is list:
         return ["list", [_canon(v, ctx) for v in value]]
     if kind is set:
-        return ["set", _sorted(_canon(v, ctx) for v in value)]
+        return ["set", _sorted(value, ctx)]
     if kind is dict:
-        items = [[_canon(k, ctx), _canon(v, ctx)] for k, v in value.items()]
-        return ["dict", sorted(items, key=lambda item: json.dumps(item[0], sort_keys=True))]
+        return ["dict", _sorted(value.items(), ctx, _item)]
     if isinstance(value, types.FunctionType):
-        code = value.__code__
         cells = [_canon(c.cell_contents, ctx) if _filled(c) else ["empty"] for c in (value.__closure__ or ())]
-        return ["function", value.__module__, value.__qualname__, code.co_filename, code.co_firstlineno,
-                list(code.co_freevars), cells, _canon(value.__defaults__, ctx), _canon(value.__kwdefaults__, ctx)]
+        code = value.__code__
+        # the user's by name alone: its code never runs while a kept check measures, or its file is among the reads
+        at = None if _kind(code.co_filename) == "user" else [code.co_filename, code.co_firstlineno]
+        return ["function", value.__module__, value.__qualname__, at, list(code.co_freevars), cells, _canon(value.__defaults__, ctx), _canon(value.__kwdefaults__, ctx)]
     if isinstance(value, types.MethodType):
         return ["method", _canon(value.__self__, ctx), _canon(value.__func__, ctx)]
     if isinstance(value, types.BuiltinFunctionType):  # `math.cos`, `len`, a bound C method: by name and owner
@@ -359,15 +370,14 @@ def _builtin_content(value, ctx: _Context) -> list:
     """A subclass of a builtin's content, read by the builtin's own methods (an override is never run): a dict's
     items (and a defaultdict's factory), a list's, tuple's or set's items, a str's or number's value."""
     if isinstance(value, dict):
-        items = [[_canon(k, ctx), _canon(v, ctx)] for k, v in dict.items(value)]
-        out = [["dict", sorted(items, key=lambda item: json.dumps(item[0], sort_keys=True))]]
+        out = [["dict", _sorted(dict.items(value), ctx, _item)]]
         if isinstance(value, collections.defaultdict):
             out.append(["factory", _canon(value.default_factory, ctx)])
         return out
     if isinstance(value, (list, tuple)):
         return [["items", [_canon(v, ctx) for v in (list.__iter__ if isinstance(value, list) else tuple.__iter__)(value)]]]
     if isinstance(value, (set, frozenset)):
-        return [["items", _sorted(_canon(v, ctx) for v in (set.__iter__ if isinstance(value, set) else frozenset.__iter__)(value))]]
+        return [["items", _sorted((set.__iter__ if isinstance(value, set) else frozenset.__iter__)(value), ctx)]]
     for base in (str, bytes, int, float, complex):
         if isinstance(value, base):
             return [["value", _canon(base(value), ctx)]]
@@ -382,13 +392,28 @@ def _users(klass: type) -> bool:
 
 
 def _class_attrs(klass: type, ctx: _Context) -> list:
-    """Every attribute `klass` itself defines: data by value, a method by where its code is."""
+    """Every attribute `klass` itself defines: data by value, a method by name; not the line it starts at."""
     return [[name, _canon(v, ctx)] for name, v in sorted(vars(klass).items())
-            if name not in ("__dict__", "__weakref__", "_defining_module")]
+            if name not in ("__dict__", "__weakref__", "__firstlineno__", "_defining_module")]
 
 
-def _sorted(items) -> list:
-    return sorted(items, key=lambda item: json.dumps(item, sort_keys=True))
+def _sorted(values, ctx: _Context, form=_canon) -> list:
+    """The forms of `values`, which come in no order of their own, sorted; the source lines met in each go in the
+    same order."""
+    made = []
+    for value in values:
+        met = len(ctx.lines)
+        item = form(value, ctx)
+        made.append((json.dumps(item, sort_keys=True), ctx.lines[met:], item))
+        del ctx.lines[met:]
+    made.sort(key=lambda m: m[:2])
+    for _, lines, _ in made:
+        ctx.lines += lines
+    return [item for _, _, item in made]
+
+
+def _item(item, ctx: _Context) -> list:
+    return [_canon(item[0], ctx), _canon(item[1], ctx)]
 
 
 def _filled(cell) -> bool:
@@ -405,12 +430,13 @@ def _detached(part: Part, ctx: _Context) -> list:
     inner = _Context(part)
     form = ["detached", _classes(type(part), inner), _state(part, inner)]
     ctx.kept.append(inner.kept)
+    ctx.lines += inner.lines
     return form
 
 
 def _classes(cls: type, ctx: _Context) -> list:
     """A part's classes: aicad's by name (its code is in `_versions`); a user's by name with every attribute (data
-    by value, a method by where its code is: none runs while a check measures)."""
+    by value, a method by name: none runs while a check measures)."""
     out = []
     for klass in cls.__mro__:
         if klass is object:
@@ -484,10 +510,21 @@ def _mates(part) -> tuple | None:
 
 @dataclasses.dataclass(frozen=True)
 class _Subtree:
-    """A node's subtree digest; `reach`: how many owners above the node something in its subtree names (0: none)."""
+    """A node's subtree digest; `reach`: how many owners above the node something in its subtree names (0: none);
+    `lines`: the source lines the digest leaves out, in the order they are met."""
 
     digest: str
     reach: int
+    lines: tuple = ()
+
+
+class _Known(typing.NamedTuple):
+    """What one node's part is, or how it is placed, as key material (`form`), with its `reach` and `lines`
+    (`_Subtree`)."""
+
+    form: object
+    reach: int
+    lines: tuple = ()
 
 
 class _Identities:
@@ -505,11 +542,11 @@ class _Identities:
             slot = self._memo[(what, id(built))] = (built, make(built))  # the node kept: its id is not reused
         return slot[1]
 
-    def node(self, built) -> tuple[str, int] | str:
-        """`(identity, reach)` of `built`'s part alone."""
+    def node(self, built) -> _Known | str:
+        """What `built`'s part is, alone."""
         return self._once("node", built, self._node)
 
-    def _node(self, built) -> tuple[str, int] | str:
+    def _node(self, built) -> _Known | str:
         part = built.part
         if "<locals>" in type(part).__qualname__:
             return f"{part.path}'s class is defined inside a function"
@@ -521,24 +558,25 @@ class _Identities:
         try:
             density = _canonical(material_of(part, self.profile, strict=False).density)
             mates = _canon(_mates(part), ctx)
-            return _digest(["node", _classes(type(part), ctx), _state(part, ctx), body, cut_body,
-                            inherited(part, self.profile), density, mates]), ctx.reach
+            form = ["node", _classes(type(part), ctx), _state(part, ctx), body, cut_body,
+                    inherited(part, self.profile), density, mates]
+            return _Known(_digest([form, source_lines.pattern(ctx.lines)]), ctx.reach, tuple(ctx.lines))
         except (CheckUnkeyable, Unkeyable) as err:
             return f"{part.path}: {err}"
         except RecursionError:
             return f"{part.path}'s state is nested too deeply to key"
 
-    def relation(self, built) -> tuple[object, int] | str:
-        """`(form, reach)` of how `built`'s part is placed in its owner (`_RELATION`)."""
+    def relation(self, built) -> _Known | str:
+        """How `built`'s part is placed in its owner (`_RELATION`)."""
         return self._once("relation", built, self._relation)
 
-    def _relation(self, built) -> tuple[object, int] | str:
+    def _relation(self, built) -> _Known | str:
         part = built.part
         ctx = _Context(part)
         try:
             form = [[n, _canon(part.__dict__.get(n), ctx)] for n in _RELATION]
             json.dumps(form)
-            return form, ctx.reach
+            return _Known(form, ctx.reach, tuple(ctx.lines))
         except CheckUnkeyable as err:
             return f"{part.path}: {err}"
         except RecursionError:
@@ -552,16 +590,17 @@ class _Identities:
         own = self.node(built)
         if isinstance(own, str):
             return own
-        identity, reach = own
-        children = []
+        identity, reach, lines = own
+        children, lines = [], [*lines]
         for name, child in sorted(built.children.items()):
             sub, relation = self.subtree(child), self.relation(child)
             if isinstance(sub, str):
                 return sub
             if isinstance(relation, str):
                 return relation
-            children.append([name, relation[0], _placement(child.within), sub.digest])
-            reach = max(reach, sub.reach - 1, relation[1] - 1)
+            children.append([name, relation.form, _placement(child.within), sub.digest])
+            lines += (*relation.lines, *sub.lines)
+            reach = max(reach, sub.reach - 1, relation.reach - 1)
         # its meetings (`Built.meetings`: a shape and a placement each) are not keyed: no check reads them (the lints
         # and `aicad measure` do; tests/test_check_cache.py holds the check modules to that), and what a meeting's
         # rule cuts is in its parts' stored bodies
@@ -570,15 +609,17 @@ class _Identities:
             placed_by = _canon(built.placed_by, ctx)
         except (CheckUnkeyable, RecursionError) as err:
             return f"{built.part.path}'s placements: {err}"
-        digest = _digest(["subtree", identity, placed_by, children])
-        return _Subtree(digest, max(reach, ctx.reach, 0))
-
+        lines += ctx.lines
+        digest = _digest(["subtree", identity, placed_by, children, source_lines.pattern(lines)])
+        return _Subtree(digest, max(reach, ctx.reach, 0), tuple(lines))
 
     def standing(self, built) -> str | None:
         """`built`'s subtree and where it stands, in one digest, for what reads world points of it (a facet store's
-        views, `aicad.analysis.kernel.stored`); None when it has no digest or names a part above it."""
+        views, `aicad.analysis.kernel.stored`: its source lines too, which a stored analysis keeps as it told them);
+        None when it has no digest or names a part above it."""
         sub = self.subtree(built)
-        return None if isinstance(sub, str) or sub.reach > 0 else _digest([sub.digest, _placement(built.placement)])
+        return None if isinstance(sub, str) or sub.reach > 0 else \
+            _digest([sub.digest, sub.lines, _placement(built.placement)])
 
 
 # --- user code -----------------------------------------------------------------------------------------------------
@@ -830,6 +871,17 @@ def _solved_elsewhere(built) -> str | None:
     return None
 
 
+class _Asked(typing.NamedTuple):
+    """What a form key was asked for: the declaration, its key without a form, the form, where the checking part
+    stands, and the source lines the key leaves out (`CheckStore._base_key`)."""
+
+    decl: Declaration
+    base: str
+    form: object
+    stands: list | None
+    lines: list
+
+
 def label_of(node, decl: Declaration) -> str:
     """`"<checking part>: <check label>"`, as `CheckStore`'s lists name a check."""
     try:
@@ -857,23 +909,25 @@ class CheckStore:
         self._noted: set[str] = set()  # the labels `key` added to `uncached` (`record` leaves them out of `unkeyed`)
         self._kits = outside()
         kits = kit_sources()  # None: a kit's source cannot be keyed, so nothing its code may have measured is stored
-        self._base = None if kits is None else [FORMAT, verdicts.CHECK_FORMAT, _versions(), kits, str(_PACKAGE),
-                                                check_dump(profile, materials=False)]
+        self.code = None if kits is None else [FORMAT, verdicts.CHECK_FORMAT, _versions(), kits, str(_PACKAGE)]
+        self._base = None if kits is None else [*self.code, check_dump(profile, materials=False)]
         # the facet store's (`analysis.kernel.stored.facet_store_for`): the kits' material properties too, which the
         # analyses read
         self.profile_props = profile.material_props
         self.facet_base = None if kits is None else [*self._base, ["material_props",
                                                                    _canonical(profile.material_props)]]
-        # check levels: each declaration's key without its form, `(node, decl, declared, base or None, why)` by their
-        # ids (the objects kept, so no id is reused while the run lasts)
-        # (`key`), and what each form key is (`(decl, base, form, where its checking part stands)`: a heavier form standing in and
-        # a result's world points, `load`, `record`)
+        # check levels: each declaration's key without its form, `(node, decl, declared, *_base_key)` by their
+        # ids (the objects kept, so no id is reused while the run lasts), and what each form key is
         self._bases: dict[tuple[int, int, int], tuple] = {}
-        self._forms: dict[str, tuple] = {}
+        self._forms: dict[str, _Asked] = {}
         self._label_forms: dict[str, str] = {}  # each check's form as `key` was last asked it (`record`)
         # the last-result index (`aicad.check_index`): the root it keys under, and the forms measured this run
         self.root = None if tree is None else check_index.root_of(tree.part)
         self.measured: list[tuple] = []
+
+    def same_kits(self) -> bool:
+        """Whether the kits loaded are those `code` holds: a result a later one may have made is not stored."""
+        return outside() == self._kits
 
     def key(self, node, decl: Declaration, declared: list, form=None, *, note: bool = True) -> str | None:
         """The key of `decl`'s result at `form` (a check level; None: the form the current run measures it at,
@@ -887,7 +941,7 @@ class CheckStore:
         if got is None or got[0] is not node or got[1] is not decl or got[2] is not declared:
             got = (node, decl, declared, *self._base_key(node, decl, declared))
             self._bases[memo] = got
-        _, _, _, base, why = got
+        *_, base, why, lines = got
         if base is None and why is None:  # never keyed (a plain check, an analysis's): nothing to note
             return None
         label = label_of(node, decl)
@@ -899,44 +953,45 @@ class CheckStore:
                 self._noted.add(label)
             return None
         key = _form_key(base, form)
-        self._forms[key] = (decl, base, form, _matrix(node.placement))
+        self._forms[key] = _Asked(decl, base, form, _matrix(node.placement), lines)
         return key
 
-    def _base_key(self, node, decl: Declaration, declared: list) -> tuple[str | None, str | None]:
-        """`(key without its form, None)`, or `(None, why)` (`why` None: never keyed, nothing to say)."""
+    def _base_key(self, node, decl: Declaration, declared: list) -> tuple[str | None, str | None, list]:
+        """`(key without its form, None, the source lines it leaves out)`, or `(None, why, [])` (`why` None: never
+        keyed, nothing to say). The lines are lists, one for each thing keyed (`aicad.source_lines`)."""
         if isinstance(decl, (Check, Refused)) or not decl.keyed:
             # an analysis kit's declarations (`keyed = False`) read records and circuits of the whole model, which
             # this key does not see; their solve replays from the facet store (`aicad.analysis.store`), so they
             # re-measure fast
-            return None, None
+            return None, None, []
         if self._base is None:
-            return None, "a kit's source changed since it was loaded, or imports dynamically"
+            return None, "a kit's source changed since it was loaded, or imports dynamically", []
         for facet, part in read_through(decl.facet_reads()):
             found = solved_near(node.part.path, facet) if part is None else covering(part.path, facet)
             if found is not None and (part is None or solved_scope(part, facet) is not None):
                 # P4: a facet an analysis over parts outside this subtree solves in this run
                 said = found[1].function or found[1].label
-                return None, f"it reads a {facet} {said} on {found[0].part.path} solves in this run"
+                return None, f"it reads a {facet} {said} on {found[0].part.path} solves in this run", []
         try:
             return self._key(node, decl, declared)
         except Exception as err:  # builtin-ok: the check is measured, as without a cache
-            return None, f"its key failed: {type(err).__name__}: {err}"
+            return None, f"its key failed: {type(err).__name__}: {err}", []
 
-    def _key(self, node, decl: Declaration, declared: list) -> tuple[str | None, str | None]:
+    def _key(self, node, decl: Declaration, declared: list) -> tuple[str | None, str | None, list]:
         why = _belted(node.part)
         subtree = self.ids.subtree(node) if why is None else why
         if isinstance(subtree, str):
             why = subtree
         if why is not None:
-            return None, why
+            return None, why, []
         part = node.part
         try:
             ctx = _Context(part)
             made = [source_of(part), part.__dict__.get("_call_source"), part.__dict__.get("_recorded_at")]
-            reads = self._narrowed(node, decl)
+            reads, lines = self._narrowed(node, decl) or (subtree.digest, subtree.lines)
             stands = [[[n, _canon(part.__dict__.get(n), _Context(part))] for n in _RELATION],
                       _placement(node.placement)] if decl.reads_world else None
-            material = [*self._base, part.path, made, stands, subtree.digest if reads is None else reads,
+            material = [*self._base, part.path, [m is None for m in made], stands, reads,
                         _canon(decl, ctx), [_canon(d, ctx) for d in decl.depends_on(declared)]]
             if decl.material_reads:  # the analysis kits' material properties it reads (`check_dump` leaves them out)
                 material.append(["materials", sorted([m, k, _canonical(v)] for m, props in
@@ -946,15 +1001,19 @@ class CheckStore:
             if records:  # F1: build_order's step notes (no other check reads a record: their keys are unchanged)
                 material.append([_canon(r, ctx) for r in records])
             reach = max(subtree.reach, ctx.reach)
+            above = ()
             if reach > 0:
-                material.append(["above", *self._above(node, reach)])
-            return _digest(["check", material]), None
+                up, owner = self._above(node, reach)
+                material.append(["above", up, owner.digest])
+                above = owner.lines
+            material.append(source_lines.pattern(ctx.lines))
+            return _digest(["check", material]), None, [ctx.lines, [m for m in made if m], lines, above]
         except (CheckUnkeyable, RecursionError) as err:
-            return None, str(err) if isinstance(err, CheckUnkeyable) else "it is nested too deeply to key"
+            return None, str(err) if isinstance(err, CheckUnkeyable) else "it is nested too deeply to key", []
 
-    def _above(self, node, reach: int) -> list:
+    def _above(self, node, reach: int) -> tuple[int, _Subtree]:
         """What a check of `node` reads above it, when its tree or its declaration names a part `reach` owners up:
-        `[k, digest]` of the subtree of its nearest owner, `k` up, that nothing named from inside is outside of."""
+        `(k, subtree)`, that of its nearest owner, `k` up, that nothing named from inside is outside of."""
         line = _line(self.tree, node)
         if line is None:
             raise CheckUnkeyable("it names a part outside the tree being checked")
@@ -965,27 +1024,27 @@ class CheckStore:
             if isinstance(subtree, str):
                 raise CheckUnkeyable(subtree)
             reach = subtree.reach
-        return [up, subtree.digest]
+        return up, subtree
 
     def heavier(self, key: str) -> list[str]:
         """The keys of the same check at its forms heavier than `key`'s, lightest first (`load`'s stand-ins)."""
         got = self._forms.get(key)
         if got is None:
             return []
-        decl, base, form, _ = got
-        return [_form_key(base, f) for f in forms(decl) if f > form]
+        return [_form_key(got.base, f) for f in forms(got.decl) if f > got.form]
 
-    def _narrowed(self, node, decl: Declaration) -> list | None:
-        """A narrowed check's reads in place of `node`'s subtree digest (the module docstring's **Narrowed**), or None
+    def _narrowed(self, node, decl: Declaration) -> tuple[list, list] | None:
+        """A narrowed check's reads in place of `node`'s subtree digest (the module docstring's **Narrowed**), with the
+        source lines they leave out, or None
         for the wide key: a check that is not narrowed, an operand this cannot place below `node`, or one that reads
         parts outside itself."""
         operands = _operands(node, decl)
         if operands is None:
             return None
         own = self.ids.node(node)
-        if isinstance(own, str) or own[1] > 0:
+        if isinstance(own, str) or own.reach > 0:
             return None
-        out = ["narrowed", own[0]]
+        out, lines = ["narrowed", own.form], [*own.lines]
         for operand in operands:
             if operand is node.part:  # the checking part itself: its own body, in its identity
                 out.append(["self"])
@@ -1009,23 +1068,28 @@ class CheckStore:
             between = []
             for b in path:  # the parts it is exported through (`kernel.units.resolve` reads their ports)
                 identity, relation = self.ids.node(b), self.ids.relation(b)
-                if isinstance(identity, str) or isinstance(relation, str) or identity[1] > 0 or relation[1] > 1:
+                if isinstance(identity, str) or isinstance(relation, str) or identity.reach > 0 or \
+                        relation.reach > 1:
                     return None
-                between.append([identity[0], relation[0], _placement(b.within)])
+                between.append([identity.form, relation.form, _placement(b.within)])
+                lines += (*identity.lines, *relation.lines)
             placed = []
             for u in units:
                 sub, relation = self.ids.subtree(u), self.ids.relation(u)
-                if isinstance(sub, str) or isinstance(relation, str) or sub.reach > 0 or relation[1] > 1:
+                if isinstance(sub, str) or isinstance(relation, str) or sub.reach > 0 or relation.reach > 1:
                     return None
                 if _solved_elsewhere(u) is not None:
                     return None
-                placed.append([relation[0], _placement(u.within), sub.digest])
+                placed.append([relation.form, _placement(u.within), sub.digest])
+                lines += (*relation.lines, *sub.lines)
             out.append(["operand", between, placed])
         if isinstance(decl, Fits):
-            out.append(self._joints(node))
-        return out
+            joints, met = self._joints(node)
+            out.append(joints)
+            lines += met
+        return [*out, source_lines.pattern(lines)], lines
 
-    def _joints(self, node) -> list:
+    def _joints(self, node) -> tuple[list, list]:
         """Every joint in `node`'s subtree, with the ports it joins by content: `fits` leaves out the faces `x` is
         jointed to, found among them all (`kernel.measure._jointed_faces`)."""
         from aicad.kernel.mass import nodes
@@ -1039,16 +1103,17 @@ class CheckStore:
                 out.append([_canon(built.part, ctx), _canon(list(joints), ctx), ports])
         if ctx.reach > 0:
             raise CheckUnkeyable("a joint names a part outside the checking part's tree")
-        return ["joints", out]
+        return ["joints", out], ctx.lines
 
     def load(self, key: str, label: str) -> CheckResult | None:
         """The stored result under `key`, with the project files it read added to the build's (`verdicts._reads`),
         or None. On a miss, the same check's result at a heavier form stands in (check levels: it is finer), the
         lightest held first; its `level` says the form it was measured at."""
-        entry = None
+        entry, asked = None, self._forms[key]
         for k in (key, *self.heavier(key)):
             data = self.cache.get(k)
-            entry = verdicts.load_check(data, self._forms[key][3]) if data is not None else None
+            data = source_lines.laid(data, asked.lines) if data is not None else None
+            entry = verdicts.load_check(data, asked.stands) if data is not None else None
             if entry is not None:
                 break
         if entry is None:
@@ -1085,11 +1150,15 @@ class CheckStore:
             if label not in self._noted:  # never keyed: measured every build all the same
                 self.unkeyed.append(label)
             return result
-        keyed = outside() == self._kits
-        data = verdicts.dump_check(result, reads, self._forms[key][3]) if clean and keyed else None
+        keyed = self.same_kits()
+        asked = self._forms[key]
+        data = verdicts.dump_check(result, reads, asked.stands) if clean and keyed else None
+        exact = data is not None
+        data = source_lines.lifted(data, asked.lines) if exact else None
         if data is None:
             self.uncached.append((label, "its measurement broke" if result.broke else
                                   "a kit its key lacks loaded" if not keyed else
+                                  "it names a source line its key does not hold" if exact else
                                   "its result has no exact JSON form" if clean else
                                   "user code ran while it measured"))
             return result

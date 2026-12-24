@@ -15,11 +15,10 @@ import hashlib
 import json
 import time
 
+from aicad import source_lines
 from aicad.cache import Unkeyable, _profile_dump, _versions, inherited, kit_sources, plain_key
 from aicad.core.graph import Feature, ModelError, Node, Ref, SelectorRef
 from aicad.core.part import Part
-from aicad.core.placement import Placement
-from aicad.core.sketch import Sketch
 from aicad.kernel.serialize import dump_tagged, graph_paths, load_local
 from aicad.kernel.evaluate import _own_body
 from aicad.kernel.tagged import SavedStep, TaggedShape
@@ -32,7 +31,9 @@ _ASIDE = frozenset({"_source", "_owner", "_name", "_frozen"})
 def canon(value, part: Part) -> object:
     """`value`, one of a feature's inputs, as JSON-ready data: a node of `part` by its name, a face reference by its
     node's name, role, key and instance, a sketch or placement by what it says, anything else as `cache.plain_key`
-    writes it; `Unkeyable` for the rest."""
+    writes it; `Unkeyable` for the rest. A source line in it (a hole spec's) is for messages: only that there is one."""
+    if type(value) is str and source_lines.is_line(value):
+        return ["line"]
     if isinstance(value, Ref):
         return ["ref", canon(value.node, part), value.role, canon(value.key, part), canon(value.index, part),
                 canon(value.source, part), canon(value.direction, part) if isinstance(value, SelectorRef) else None]
@@ -48,9 +49,8 @@ def canon(value, part: Part) -> object:
     if type(value).__module__ == "numpy":
         return ["numpy", str(value.dtype), list(value.shape), hashlib.sha256(value.tobytes()).hexdigest()]
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        aside = {"source"} if isinstance(value, (Placement, Sketch)) else set()  # the user's line, for messages
         return ["data", f"{type(value).__module__}.{type(value).__qualname__}",
-                [[f.name, canon(getattr(value, f.name), part)] for f in dataclasses.fields(value) if f.name not in aside]]
+                [[f.name, canon(getattr(value, f.name), part)] for f in dataclasses.fields(value)]]
     return plain_key(value, "a feature input")
 
 

@@ -304,11 +304,12 @@ def test_key_sources_are_the_transitive_project_files(project):
     ]
 
 
-def test_a_disk_cache_writes_one_entry_per_part_and_one_for_the_verdicts(project, tmp_path):
+def test_a_disk_cache_writes_each_parts_body_and_findings_and_one_entry_for_the_verdicts(project, tmp_path):
     directory = tmp_path / "cache"
     _build(project, BuildCache(directory))
     entries = sorted(p.name for p in directory.iterdir())
-    assert len(entries) == 4 and all(e.endswith(".aicb") for e in entries)
+    # three parts' bodies, their findings (what they read, and what they found: `kernel.kept_findings`), the verdicts
+    assert len(entries) == 3 + 2 * 3 + 1 and all(e.endswith(".aicb") for e in entries)
     verdicts = [p for p in directory.iterdir() if p.read_bytes().startswith(b'{"format":')]
     assert len(verdicts) == 1  # `aicad.verdicts`: the build's lints and checks, as JSON
     assert not [p for p in directory.iterdir() if not p.name.endswith(".aicb")]  # no temp files left
@@ -684,7 +685,7 @@ def test_editing_a_module_that_can_change_a_result_misses_every_part(package, mo
     """Every part misses, and its verdicts are stored again under a new key."""
     (hits, misses), added = _rebuilt_after_editing(package, [module])
     assert (hits, misses) == ([], BASE_PARTS)
-    assert added == len(BASE_PARTS) + 1
+    assert added == 3 * len(BASE_PARTS) + 1  # each part's body, what its findings read and what they are
 
 
 A5 = """

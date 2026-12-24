@@ -609,13 +609,13 @@ def _with_build_orders(result):
     through the check cache (`ACTION_CACHE`), no other check run."""
     from dataclasses import replace
 
-    from aicad._build import _check_error, _check_store
+    from aicad._build import _check_error, _kept
     from aicad.checks import CheckFilter
     from aicad.kernel.measure import run_checks
 
     profile = result.profile or Profile()
     chosen = CheckFilter(("build_order",), (), False)
-    store = _check_store(ACTION_CACHE.get(), profile, result.built)
+    store, _ = _kept(ACTION_CACHE.get(), profile, result.built)
     # the worker runs a render under its progress hook (`on_stage`): each part's `checks` line, as a build sends
     with using(profile), span("action.build-orders"):
         checks = run_checks(result.built, profile, on_error=_check_error, level="heavy",

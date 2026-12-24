@@ -101,10 +101,6 @@ facet_doubts: ContextVar[list | None] = ContextVar("aicad_facet_doubts", default
 
 # --- lints and drawings ---------------------------------------------------------------------------------------------
 
-# The build cache the CNC lints' findings are stored in while a build lints (`cnc_lints.storing`), else None.
-cnc_findings_store: ContextVar = ContextVar("cnc_findings_store", default=None)
-# While CNC findings are made: `(diagnostic, faces)` of each one made, for `cnc_lints._dump`'s face indices.
-cnc_findings_faces: ContextVar[list | None] = ContextVar("cnc_findings_faces", default=None)
 # The cables being humped over each other (`cables.kernel.crossings`), outermost first (a cable met again lies over
 # itself, through others: a cycle).
 crossings_laying: ContextVar[tuple] = ContextVar("aicad_crossings_laying", default=())

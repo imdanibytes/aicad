@@ -44,7 +44,7 @@ class Fins(Part):
 def lints(monkeypatch) -> list:
     """Each part path `build()` lints, as it lints it."""
     ran, real = [], build_module.lint
-    monkeypatch.setattr(build_module, "lint", lambda built, profile: ran.append(built.part.path) or real(built, profile))
+    monkeypatch.setattr(build_module, "lint", lambda built, profile, kept: ran.append(built.part.path) or real(built, profile, kept))
     return ran
 
 

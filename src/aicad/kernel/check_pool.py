@@ -52,7 +52,7 @@ class Recipe:
     only: object = None  # `--only`, `--skip` and whether an unknown name refuses: a worker declares as the parent did
     skip: object = None
     refuse_unknown: bool = True
-    call_source: str | None = None  # the line that made the root part (its `_call_source`, keyed: `CheckStore._key`)
+    call_source: str | None = None  # the line that made the root part (its `_call_source`, which a result may name)
     on: object = None  # `--on`: the parts whose checks run
 
 

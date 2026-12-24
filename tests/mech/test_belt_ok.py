@@ -485,7 +485,7 @@ def test_a_warm_build_still_warns(tmp_path, monkeypatch):
     (tmp_path / "parts" / "belted.py").write_text(BELTED)
     (tmp_path / "project.toml").write_text("")
     linted, real = [], build_module.lint
-    monkeypatch.setattr(build_module, "lint", lambda built, profile: linted.append(1) or real(built, profile))
+    monkeypatch.setattr(build_module, "lint", lambda built, profile, kept: linted.append(1) or real(built, profile, kept))
     cache = BuildCache(None)
     first = build_file("parts/belted.py", root=tmp_path, cache=cache)
     second = build_file("parts/belted.py", root=tmp_path, cache=cache)

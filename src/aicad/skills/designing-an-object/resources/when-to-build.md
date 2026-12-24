@@ -35,7 +35,11 @@ the geometry.
 The cache keeps each part's geometry and each check's result. A check
 reads the whole tree of the part whose `checks()` declares it: it runs
 again when anything in that tree changed (a shape, a place, a hole, a
-slide's range) or its own declaration did, and is replayed otherwise. So
+slide's range) or its own declaration did, and is replayed otherwise. The
+making rules (`thin-wall`, `cnc-*`, `turn-*`, ...) read one part each: a
+build reads the parts that changed and keeps the findings of the rest. A
+comment or a moved line changes nothing: no check or making rule runs
+again, and each kept result says the line as it is now. So
 an edit inside `checks()` runs only the checks it changed, and an edit to
 one part runs the checks of the assemblies that hold it. Measured on the
 same machine, busier, before `reach` was made faster (aicad at 559cce96,

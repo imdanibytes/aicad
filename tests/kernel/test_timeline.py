@@ -8,6 +8,7 @@ from aicad.kernel import timeline
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import faces_of, volume_props
 from aicad.kernel.timeline import body_after
+from aicad.project import build_file
 from aicad.run_context import on_feature
 
 
@@ -106,3 +107,27 @@ def test_a_body_apart_reads_as_it_was():
     part = Cored()
     part.record()
     assert {t.feature.name for ts in body_after(part, part.neck).table.faces.values() for t in ts} == {"core", "neck"}
+
+
+MOVED = """\
+{pad}from aicad import M4, Box, Holes, Part, hole, mm
+
+
+class Plate(Part):
+    def build(self):
+        self.body = Box(60 * mm, 40 * mm, 10 * mm)
+        self.screws = Holes(hole.clearance(M4)).through(self.body.top)
+"""
+
+
+def test_a_line_that_moves_runs_nothing(tmp_path):
+    """A hole's spec keeps the line it was written on, for messages: the body is the last build's, byte for byte."""
+    cache, file, ran = BuildCache(), tmp_path / "plate.py", []
+    for pad in ("", "# a comment\n\n"):
+        file.write_text(MOVED.format(pad=pad))
+        token = on_feature.set(lambda feature: ran.append(feature.name))
+        try:
+            assert build_file(str(file), cache=cache, checks=False).ok
+        finally:
+            on_feature.reset(token)
+    assert ran == ["body", "screws"]

@@ -892,7 +892,7 @@ def test_nan_and_inf_render_as_null():
 
 
 def test_a_lint_error_does_not_drop_the_checks(monkeypatch):
-    def broken_lint(built, profile):
+    def broken_lint(built, profile, kept):
         raise AicadError("lint blew up", code="bad-profile")
 
     monkeypatch.setattr("aicad._build.lint", broken_lint)

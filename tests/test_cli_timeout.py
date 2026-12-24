@@ -487,7 +487,9 @@ def test_every_command_that_takes_a_time_limit_runs_under_it():
     takes = {name for name, cmd in sub.choices.items() if "--timeout" in cmd._option_string_actions}
     limited = {name for name, cmd in sub.choices.items() if cmd.get_default("limited")}
     assert {"build", "sim", "analyse", "compare", "test"} <= limited
-    assert takes - limited == {"run", "jobs"}  # run gives it to each step; jobs wait's bounds the wait itself
+    # run gives it to each step, mutate and fuzz to each trial's build (tests/core/test_trials.py: one that runs over is
+    # stopped); jobs wait's bounds the wait itself
+    assert takes - limited == {"run", "jobs", "mutate", "fuzz"}
 
 
 def test_loading_the_kernel_is_not_counted_in_the_limit(tmp_path):

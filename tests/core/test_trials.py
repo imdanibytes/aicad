@@ -169,6 +169,18 @@ def test_fuzz_finds_where_the_design_stops_and_says_how_to_see_it(project, capsy
     assert not (project / ".aicad").exists()
 
 
+def test_the_time_limit_stops_one_trial_and_the_rest_still_run(project, capsys, monkeypatch):
+    monkeypatch.chdir(project)
+    path = project / "parts" / "rig.py"
+    path.write_text(DESIGN.replace("        self.plate = ", "        while self.off > 0.5 * mm:\n            pass\n"
+                                   "        self.plate = "))
+    code, reply = _json(capsys, "fuzz", "parts/rig.py", "--vary", "off=0mm..1mm", "--vary", "wall=2.2mm..2.5mm",
+                        "--count", "2", "--timeout", "5")
+    assert code == 1 and reply["tried"] == 2 and reply["passed"] == 1
+    [found] = reply["found"]
+    assert found["state"] == "unknown" and "kernel-timeout" in found["what"] and found["at"] == {"off": "1mm"}
+
+
 def test_the_copy_holds_the_project_without_its_outputs(project):
     for name in ("out/a.stl", "lib/out/mod.py", ".aicad/cache/x", ".aicad/jobs/1/log"):
         (project / name).parent.mkdir(parents=True)

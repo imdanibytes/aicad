@@ -31,8 +31,8 @@ every one below a sweep's node is:
   rests on purpose, as a pass names it (`Resting`); `hint(...)` and `rest_words(...)`: what a failure and a pass add;
 - `lines(...)` and `grid_words`: a pair's lines along the slide that rolls it, for a box of slides (`grid`).
 
-Every hook but the held body's `solve`, `unit`, `draw` and `drives` and the rolled body's `place` and `unit_at` has a default that
-says nothing."""
+Every hook but the held body's `solve`, `unit`, `draw` and `drives` and the rolled body's `place` and `unit_at` has a
+default that says nothing."""
 from dataclasses import dataclass
 
 from aicad import flexible

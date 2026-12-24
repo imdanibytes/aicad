@@ -123,7 +123,7 @@ class MemberBody(FlexibleBody):
         """Its body between its ports as placed. It keeps the empty part's cache key."""
         if not isinstance(built.part, Assembly):
             raise ModelError(f"{member.path} belongs in an Assembly's build(), beside the parts it runs between",
-                             source=member.source)
+                             code="bad-feature-args", source=member.source)
         old = built.children[member.name]
         built.children[member.name] = member_built(member, state_at(built, member), key=old.key)
 

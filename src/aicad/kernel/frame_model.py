@@ -4,8 +4,8 @@ every way (one screw); a planar contact one-way along its normal; a rod pressed 
 bare `joint()` rigid, or a ball), the loads where they reach the path, the supports. Built once (the slicing is the
 cost), tied once per bound. R2 (spec §5): a carriage on its rail is a guide spring in place of their one-way
 contacts, and a ball-screw drive whose nut and fixed support stand on the path an axial spring along its screw
-(`aicad.structure.frame_springs`): each spring at its band's stiff end with the joints rigid, at its soft end with them pinned, so the
-bounds still bracket."""
+(`aicad.structure.frame_springs`): each spring at its band's stiff end with the joints rigid, at its soft end with
+them pinned, so the bounds still bracket."""
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -76,7 +76,7 @@ class FrameModel:
     anchor: int = 0
     base_ties: int = 0
     held_joints: dict = field(default_factory=dict)  # id(Held) -> the Joint of its screw group, rated from its reaction
-    near: dict = field(default_factory=dict)  # a path part -> the children it joins (lines in tension left out): a mechanism's fix
+    near: dict = field(default_factory=dict)  # a path part -> the children it joins (no lines in tension): a mechanism's fix
     # pairs whose joint() is read as what else joins them (faces that touch: a contact), not as a rigid bare joint():
     # a mechanism's fix says so (fuzz B10: it offered "or a joint()", which was there)
     read_jointed: set = field(default_factory=set)

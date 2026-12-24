@@ -7,8 +7,8 @@
   names, and the `buy` records' rows; a part that comes with another (`supplied_with`: a ball nut on its screw) names
   it in `comes_with`;
 - fasteners: `fab_screws`' rows, a zero row where a kind is absent, what a bought part brings as `comes_with` rows;
-- stock by length: rails, ball screws, chains and extrusions by their length, belts by theirs; cables by the metre (or by their given
-  length) from `cables_ok`'s records, a gap where the build ran no checks.
+- stock by length: rails, ball screws, chains and extrusions by their length, belts by theirs;
+- what a kit's pack says it buys (`aicad.fab.pack.KitPack`: `purchase`, a cable by the metre, and `bom`, rows of its own).
 
 Kernel: it reads the evaluated build (`aicad.fab.bom` is the pure side)."""
 import re
@@ -23,7 +23,7 @@ from aicad.kernel.fab_screws import WASHERS, _clips, _short, mount_screws, faste
 from aicad.kernel.shop_frame import file_label
 from aicad.core.part_fields import optional
 from aicad.materials import material
-from aicad.traits import has
+from aicad.traits import capable
 
 NO_SOURCE = "your own (no source given)"
 NO_SPEC = "no spec: the part's own model"
@@ -204,16 +204,6 @@ def _made(root, leaves, profile):
     return rows, exts, members
 
 
-def _cable_records(result) -> dict:
-    """`cables_ok`'s records by cable path (`cable_export._records`), none where the build ran no checks."""
-    from aicad.cables.kernel.harness import _records
-
-    try:
-        return _records(result)[0]
-    except (AttributeError, KeyError, TypeError):
-        return {}
-
-
 def belt_length(node, parent) -> float | None:
     """A flexible part's length to buy (mm), solved in its assembly (`parent`) as placed (a belt's:
     `FlexibleBody.length`); None for any other part. F1 Task 11: a belt is bought by its length, so it is a stock row
@@ -222,9 +212,10 @@ def belt_length(node, parent) -> float | None:
     return None if body is None or parent is None else body.length(parent, node.part)
 
 
-def _bought(root, leaves, result, profile):
+def _bought(root, leaves, packs, profile):
     """`(bought rows, stock rows, hosts, at, gaps)`: the drawn bought parts grouped by designation, a part with a
-    `length` (rail, ball screw, chain, extrusion) as stock by that length, cables by the metre. The rows are by their
+    `length` (rail, ball screw, chain, extrusion) as stock by that length, one its assembly solves last as its kit's pack
+    says (`aicad.fab.pack.KitPack.purchase`: a cable, by the metre). The rows are by their
     key, what makes two parts one row: kind, designation, unit and colour (a cable whose length was never read is one
     cable, not a length to add to the others' metres). `hosts[key]` the paths of the parts a row comes with (a made
     part, or an assembly with no row, too); `at[path]` a part's row key; and the gaps."""
@@ -235,39 +226,22 @@ def _bought(root, leaves, result, profile):
     hosts: dict = {}
     at: dict = {}
     gaps: list = []
-    records = _cable_records(result)
     nodes: dict = {}
     for node, parent in leaves:
         part = node.part
         if process_of(part, profile).value != "none" or machined(part, profile):
             continue
-        if has(part, "sheath"):  # sheaths spec §1: its cables are listed, its ties are its clips' rows
-            continue
         label = _label(root, node)
-        if has(part, "cable"):
-            spec = str(getattr(optional(part, "spec"), "name", type(part).__name__))
-            rec = records.get(part.path)
-            if rec is None:
-                name, unit, qty = f"{spec} cable", "each", 1.0
-                gaps.append(FabGap(_short(root, part.path), f"{spec} cable: its length is read from cables_ok's record, "
-                                                         f"and this build ran no checks",
-                                "build with checks (aicad build FILE), then export"))
-                note = "length unread: the build ran no checks"
-            else:
-                given = rec["given"].value
-                if given != "":
-                    mm = getattr(given, "value", given)
-                    name = f"{spec} cable {mm:g}mm"
-                    unit, qty = "each", 1.0
-                    note = "given length, not cut"
-                else:
-                    name, unit = f"{spec} cable", "m"
-                    qty = (rec["cut"].value.value + rec["band"].value.value) / 1000
-                    note = "metres: each cut plus its A-620 band"
-            key = ("stock", name, unit, "")
-            entry = stock.setdefault(key, {"name": name, "unit": unit, "qty": 0.0, "labels": [], "part": part,
-                                           "note": note, "stock": "cut to length"})
-            entry["qty"] += qty
+        if capable(part, "wiring"):
+            found = next((x for x in (p.purchase(part) for p in packs) if x is not None), None)
+            if found is None:
+                continue
+            if found.gap is not None:
+                gaps.append(found.gap)
+            key = ("stock", found.name, found.unit, "")
+            entry = stock.setdefault(key, {"name": found.name, "unit": found.unit, "qty": 0.0, "labels": [],
+                                           "part": part, "note": found.note, "stock": "cut to length"})
+            entry["qty"] += found.qty
             entry["labels"].append(label)
             at[part.path] = key
             continue
@@ -354,17 +328,6 @@ def _buys(root, profile) -> list:
     return list(merged.values())
 
 
-def _wiring_rows(root) -> list:
-    """The landings' link wires and twin ferrules (`fab.wiring.sundries`), group "wiring", last in
-    their kinds (the other rows' ids unchanged)."""
-    from aicad.fab.bom import WIRING_GROUP
-    from aicad.electrics.wiring_tables import sundries
-    from aicad.kernel.measure import nets_for
-
-    return [Row("", kind, name, qty, "each", "none", "", "cut to length" if kind == "stock" else "", "", where, src,
-                note, group=WIRING_GROUP) for kind, name, qty, where, src, note in sundries(nets_for(root.part))]
-
-
 def _fastener_rows(root, profile):
     """`(rows, the part path each comes with, gaps, screws, clips, diagnostics, clip reach, placed bolts by joint)`: `fab_screws`' fasteners as BOM rows,
     with a zero row for the screws and the washers a model lacks; `screws` and `clips` the `ScrewRow`s they came from;
@@ -375,11 +338,11 @@ def _fastener_rows(root, profile):
     screws, gaps = screw_rows(root, profile, diags, placed_on)
     clips = mount_screws(root)
     specs = {clip.path: clip.spec.name for clip, _ in _clips(root)}  # the gap names the clip's spec
-    from aicad.cables.kernel.clip_reach import clip_screw_reach
+    from aicad.kernel.mount_reach import mount_screw_reach
 
-    # fab gaps 2026-11-07: each clip screw's key cut against the finished machine (`kernel.clip_reach`); a gap only
+    # fab gaps 2026-11-07: each clip screw's key cut against the finished machine (`kernel.mount_reach`); a gap only
     # where a part stays in its way after three are taken out
-    reached = {r.clip: r for r in clip_screw_reach(root)}
+    reached = {r.clip: r for r in mount_screw_reach(root)}
     for c in clips:
         spec = specs.get(c.path_a, "its clip")
         where = _short(root, c.path_a)
@@ -458,17 +421,28 @@ class Bom:
     clips: list = field(default_factory=list)
     fastener_ids: dict = field(default_factory=dict)
     diagnostics: list = field(default_factory=list)
-    clip_reach: dict = field(default_factory=dict)  # a clip's path to its `kernel.clip_reach.ClipReach`
+    clip_reach: dict = field(default_factory=dict)  # a clip's path to its `kernel.mount_reach.MountReach`
     placed_on: dict = field(default_factory=dict)  # a joint's screws that are placed bolts: the bolts' paths
 
 
-def bom_build(result, profile) -> Bom:
-    """The BOM of `result`'s build and the maps the pack's other writers share (`Bom`). Reads the build; changes
-    nothing."""
+def kit_packs(result) -> list:
+    """Each loaded kit's `aicad.fab.pack.KitPack` of the build `result`, in the kits' order."""
+    from importlib import import_module
+
+    from aicad.kit import kits
+
+    modules = dict.fromkeys(m for k in kits() for m in k.packs)
+    return [p for p in (import_module(m).pack_of(result) for m in modules) if p is not None]
+
+
+def bom_build(result, profile, packs=None) -> Bom:
+    """The BOM of `result`'s build and the maps the pack's other writers share (`Bom`); `packs` the kits'
+    (`kit_packs`) where the caller has them. Reads the build; changes nothing."""
     root = result.built
+    packs = kit_packs(result) if packs is None else packs
     leaves = list(_leaves(root))
     made, exts, member_paths = _made(root, leaves, profile)
-    drawn, stock, hosts, at, gaps = _bought(root, leaves, result, profile)
+    drawn, stock, hosts, at, gaps = _bought(root, leaves, packs, profile)
     fast, comes, fgaps, screws, clips, diags, reached, placed_on = _fastener_rows(root, profile)
     refs, ref_at = _references(root)
     at.update({path: ("made", i) for i, paths in enumerate(member_paths) for path in paths})
@@ -485,7 +459,7 @@ def bom_build(result, profile) -> Bom:
     # every row by its key, in the ids' order; `at` gives each part's: the one map from a part to its row
     keyed = {**{("made", i): r for i, r in enumerate(made)}, **drawn,
              **{("buy", i): r for i, r in enumerate(_buys(root, profile))}, **fixed, **stock,
-             **{("wiring", i): r for i, r in enumerate(_wiring_rows(root))},
+             **{("kit", i): r for i, r in enumerate(r for p in packs for r in p.bom())},
              **{("reference", i): r for i, r in enumerate(refs)}}
     keyed = dict(zip(keyed, ids(keyed.values())))
 

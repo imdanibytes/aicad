@@ -4,7 +4,7 @@
 `clip_catalogue` (bought clips and ties), `clip_rules` (a clip's mount and fit numbers), `sheaths` (`Sheath`) and
 `crossing_path` (a crossing's hump). In `kernel`, what needs OpenCascade: `solve` (a cable solved and drawn),
 `clip_bodies`, `sheath_bodies`, `crossings`, the rules measured (`measured`, `clip_measured`, `sheath_measured`,
-`span_measured`, `clip_clear`, `clip_reach`), `shared` (what the cable and span rules both read) and `harness`
+`span_measured`, `clip_clear`), `shared` (what the cable and span rules both read), `fab_harness` (the wiring in the fab pack) and `harness`
 (`aicad export --format cables`).
 
 The model modules are pure Python (never OCP or `aicad.kernel`); `aicad.cables.kernel` is the kernel side."""

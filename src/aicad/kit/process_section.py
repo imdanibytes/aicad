@@ -4,9 +4,12 @@ merged here, the section's handler (`aicad.kit.SECTIONS`):
 - `processes=(Process(...), ...)`: its manufacturing processes, merged into `aicad.process.PROCESSES` (read through
   `aicad.process.processes()`), each with its hooks; their `lint_infos` merged into `aicad.lints.LINTS` (read through
   `aicad.lints.lints()`), each info's `origin` the kit's module (`"kits.machining"`).
-- `packs=("module", ...)`: the kernel modules that write the kit's own folders of the fab pack, not a process's: each
-  module's `pack_of(result)` is None or a pack with `settled` (the switches whose settings it writes), `note(note)`,
-  `write(folder, write)`, `gaps()` and `row` (`aicad.kernel.fab_export.kit_packs`: the cnc kit's `controller/`).
+- `packs=("module", ...)`: the kernel modules that add to the fab pack what is not a process's: each module's
+  `pack_of(result)` is None or an `aicad.fab.pack.KitPack` (its files, BOM rows, cuts, steps, notes and gaps: the cnc
+  kit's `controller/`).
+- `exports=(("format", "module:function"), ...)`: the `aicad export --format` formats it writes that are no process's,
+  the function as a `Process.exports`' is; one that needs the build's checks says so in its `needs_checks`, the words
+  an export with none is refused in.
 - `warnings=("code", ...)`: the codes its checks warn with, which `allow()` takes (`aicad.diagnostics.allowable()`:
   the weld kit's `weld-acute`).
 - `stops=("code", ...)`: the codes its refusals and failed checks stop a build with, which `allow()` refuses naming
@@ -16,8 +19,8 @@ merged here, the section's handler (`aicad.kit.SECTIONS`):
   the belt).
 
 A process `kind` has one owner: two kits declaring one kind are refused naming both (`aicad.kit.register`, `bad-kit`),
-and so is a kit declaring the core's own (`aicad.process.CORE`: `none`). So has an export format (`Process.exports`):
-another kit's, or one of the core's (`aicad.process.EXPORT_FORMATS`: `stl`, `3mf`, `step`, `cables`, `fab`), is
+and so is a kit declaring the core's own (`aicad.process.CORE`: `none`). So has an export format (`exports`, a kit's or its
+process's): another kit's, or one of the core's (`aicad.process.EXPORT_FORMATS`: `stl`, `3mf`, `step`, `fab`), is
 refused naming it. One process at most is `in_house`, and it gives its `reach` (`aicad.process.reach_of` reads a part of
 no process with it): a second, in the kit or another, is refused naming both. So is a second `house_printer` (its
 settings read a part no printer of its own makes) or `default_when_given` (the project's process where its section is
@@ -46,8 +49,17 @@ def _codes(kit) -> set:
     return infos | listed | set(kit.warnings) | set(kit.stops)
 
 
+def _exports(kit) -> list:
+    return [x for thing in (*kit.processes, kit) for x in thing.exports]
+
+
 def _strings(value) -> bool:
     return isinstance(value, tuple) and all(isinstance(v, str) and v for v in value)
+
+
+def _pairs(value) -> bool:
+    return isinstance(value, tuple) and all(isinstance(x, tuple) and len(x) == 2 and _strings(x) and ":" in x[1]
+                                            for x in value)
 
 
 # a `Process`'s fields by type (`_field_problem`): every field but `lint_infos`, `features`, `exports`, `places`,
@@ -118,8 +130,7 @@ def invalid(kit) -> str | None:
             return f"process {p.kind!r}: a lint's flag {flags[0]!r} is none of a Process's flags ({', '.join(_FLAGS)})"
         for name in ("features", "exports"):
             pairs = getattr(p, name)
-            if not isinstance(pairs, tuple) or not all(isinstance(x, tuple) and len(x) == 2 and _strings(x)
-                                                       and ":" in x[1] for x in pairs):
+            if not _pairs(pairs):
                 return f"process {p.kind!r}: {name} is a tuple of (name, 'module:function') pairs"
         problem = _field_problem(p)
         if problem is not None:
@@ -132,6 +143,8 @@ def invalid(kit) -> str | None:
     twice = sorted({c for c in codes if codes.count(c) > 1})
     if twice:
         return f"its lint {twice[0]!r} is declared twice"
+    if not _pairs(kit.exports):
+        return "exports is a tuple of (name, 'module:function') pairs"
     if not _strings(kit.packs):
         return "packs is a tuple of module names"
     if not _strings(kit.warnings):
@@ -154,7 +167,7 @@ def owned(kit) -> dict:
     """What `kit` takes a name of: its process kinds, its diagnostic codes, its export formats and the
     flags one process at most has (`_ONE`), each read by its flag (`aicad.kit.want("process flag", "in_house")`)."""
     return {"process": {p.kind for p in kit.processes}, "code": _codes(kit),
-            "export format": {f for p in kit.processes for f, _ in p.exports},
+            "export format": {f for f, _ in _exports(kit)},
             "process flag": {flag for flag in _ONE for p in kit.processes if getattr(p, flag)}}
 
 
@@ -163,7 +176,7 @@ def core_clash(kit) -> str | None:
     taken = sorted({p.kind for p in kit.processes} & set(CORE))
     if taken:
         return f"its process {taken[0]!r} is the core's"
-    formats = sorted({f for p in kit.processes for f, _ in p.exports if f.lower() in EXPORT_FORMATS})
+    formats = sorted({f for f, _ in _exports(kit) if f.lower() in EXPORT_FORMATS})
     if formats:
         return f"its export format {formats[0]!r} is the core's (aicad export --format {formats[0].lower()})"
     codes = _codes(kit)

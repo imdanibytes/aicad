@@ -631,18 +631,13 @@ def _with_build_orders(result):
 
 
 def _export(result, params) -> dict:
-    from aicad.kernel.export import export
+    from aicad.kernel.export import export, needs_checks
     from aicad.kernel.query import part_node
     from aicad.paths import UnknownPathError
 
-    if str(params["format"]).lower() == "cables" and params.get("checks") is False:  # W1: before an unchecked build
-        from aicad.cables.kernel.harness import NO_CHECKS  # (export_cables refuses an unchecked result in the same words)
-
-        return {"format": "cables", "error": {"code": "bad-export-args", "message": NO_CHECKS}}
-    if str(params["format"]).lower() == "fab" and params.get("checks") is False:  # F1: the same, in the pack's words
-        from aicad.kernel.fab_export import NO_CHECKS
-
-        return {"format": "fab", "error": {"code": "bad-export-args", "message": NO_CHECKS}}
+    fmt = str(params["format"]).lower()
+    if params.get("checks") is False and (why := needs_checks(fmt)):  # refused in the words the writer has for it
+        return {"format": fmt, "error": {"code": "bad-export-args", "message": why}}
     out = export(_posed(result, params), params["format"], part=params["part"], out_dir=params["out_dir"],
                  each=params["each"], suffix=pose_suffix(params.get("pose")))
     error = out.get("error") if isinstance(out, dict) else None

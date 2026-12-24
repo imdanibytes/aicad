@@ -84,3 +84,4 @@ aicad.kernel.units
 # the fab pack
 aicad.fab.tables
 aicad.fab.gaps
+aicad.fab.pack

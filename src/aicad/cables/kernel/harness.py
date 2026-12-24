@@ -644,7 +644,7 @@ def _power(result, root: str) -> str:
     return power_table(root, circuits_for(result.built.part), electrics_records(result))
 
 
-def export_cables(result, part=None, out_dir=None, each: bool = False) -> dict:
+def export_cables(result, part=None, out_dir=None, profile=None, each: bool = False) -> dict:
     """Write `result`'s cut list and harness under `<out_dir>/cables/` (see the module docstring); the reply is
     export's: `{"format": "cables", "files": [...], "warnings", "failed_checks", "wireviz"}`."""
     if part is not None or each:
@@ -675,3 +675,6 @@ def export_cables(result, part=None, out_dir=None, each: bool = False) -> dict:
         files.append({"path": str(folder / name), "bytes": len(data), "format": "cables", "part": root})
     drawn = _wireviz(folder / f"{root}.harness.yml")
     return _tail(result, {"format": "cables", "files": files, "wireviz": drawn})
+
+
+export_cables.needs_checks = NO_CHECKS

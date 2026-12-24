@@ -140,22 +140,20 @@ def _cable(path, spec, terms):
     return SimpleNamespace(path=path, spec=spec, source=None, terminal_at=lambda i: terms[i])
 
 
-def _contacts(monkeypatch, cables):
-    import aicad.cables.cable as cables_mod
+def _contacts(cables):
     from aicad.core.units import Quantity
-    from aicad.kernel.fab_cuts import _contacts as contacts
+    from aicad.cables.kernel.fab_harness import contacts
 
-    monkeypatch.setattr(cables_mod, "model_cables", lambda part: cables)
     records = {c.path: {"terminal a count": Quantity(1, "count"), "terminal b count": Quantity(1, "count")}
                for c in cables}
-    return contacts(SimpleNamespace(built=SimpleNamespace(part=None)), records)
+    return contacts(cables, records)
 
 
-def test_the_cut_list_names_each_cables_contact_and_a_wire_outside_is_a_finding(monkeypatch):
+def test_the_cut_list_names_each_cables_contact_and_a_wire_outside_is_a_finding():
     from aicad.cables.catalogue import CABLES
 
     xh, vh = TERMINALS["JST_XH"], TERMINALS["JST_VH"]
-    rows, gaps, diags = _contacts(monkeypatch, [
+    rows, diags, gaps = _contacts([
         _cable("m.limit", CABLES["CF9_3X014"], (xh, xh)),
         _cable("m.motor", CABLES["CF9_4X05"], (vh, None)),
         _cable("m.lead", CABLES["LEAD_17HS19"], (None, vh)),  # its core section unpublished
@@ -171,11 +169,11 @@ def test_the_cut_list_names_each_cables_contact_and_a_wire_outside_is_a_finding(
     assert "SXH-001T-P0.6 takes AWG 28 to 22" in d.message
 
 
-def test_a_housing_with_no_contact_is_still_a_gap(monkeypatch):
+def test_a_housing_with_no_contact_is_still_a_gap():
     from aicad.cables.catalogue import CABLES
 
     bare = dataclasses.replace(TERMINALS["JST_XH"], contacts=())
-    rows, gaps, _ = _contacts(monkeypatch, [_cable("m.limit", CABLES["CF9_3X014"], (bare, None))])
+    rows, _, gaps = _contacts([_cable("m.limit", CABLES["CF9_3X014"], (bare, None))])
     assert not rows
     assert [g.what for g in gaps] == [("JST_XH: its crimp contact's part number is not in aicad's catalogue "
                                        "(1 housing used)")]

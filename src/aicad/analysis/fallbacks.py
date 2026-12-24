@@ -165,6 +165,7 @@ KIT = register(Kit(
            KitView("modulus", "aicad.analysis.kernel.backbone_reader:moduli"),
            KitView("strength", "aicad.analysis.kernel.backbone_reader:strengths"),
            KitView("heat", "aicad.analysis.kernel.backbone_reader:heats")),
+    packs=("aicad.cables.kernel.fab_harness",), exports=(("cables", "aicad.cables.kernel.harness:export_cables"),),
     readers=(
         Reader("cables_ok: current", ("temperature[cable]",),
                "each conductor's, terminal's and socket's rating read at the cable's temperature (ambient= by "

@@ -94,7 +94,7 @@ from aicad.profile import Profile, find_root
 from aicad.timing import timed
 from aicad.kernel.common import compound as _compound, quiet
 
-FORMATS = ("stl", "3mf", "step")  # the geometry formats; W1's "cables" is `kernel.cable_export`'s
+FORMATS = ("stl", "3mf", "step")  # the geometry formats
 BAD_ARGS_CODE = "bad-export-args"
 ANGULAR_DEFLECTION = 0.2  # rad
 STEP_TIME_STAMP = "2000-01-01T00:00:00"  # fixed, so the file is byte-reproducible
@@ -141,6 +141,18 @@ def mesh_tolerance(profile: Profile) -> tuple[float, float]:
     return printer_settings(profile).layer_height.value / 4, ANGULAR_DEFLECTION
 
 
+def needs_checks(fmt: str) -> str | None:
+    """Why the format `fmt` cannot be written from a build that ran no checks, or None where it can."""
+    if fmt in FORMATS:
+        return None
+    if fmt == "fab":
+        from aicad.kernel.fab_export import NO_CHECKS
+
+        return NO_CHECKS
+    hook = export_hooks().get(fmt)
+    return None if hook is None else getattr(named(hook), "needs_checks", None)
+
+
 @timed("export")
 def export(result, fmt: str, *, part=None, out_dir=None, profile: Profile | None = None, each: bool = False,
            suffix: str = "") -> dict:
@@ -150,12 +162,8 @@ def export(result, fmt: str, *, part=None, out_dir=None, profile: Profile | None
     the file's name (`replies.pose_suffix`: a `result` put at a pose).
     Never raises for a user mistake."""
     try:
-        if isinstance(fmt, str) and fmt.lower() == "cables":  # W1: the cut list and harness, from cables_ok's records
-            from aicad.cables.kernel.harness import export_cables
-
-            return export_cables(result, part=part, out_dir=out_dir, each=each)
         kit = export_hooks().get(fmt.lower()) if isinstance(fmt, str) and fmt.lower() not in EXPORT_FORMATS else None
-        if kit is not None:  # a process's own format (`Process.exports`: the sheet kit's flat patterns)
+        if kit is not None:  # a kit's own format (the sheet kit's flat patterns, the cables' cut list and harness)
             return named(kit)(result, part=part, out_dir=out_dir, profile=profile, each=each)
         if isinstance(fmt, str) and fmt.lower() == "fab":  # F1: the fab pack, from the checked build
             from aicad.kernel.fab_export import export_fab

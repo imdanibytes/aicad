@@ -30,7 +30,8 @@ another kit or the core already has is refused, naming both.
 | field | what it adds | handler |
 |---|---|---|
 | `processes` | manufacturing processes (`aicad.process.Process`), with their lints and hooks | `aicad.kit.process_section` |
-| `packs` | modules that write the kit's own fab-pack folders (`pack_of(result)`) | `aicad.kit.process_section` |
+| `packs` | modules that add to the fab pack: files, BOM rows, cuts, build-order steps, gaps (`pack_of(result)` gives an `aicad.fab.pack.KitPack`) | `aicad.kit.process_section` |
+| `exports` | `aicad export --format` formats of its own, each with the function that writes it | `aicad.kit.process_section` |
 | `warnings` | codes its checks warn with, which `allow()` takes | `aicad.kit.process_section` |
 | `stops` | codes its refusals and failed checks stop a build with, which `allow()` refuses | `aicad.kit.process_section` |
 | `settings` | `project.toml` sections (`aicad.settings.Settings` classes) | `aicad.kit.settings_section` |

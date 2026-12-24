@@ -6,7 +6,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from aicad import Assembly, Box, Part, build, mm, xyz
-from aicad.cables.kernel.clip_reach import clip_screw_reach
+from aicad.kernel.mount_reach import mount_screw_reach
 from aicad.parts import Clip
 from tests.test_fab_clip_reach import Base
 
@@ -25,7 +25,7 @@ def _reach(over: float, dx: float):
             self.roof = Roof()
             self.clip = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=0 * mm, y=0 * mm), along="x", fix="screw")
 
-    [r] = clip_screw_reach(build(Rig(), checks=False).built)
+    [r] = mount_screw_reach(build(Rig(), checks=False).built)
     return r
 
 

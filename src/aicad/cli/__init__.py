@@ -550,7 +550,7 @@ def cmd_render(args) -> int:
 
 
 class _FormatAction(argparse._StoreAction):
-    """`--format`: its metavar the core's formats and every kit's (`Process.exports`: `flat`), read when the help or a
+    """`--format`: its metavar the core's formats and every kit's (`export_hooks`: `flat`, `cables`), read when the help or a
     refusal is rendered (the kits load then), not while the parser is made (`listed`, set after `add_argument`)."""
 
     listed = False
@@ -563,7 +563,7 @@ def _kit_formats() -> tuple:
 
 
 def _export_format(value: str) -> str:
-    """`--format`'s value: one of the core's formats or a process's (`aicad.process.export_hooks`, read only when the
+    """`--format`'s value: one of the core's formats or a kit's (`aicad.process.export_hooks`, read only when the
     command runs: the registry loads the kits), refused as argparse refuses a choice."""
     every = (*EXPORT_FORMATS, *_kit_formats())
     if value not in every:

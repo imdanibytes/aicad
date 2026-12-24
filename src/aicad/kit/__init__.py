@@ -14,7 +14,8 @@ A kit's module ends with its declaration, registered on import:
 
 - the process section: `processes`, its manufacturing processes (`aicad.process.Process`, one kit per kind, with
   their hooks and lint infos), merged into the process registry; `packs`, the kernel modules that write its own folders
-  of the fab pack (each `pack_of(result)`: the cnc kit's `controller/`); `warnings`, the codes its checks warn with,
+  of the fab pack and its lines in the pack's own (`aicad.fab.pack.KitPack`: the cnc kit's `controller/`); `exports`,
+  the `aicad export --format` formats it writes that are no process's; `warnings`, the codes its checks warn with,
   which `allow()` takes (a weld's acute dihedral); `stops`, the codes its refusals and failed checks stop a build
   with, which `allow()` refuses (a gear refused at its line); `scopable`, those of its `warnings` whose findings flag
   what they are about (a check's `warn_flags()`: a belt rule's belt), so `allow(code, on=)` narrows them; each by
@@ -147,6 +148,7 @@ class Kit:
     # the process section (`aicad.kit.process_section`)
     processes: tuple = ()
     packs: tuple = ()
+    exports: tuple = ()
     warnings: tuple = ()
     stops: tuple = ()
     scopable: tuple = ()

@@ -8,6 +8,7 @@ import math
 from aicad.kits.cnc import controller_tables as fc
 from aicad.kits.cnc.controller_tables import AxisSettings, ControllerSettings
 from aicad.fab.gaps import FabGap
+from aicad.fab.pack import KitPack
 from aicad.electrics.kernel.fab_electrics import _switch_trips
 from aicad.kits.cnc import controller as ct
 from aicad.core.part_fields import optional
@@ -393,13 +394,11 @@ README_ROW = ("controller/", "the controller's settings from controller_ok: grbl
                              "and polarity before power, the drivers' switches, the first power (`README.md`)")
 
 
-class ControllerPack:
-    """The fab pack's `controller/` for a model with a passing `controller_ok` (`pack_of`), as the pack reads a kit's
-    folder (the cnc kit's `packs`, `kernel.fab_export.kit_packs`): `settled` the switches whose settings it writes,
+class ControllerPack(KitPack):
+    """The fab pack's `controller/` for a model with a passing `controller_ok` (`pack_of`), an
+    `aicad.fab.pack.KitPack`: `settled` the switches whose settings it writes,
     `note` a seek_only switch's build-order note pointing at them, `write` its files (the board's pins read as the
-    cables land on them, W5), `gaps` the lines its files leave to the builder, `row` its README line."""
-
-    row = README_ROW
+    cables land on them, W5), `gaps` the lines its files leave to the builder, `readme` its line."""
 
     def __init__(self, result, settings: ControllerSettings):
         self.result, self.settings, self.pins = result, settings, None
@@ -419,6 +418,9 @@ class ControllerPack:
 
     def gaps(self) -> list:
         return controller_gaps(self.settings, self.pins)
+
+    def readme(self) -> tuple:
+        return [README_ROW], []
 
 
 def pack_of(result) -> ControllerPack | None:

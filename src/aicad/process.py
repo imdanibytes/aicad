@@ -296,7 +296,7 @@ CORE = {  # the core's processes: a kit's kind is none of them
 }
 PROCESSES: dict = Names("process", CORE)
 # the core's `aicad export --format` formats: a kit's (`Process.exports`) is none of them (refused at registration)
-EXPORT_FORMATS = ("stl", "3mf", "step", "cables", "fab")
+EXPORT_FORMATS = ("stl", "3mf", "step", "fab")
 
 
 def processes() -> dict:
@@ -893,11 +893,11 @@ def drawing_hooks() -> list:
 
 
 def export_hooks() -> dict:
-    """`format -> "module:function"`: the `aicad export --format` formats the processes write beyond the core's
-    (`EXPORT_FORMATS`; `Process.exports`: the sheet kit's `flat`; a kit's is never one of the core's, refused at
-    registration), in the registry's order, every installed kit's."""
-    every_kit()
-    return {fmt: hook for p in processes().values() for fmt, hook in p.exports}
+    """`format -> "module:function"`: the `aicad export --format` formats beyond the core's (`EXPORT_FORMATS`),
+    every installed kit's in the registry's order: its processes' (`Process.exports`: the sheet kit's `flat`), then its
+    own (`Kit(exports=)`). None is one of the core's (refused at registration)."""
+    own = [x for kit in every_kit() for x in kit.exports]
+    return dict([x for p in processes().values() for x in p.exports] + own)
 
 
 def named(hook: str):

@@ -1,7 +1,7 @@
 """`aicad export --format fab` (F1 spec §6, plan Task 10): the fab pack, written under `<out>/fab/` from a checked build
 and nothing else. Every fact in it is aicad's: the BOM (`fab_bom`), one file per made part in its shop frame
-(`shop_frame`), the XCAF assembly STEP (`xcaf`), the hole tables (`fab_holes`), the cut list (`fab_cuts`), the wiring
-to the pin (`wiring.md`, W5: `cable_export.wiring_text`, where any cable has pins), the verified
+(`shop_frame`), the XCAF assembly STEP (`xcaf`), the hole tables (`fab_holes`), the cut list (`fab_cuts`), what each kit
+adds (`aicad.fab.pack.KitPack`: the wiring to the pin, a controller's settings), the verified
 build order (`build_order`) with its exploded view (`explode-iso.png`, X1: the steps numbered, drawn from the plans
 the pack read), a drawing of each made part (`drawings/`, M9: `kernel.drawing_export`, from the pack's own BOM; a part whose
 drawing is refused is drawn without what failed and is a gap, its notes in the reply's `drawing_notes` and the
@@ -37,14 +37,12 @@ from aicad.errors import AicadError
 from aicad.fab.bom import bom_csv, bom_json, bom_md
 from aicad.fab.gaps import FabGap, gaps_md
 from aicad.fab.tables import cuts_md, cuts_tsv, holes_csv, holes_md
-from aicad.cables.kernel.harness import _power, wiring_text
-from aicad.electrics.wiring_tables import FILE as WIRING_FILE
+from aicad.kernel.fab_bom import kit_packs
 from aicad.kernel.export import BAD_ARGS_CODE, ExportFailed, _tail, _write, blocked, out_root, safe_path
-from aicad.electrics.kernel.fab_electrics import adjusted_notes, electrics_gaps, seek_only_gaps, seek_only_notes
 from aicad.core.graph import walk as _walk
 from aicad.process import shop_settings
 from aicad.core.part import _stage
-from aicad.traits import capable, has
+from aicad.traits import capable
 
 FAB_DIR = "fab"
 NO_CHECKS = ("--format fab reads the checked build (the screws, the build order), so it runs the checks: drop "
@@ -177,35 +175,25 @@ def _screw_ids(bom) -> dict:
     return out
 
 
-def kit_packs(result) -> list:
-    """The kits' own folders in the pack `result` has (engine spec §2.7; each kit's `packs`, `aicad.kit.process_section`:
-    the CNC kit's controller/, from a passing controller_ok), in the kits' order: each module's `pack_of(result)` that
-    is not None, a pack with `settled` (the switches whose settings it writes), `note(note)`, `write(folder, write)`,
-    `gaps()` and `row`."""
-    from importlib import import_module
-
-    from aicad.kit import kits
-
-    modules = dict.fromkeys(m for k in kits() for m in k.packs)
-    return [p for p in (import_module(m).pack_of(result) for m in modules) if p is not None]
-
-
-def _notes(result, packs=()) -> dict:
-    """`{a part's path: its build-order notes}`: each switch's setting at assembly, then its commissioning (W3 fix
-    a seek_only switch's controller settings; with `packs`, a kit's folder that holds them, as its note says)."""
+def _notes(result, packs) -> dict:
+    """`{a part's path: its build-order notes}`, each kit's own (a switch set at assembly), then the settings no part
+    holds (`KitPack.unheld`: a seek_only switch's controller settings), each with the folder that has them where a
+    kit's pack does (`settled`)."""
     out: dict = {}
-    seek = seek_only_notes(result)
     for pack in packs:
-        seek = {path: (pack.note(note) if path in pack.settled else note) for path, note in seek.items()}
-    for notes in (adjusted_notes(result), seek):
-        for path, note in notes.items():
+        for path, note in pack.notes().items():
             out.setdefault(path, []).append(note)
+    for path, setting in ((path, s) for pack in packs for path, s in pack.unheld().items()):
+        note = setting.note
+        for pack in packs:
+            note = pack.note(note) if path in pack.settled else note
+        out.setdefault(path, []).append(note)
     return out
 
 
 def clip_notes(reached, root_path: str) -> dict:
     """`{a host's path: [notes]}` (fab gaps 2026-11-07): the screwed clips on each part, their screws reached with
-    their key in the finished machine (`kernel.clip_reach`), and each one that must be screwed down before a part
+    their key in the finished machine (`kernel.mount_reach`), and each one that must be screwed down before a part
     that would block its key goes on. A clip still blocked is a gap, not a note."""
     def short(p):
         return p[len(root_path) + 1:] if p.startswith(root_path + ".") else p
@@ -285,12 +273,13 @@ def _names(names) -> str:
     return ", ".join(names)
 
 
-def build_order_md(plans, bom, root_path: str, setting: dict | None = None, root=None, exact: dict | None = None) -> str:
+def build_order_md(plans, bom, root_path: str, setting: dict | None = None, root=None, exact: dict | None = None,
+                   packs=()) -> str:
     """`build-order.md`: the steps numbered across the tree, sub-assemblies first, each tagged `verified`, with the
     BOM ids of the part fitted and of the screws driven (`root` the model's root `Built`: `step_numbers`). `setting`
     (W3, Decision 25) is a path to a note (or a list of notes) for the step that fits the part holding it: a switch
-    set at assembly (`fab_electrics.adjusted_notes`), a seek_only switch's commissioning
-    (`fab_electrics.seek_only_notes`). `exact` notes go on the step that fits that very part (`clip_notes`: a
+    set at assembly, a setting no part holds (`_notes`). `packs` give the steps of the parts fitted last
+    (`aicad.fab.pack.KitPack.steps`: the cables). `exact` notes go on the step that fits that very part (`clip_notes`: a
     part's clips), not on a sub-assembly holding it."""
     screw_ids = _screw_ids(bom)
     setting = setting or {}
@@ -357,77 +346,12 @@ def build_order_md(plans, bom, root_path: str, setting: dict | None = None, root
         if plan.last:
             lines.append(f"    - then fitted last (cables, belts): {', '.join(plan.last)} (the cable steps below)")
         lines.append("")
-    lines += cable_steps(plans, bom, root_path, root, max((int(v) for v in numbers.values() if str(v).isdigit()), default=0) + 1)
+    first = max((int(v) for v in numbers.values() if str(v).isdigit()), default=0) + 1
+    for pack in packs:
+        got = pack.steps(plans, bom.row_of, first)
+        first += sum(1 for line in got if re.match(r"\d+\. ", line))
+        lines += got
     return "\n".join(lines)
-
-
-def _find(root, path: str):
-    """The `Built` below `root` whose part's path is `path`, or None."""
-    if root is None:
-        return None
-    stack = [root]
-    while stack:
-        b = stack.pop()
-        if b.part.path == path:
-            return b
-        stack.extend(b.children.values())
-    return None
-
-
-def _port_text(port, root_path: str) -> str:
-    owner = getattr(port, "owner", None)
-    path = getattr(owner, "path", "?")
-    short = path[len(root_path) + 1:] if path.startswith(root_path + ".") else path
-    return f"{short}.{port.name}"
-
-
-def cable_steps(plans, bom, root_path: str, root, first: int) -> list:
-    """Fab gaps 2026-11-07: the cables each assembly fits last, as numbered steps after the parts' (the pack used to
-    name them in one line): each cable from its first end to its second, through the clips and chains it rides in
-    order, its cores landed as `wiring.md` lists; each sheath slid over the cables it bundles. Read from the model's
-    `Cable(ends=, via=)`; the route itself is `cables_ok`'s (not re-verified here)."""
-
-    lines: list = []
-    n = first
-    for plan in plans:
-        if not plan.last:
-            continue
-        short = plan.node[len(root_path) + 1:] if plan.node.startswith(root_path + ".") else plan.node
-        cables, sheaths = [], []
-        for name in plan.last:
-            b = _find(root, f"{plan.node}.{name}")
-            part = None if b is None else b.part
-            (sheaths if part is not None and has(part, "sheath") else cables).append((name, part))
-        lines += [f"## {short}: cables ({len(cables) + len(sheaths)} step{'s' if len(cables) + len(sheaths) != 1 else ''})",
-                  "", "Fitted once the parts above are in, in this order; each core lands on the pin `wiring.md` "
-                  "gives it.", ""]
-        for name, part in cables:
-            row = bom.row_of.get(f"{plan.node}.{name}")
-            head = f"{row.id} {name}" if row is not None else name
-            ends = getattr(part, "_ends", None)
-            if not ends:
-                lines.append(f"{n}. {head}")
-                n += 1
-                continue
-            bits = [f"from {_port_text(ends[0], root_path)} to {_port_text(ends[1], root_path)}"]
-            via = [getattr(v, "path", None) or _port_text(v, root_path) for v in getattr(part, "_via", ())]
-            via = [v[len(root_path) + 1:] if v.startswith(root_path + ".") else v for v in via]
-            if via:
-                bits.append("through " + ", ".join(via))
-            if getattr(part, "_pe", None):
-                pe = part._pe
-                bits.append(f"its green-yellow core from {_port_text(pe[0], root_path)} to "
-                            f"{_port_text(pe[1], root_path)}")
-            lines.append(f"{n}. {head} ({'; '.join(bits)})")
-            n += 1
-        for name, part in sheaths:
-            clips = [getattr(c, "path", "?") for c in getattr(part, "_clips", ())]
-            clips = [c[len(root_path) + 1:] if c.startswith(root_path + ".") else c for c in clips]
-            lines.append(f"{n}. {name} (a sleeve over the cables it bundles, at {' to '.join(clips)}: slide it on "
-                         f"before their second ends are landed)")
-            n += 1
-        lines.append("")
-    return lines
 
 
 # --- the pack ----------------------------------------------------------------------------------------------------
@@ -497,13 +421,9 @@ def process_packs() -> list:
                               if p.pack is not None))
 
 
-def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True, has_power: bool = False,
-            power_checked: bool = True, explode_notes=(), drawing_notes=(), has_assembly: bool = True,
+def _readme(root_path: str, head: dict, has_holes: bool = True, explode_notes=(), drawing_notes=(), has_assembly: bool = True,
             drawing_formats=("svg", "pdf", "png", "dxf"), assembly_files=("assembly.pdf",),
-            process_rows=(), kit_rows=(), has_wiring: bool = False) -> str:
-    cables = ("cables: `cuts.tsv` and `cuts.md` carry W1's cable cut list with BOM ids; the harness is `aicad export "
-              "FILE --format cables`" if has_cables else
-              "no cables in this model: no cable block in cuts")
+            process_rows=(), kits=()) -> str:
     files = [("README.md", "this index"),
              ("GAPS.md", "every gap the pack carries and every warning the model allowed, with its reason"),
              ("bom.csv", "the bill of materials, one row per line (also `bom.md` for people, `bom.json` with each "
@@ -521,16 +441,8 @@ def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True
                [("holes.md", "no machined part in this model: no hole tables, and no `holes/`")]),
              ("cuts.tsv", "what is bought by length and how each end is machined, the cables' cut list after it"),
              ("cuts.md", "the same for people"),
-             *([("power.tsv", "the power table: each supply with its draw, derated rating and margin, and its loads "
-                              "with their volts, amps and sources" if power_checked else
-                 "no power table: electrics_ok checks none of the supplies (the file's one line names them)")]
-               if has_power else []),
-             *([(WIRING_FILE, "the wiring to the pin: per cable each core's colour, its pin at each end, its terminals, "
-                              "how it was landed (matched or declared) and the rule; its bridges, spares and the pins "
-                              "left open; then per part each pin with what lands there and where it comes from")]
-               if has_wiring else []),
+             *(row for rows, _ in kits for row in rows),  # each kit's own files (`aicad.fab.pack.KitPack.readme`)
              *process_rows,  # each process's own folder (`Process.pack`'s `README`), where it wrote one
-             *kit_rows,  # each kit's own folder (`Kit.packs`: the CNC kit's controller/)
              ("build-order.md", "the numbered, verified build order"),
              (EXPLODE_FILE, "the exploded view (iso): each moved part numbered by its step in `build-order.md` and "
                             "named by its BOM id, the legend beside it giving each one's way off and travel"),
@@ -557,7 +469,8 @@ def _readme(root_path: str, head: dict, has_cables: bool, has_holes: bool = True
     if drawing_notes:
         lines += ["", "The drawings' notes (what each left out, and why):",
                   *(f"- {d['id']} `{d['part']}`: {n}" for d in drawing_notes for n in d["notes"])]
-    lines += ["", cables, "", "`aicad help fab` explains each file's columns, the shop frame, the screw-length rule and "
+    lines += [x for _, said in kits for line in said for x in ("", line)]
+    lines += ["", "`aicad help fab` explains each file's columns, the shop frame, the screw-length rule and "
               "how to read a hole table.", ""]
     return "\n".join(lines)
 
@@ -586,7 +499,7 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
     `{"format": "fab", "dir", "files", "gaps", "warnings", "seconds", "counts", ...}` plus export's tail
     (`failed_checks`, `note`)."""
     from aicad.kernel.fab_bom import bom_build
-    from aicad.kernel.fab_cuts import cables_tsv, cut_rows
+    from aicad.kernel.fab_cuts import cut_rows
     from aicad.drawing.kernel.drawing_export import DIR as DRAWINGS_DIR
     from aicad.drawing.kernel.drawing_export import FORMATS as DRAWING_FORMATS
     from aicad.drawing.kernel.drawing_export import INDEX as DRAWINGS_INDEX
@@ -604,7 +517,8 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
     root_path = root.part.path
     step = functools.partial(_stage_of, root.part)  # #67: each step said, as a long export runs
     step("BOM")
-    bom = bom_build(result, profile)
+    packs = kit_packs(result)  # the kits' own (the wiring, the controller's settings from a passing controller_ok)
+    bom = bom_build(result, profile, packs)
 
     made = [r for r in bom.rows if r.kind == "made"]
     reps = {bom.members[r.id][0]: r.id for r in made}  # one file and one hole table per row, from its first instance
@@ -646,8 +560,8 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
                .encode())
 
         step("cut lists")
-        cuts, cut_diags, cut_gaps = cut_rows(result, bom.row_of, profile)
-        cable_text = cables_tsv(result, bom.row_of)
+        cuts, cut_diags, cut_gaps = cut_rows(result, bom.row_of, profile, packs)
+        cable_text = "\n".join(text for text in (p.cut_list(bom.row_of) for p in packs) if text)
         _write(tmp / "cuts.tsv", cuts_tsv(cuts, cable_text).encode())
         _write(tmp / "cuts.md", cuts_md(cuts, cable_text).encode())
 
@@ -663,19 +577,10 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
             if listed:
                 process_rows += module.README
             process_gaps += got
-        packs = kit_packs(result)  # the kits' own folders (the controller's settings, from a passing controller_ok)
         step("build order")
         _write(tmp / "build-order.md",
                build_order_md(plans, bom, root_path, _notes(result, packs), root,
-                              exact=clip_notes(bom.clip_reach, root_path)).encode())
-        power = _power(result, root_path)  # W3: the supplies electrics_ok checks and their loads (else a line)
-        if power:
-            _write(tmp / "power.tsv", power.encode())
-        wiring = wiring_text(result)  # W5: each core on its pins, each part's terminals (with no cables_ok: unread)
-        if wiring:
-            _write(tmp / WIRING_FILE, wiring.encode())
-        for pack in packs:
-            pack.write(tmp, _write)
+                              exact=clip_notes(bom.clip_reach, root_path), packs=packs).encode())
         step("exploded view")
         exploded = _exploded_view(result, plans, bom)
         _write(tmp / EXPLODE_FILE, exploded.png)
@@ -688,9 +593,9 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
             assembly = write_assembly(result, profile, tmp / DRAWINGS_DIR, bom=bom, default=DRAWING_FORMATS)
         except AicadError as err:
             assembly_gap = f"{err.code}: {err.message}"
-        from aicad.electrics.kernel.drawing_wiring import write_wiring  # W5: drawings/wiring.svg and .pdf, where cores land
-
-        write_wiring(result, tmp / DRAWINGS_DIR, formats=("svg", "pdf"), keep_going=True)
+        step("kit folders")
+        for pack in packs:
+            pack.write(tmp, _write)
         _write(tmp / DRAWINGS_DIR / DRAWINGS_INDEX, index_md(root_path, drawings, assembly, assembly_gap).encode())
 
         def short(d):
@@ -711,11 +616,10 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
 
         allowed, pack_gaps, unused, unallowed = _allowed_and_gaps(result, [*bom.diagnostics, *hole_diags,
                                                                             *cut_diags])
-        # a seek_only switch's settings are a gap until a kit's folder writes them (controller/)
-        settled = {path for pack in packs for path in pack.settled}
-        gaps = [*bom.gaps, *cut_gaps, *pack_gaps, *electrics_gaps(result),
-                *(g for g in seek_only_gaps(result) if g.where not in settled),
-                *(g for pack in packs for g in pack.gaps()), *drawing_gaps, *process_gaps]
+        settled = {path for pack in packs for path in pack.settled}  # a setting is a gap until a kit's folder has it
+        gaps = [*bom.gaps, *cut_gaps, *pack_gaps, *(g for pack in packs for g in pack.gaps()),
+                *(s.gap for pack in packs for path, s in pack.unheld().items() if path not in settled),
+                *drawing_gaps, *process_gaps]
         passed = sum(1 for c in result.checks if c.passed)
         head = {"sha": _git_sha(getattr(result, "root", None) or "."), "version": _version(), "root": root_path,
                 "passed": passed, "allowed": len(allowed)}
@@ -733,15 +637,12 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         _write(tmp / cam.CAM_FILE, cam.cam_md(cam_found, root_path, shop_settings(profile).tolerance).encode())
         _write(tmp / cam.CAM_CSV, cam.cam_csv(cam_found).encode())
         process_rows = [*process_rows, *cam.README]
-        has_cables = bool(cable_text.strip())
         written = written_formats(drawings)
         assembly_files = sorted((Path(f).name for f in assembly["files"]) if assembly is not None else (),
                                 key=lambda n: (not n.endswith(".pdf"), n))  # the PDF (a page a sheet) first
-        _write(tmp / "README.md", _readme(root_path, head, has_cables, bool(sections), bool(power),
-                                          "\nsupply\t" in power, _explode_notes(exploded, root_path),
+        _write(tmp / "README.md", _readme(root_path, head, bool(sections), _explode_notes(exploded, root_path),
                                           drawing_notes, bool(assembly_files), written,
-                                          assembly_files, process_rows, [p.row for p in packs],
-                                          bool(wiring)).encode())
+                                          assembly_files, process_rows, [p.readme() for p in packs]).encode())
         aside = None
         if final.exists():  # the old pack is renamed aside, not deleted, until the new one is in place
             aside = final.with_name(f".fab-old-{os.getpid()}-{time.monotonic_ns()}")

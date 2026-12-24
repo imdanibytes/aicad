@@ -7,13 +7,13 @@ the clip itself (the screw goes down through it). Where a part is in the way, it
 again, up to `TRIES` parts: those are the parts the clip must go on before. A machine on feet stands on its desk
 (A1), as `reach` reads it."""
 from dataclasses import dataclass
-from aicad.traits import has
+from aicad.traits import capable
 
 TRIES = 3  # parts taken out of a blocked clip screw's way, at most, before it is called blocked
 
 
 @dataclass(frozen=True)
-class ClipReach:
+class MountReach:
     """A clip screw's reach: `clip` (its path), `screw` its catalogue name ("M3"), `before` the parts it must be
     screwed down before, nearest first (empty: reached in the finished machine), `blocked` the part still in the
     way after `TRIES` were taken out (None: reached), `host` the path of the part it is screwed to, `bench` whether
@@ -37,8 +37,8 @@ def _rotate(built, v):
     return (w.X(), w.Y(), w.Z())
 
 
-def clip_screw_reach(root) -> list[ClipReach]:
-    """`ClipReach` for each screwed clip below `root` (a `Built`), in tree order: its screw's head over the clip's
+def mount_screw_reach(root) -> list[MountReach]:
+    """`MountReach` for each screwed clip below `root` (a `Built`), in tree order: its screw's head over the clip's
     base on its mount's hole, its tool from there outward, cut against the finished machine's parts (`kernel.access`'s
     bodies of `root`, the cables and the clip itself left out). A clip whose plan drives no screw (adhesive, a push
     mount, a T-nut) is none."""
@@ -48,7 +48,7 @@ def clip_screw_reach(root) -> list[ClipReach]:
     from aicad.kernel.fab_screws import _clips
     from aicad.kernel.units import rel, units
 
-    cables = frozenset(k for k, u in units(root).items() if has(u.part, "cable") or _sheathed(u.part))
+    cables = frozenset(k for k, u in units(root).items() if capable(u.part, "wiring"))
     every = desk = None
     out = []
     for clip, node in _clips(root):
@@ -76,13 +76,8 @@ def clip_screw_reach(root) -> list[ClipReach]:
             hits.append(_path(root, hit.unit))
             bodies = [b for b in bodies if b[0] is not hit.unit]
         blocked = hits[TRIES] if len(hits) > TRIES else None
-        out.append(ClipReach(clip.path, hole.screw.name, tuple(hits[:TRIES]), blocked, clip.host.path, bench))
+        out.append(MountReach(clip.path, hole.screw.name, tuple(hits[:TRIES]), blocked, clip.host.path, bench))
     return out
-
-
-def _sheathed(part) -> bool:
-
-    return has(part, "sheath")
 
 
 def _path(root, unit) -> str:

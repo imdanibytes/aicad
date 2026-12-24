@@ -494,7 +494,7 @@ def test_the_swap_renames_the_old_pack_aside_and_a_failed_swap_restores_it(pack,
 
 def test_the_readme_claims_a_cable_cut_list_only_when_there_is_one(pack, tmp_path, monkeypatch):
     _, _, result = pack
-    monkeypatch.setattr("aicad.kernel.fab_cuts.cables_tsv", lambda *a, **k: "")
+    monkeypatch.setattr("aicad.cables.kernel.fab_harness.HarnessPack.cut_list", lambda *a: "")
     export(result, "fab", out_dir=tmp_path)
     assert "no cables in this model" in (tmp_path / "fab" / "README.md").read_text()
 
@@ -673,7 +673,7 @@ def test_a_short_screw_is_an_info_the_pack_reports_and_not_a_gap(tmp_path):
 
 def test_a_clip_screw_with_a_stock_length_is_reached_not_a_gaps_line(tmp_path):
     """Fab gaps 2026-11-07 (was spec §5's "reach and build_order do not see a clip's screws"): its key is cut against
-    the finished machine (`kernel.clip_reach`); reached, it is no gap, and its host's step says so."""
+    the finished machine (`kernel.mount_reach`); reached, it is no gap, and its host's step says so."""
     from tests.test_screws import _one_clip
 
     result = build(_one_clip()(), level="heavy")
@@ -688,7 +688,7 @@ def test_the_cables_fitted_last_are_numbered_steps_with_their_ends_and_route():
     first end to its second through the clips it rides, its green-yellow core's ends where it has one."""
     from types import SimpleNamespace as NS
 
-    from aicad.kernel import fab_export
+    from aicad.cables.kernel.fab_harness import steps
     from aicad.kernel.build_order import Plan
 
     def port(owner, name):
@@ -701,7 +701,7 @@ def test_the_cables_fitted_last_are_numbered_steps_with_their_ends_and_route():
     root = NS(part=NS(path="kit"), children={"feed": NS(part=cable, children={}),
                                              "cord": NS(part=cord, children={})})
     plan = Plan("kit", (), True, False, 1.0, 1, last=("feed", "cord"))
-    lines = fab_export.cable_steps([plan], NS(row_of={"kit.feed": NS(id="C09")}), "kit", root, 5)
+    lines = steps([plan], {"kit.feed": NS(id="C09")}, root, 5)
     text = "\n".join(lines)
     assert "5. C09 feed (from psu.dc_out to board.dc_in; through clip_a)" in text, text
     assert "6. cord (from box.t1 to psu.ac_in; its green-yellow core from stud.pe to psu.fg)" in text, text

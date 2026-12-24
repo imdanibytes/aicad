@@ -1,6 +1,5 @@
 """The fab pack's cut list (F1 spec §4, plan Task 7): what is bought by length and how each end is machined, read from
-the build's specs and features; and the cables' cut list as W1 wrote it (`kernel.cable_export`), with the BOM ids and a
-row for each crimp contact the catalogue names.
+the build's specs and features, and what each kit adds (`aicad.fab.pack.KitPack.cuts`: the crimp contacts).
 
 - rails: the first hole's distance from each end (E), from the rail's own `Holes` positions (`hole_axes`), against the
   maker's `end_min` to `end_max` (`fab-rail-end` outside them);
@@ -14,8 +13,7 @@ row for each crimp contact the catalogue names.
   a `FabGap` of its own.
 
 `row_of` maps a part's path to its BOM row (`fab_bom.Bom.row_of`). A value the catalogue
-does not give (a crimp contact's part number, a spec's maker bounds) is a `FabGap`, never a typed-in number."""
-from collections import Counter
+does not give (a spec's maker bounds) is a `FabGap`, never a typed-in number."""
 from dataclasses import replace
 
 from aicad.core.units import Quantity
@@ -202,72 +200,6 @@ def _order(node, desig, length, diags):
     return cut.order(name, length, _machined(spec) if ball else "")
 
 
-def _contacts(result, records) -> tuple[list, list, list]:
-    """`(rows, gaps, findings)`: a row for each crimp contact the cables' terminals take (`Terminal.contact_for`, by
-    the cable's core section, with its source), a gap for each terminal that takes one and gives none, and a
-    `fab-contact-wire` finding for a cable whose cores no contact of its terminal takes. A ferrule (one on each
-    conductor) is its own crimp. Where a cable's core section is unpublished and its terminal has more than one
-    contact, the row names each by its wire range."""
-    from aicad.cables.catalogue import Terminal
-    from aicad.cables.cable import model_cables
-
-    used: Counter = Counter()
-    seen: dict = {}
-    housings: Counter = Counter()
-    diags, warned = [], set()
-    for cable in model_cables(result.built.part):
-        got = records.get(cable.path)
-        if got is None:
-            continue
-        spec = cable.spec
-        section = getattr(getattr(spec, "mm2", None), "value", None)
-        for i in range(2):
-            term = cable.terminal_at(i)  # W3 (Decision 10): at a Socket port, what the end is crimped with
-            if not isinstance(term, Terminal) or term.per_core:
-                continue
-            n = got.get(f"terminal {'ab'[i]} count")
-            n = int(n.value) if n is not None else 1
-            housings[term.name] += n
-            seen[term.name] = term
-            if not term.crimp_contacts():
-                continue
-            chosen, choices = term.contact_for(section)
-            if chosen is None and section is not None:
-                if (cable.path, term.name) not in warned:
-                    warned.add((cable.path, term.name))
-                    diags.append(Diagnostic(
-                        WARNING, "fab-contact-wire", cable.path,
-                        f"{cable.path}: its {section:.3g}mm² cores ({spec.name}) fit no {term.name} crimp contact: "
-                        + "; ".join(f"{c.part} takes {c.range_text}" for c in choices)
-                        + f" ({choices[0].source.title}): a cable whose cores one of them takes, or another housing",
-                        source=cable.source))
-                continue
-            used[(term.name, chosen.part if chosen is not None else None)] += n
-    rows, gaps = [], []
-    for (name, part), count in used.items():
-        term = seen[name]
-        pins = term.pins
-        tail = f", x {count} housings" + (f" of {pins} pins" if pins else "")
-        if part is not None:
-            c = next(c for c in term.crimp_contacts() if c.part == part)
-            rows.append(CutRow("", "cables", c.part, "", "", "", "",
-                               f"crimp contact for {name} ({c.range_text}){tail} ({c.source.title})"))
-        else:
-            choices = term.crimp_contacts()
-            rows.append(CutRow("", "cables", " or ".join(c.part for c in choices), "", "", "", "",
-                               f"crimp contact for {name}, by its wire (the cable's core section is unpublished): "
-                               + "; ".join(f"{c.part} {c.range_text}" for c in choices)
-                               + f"{tail} ({choices[0].source.title})"))
-    for name, term in seen.items():
-        if not term.crimp_contacts() and term.form != "plug":  # fab gaps 2026-11-07: a soldered plug crimps nothing
-            n = housings[name]
-            gaps.append(FabGap(name, f"{name}: its crimp contact's part number is not in aicad's catalogue "
-                                  f"({n} housing{'s' if n != 1 else ''} used)",
-                            "Terminal(..., contacts=(CrimpContact(\"<part number>\", wire=(low, high), "
-                            "source=Source(...)),)) from the housing's maker, or read it from its catalogue page"))
-    return rows, gaps, diags
-
-
 def _id(row_of, path: str) -> str:
     row = row_of.get(path)
     return "" if row is None else row.id
@@ -311,12 +243,11 @@ def _cut_of(node, parent, desig, length, cache, diags, gaps) -> CutRow:
     return CutRow("", "bought", desig, shown, a, b, stock, "")
 
 
-def cut_rows(result, row_of, profile) -> tuple[list[CutRow], list[Diagnostic], list[FabGap]]:
+def cut_rows(result, row_of, profile, packs=()) -> tuple[list[CutRow], list[Diagnostic], list[FabGap]]:
     """`(rows, findings, gaps)` for the build `result`: the bought-by-length parts, those of one BOM row cut and
     machined alike one row (every part read: two extrusions of one length with other access holes are two rows), the
-    extrusions' access holes, and the cables' crimp contacts. `row_of` maps a part's path to its BOM row
-    (`fab_bom.Bom.row_of`)."""
-    from aicad.cables.kernel.harness import _records
+    extrusions' access holes, and each kit's own (`packs`, `aicad.fab.pack.KitPack.cuts`: the crimp contacts). `row_of`
+    maps a part's path to its BOM row (`fab_bom.Bom.row_of`)."""
     from aicad.process import machined, process_of
 
     groups: dict = {}  # (BOM id, designation, how it is cut, its access holes) -> [how many, its findings, its gaps]
@@ -350,35 +281,8 @@ def cut_rows(result, row_of, profile) -> tuple[list[CutRow], list[Diagnostic], l
         access += [replace(h, id=cut.id, note=h.note + (f"; {count}" if count else "")) for h in holes]
         diags += found
         gaps += missing
-    try:
-        records = _records(result)[0]
-    except (AttributeError, KeyError, TypeError):
-        records = {}
-    contacts, cgaps, cdiags = _contacts(result, records)
-    return [*rows, *access, *contacts], [*diags, *cdiags], [*gaps, *cgaps]
-
-
-def cables_tsv(result, row_of) -> str:
-    """W1's cables cut list (`cable_export.cut_list`) as it writes it, its cable rows given the BOM id of their stock
-    row (`row_of`, by path); "" where the build has no cables or ran no checks."""
-    from aicad.cables.kernel.harness import _clips, _records, _warnings, cut_list
-
-    try:
-        records, chains = _records(result)
-    except (AttributeError, KeyError, TypeError):
-        return ""
-    if not records:
-        return ""
-    text = cut_list(result.built.part.path, records, chains, _warnings(result), _clips(result))
-    out, table = [], False
-    for line in text.split("\n"):
-        cells = line.split("\t")
-        if cells[0] == "cable" and len(cells) > 1 and cells[1] == "spec":
-            out.append("id\t" + line)
-            table = True
-        elif table and line and not line.startswith("#") and cells[0] in records:
-            out.append(_id(row_of, cells[0]) + "\t" + line)
-        else:
-            table = table and bool(line)
-            out.append(line)
-    return "\n".join(out)
+    rows += access
+    for pack in packs:
+        for mine, more in zip((rows, diags, gaps), pack.cuts()):
+            mine += more
+    return rows, diags, gaps

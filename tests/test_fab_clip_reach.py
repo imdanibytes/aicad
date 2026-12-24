@@ -1,4 +1,4 @@
-"""Fab gaps 2026-11-07: each screwed clip's screw is reached in the finished machine (`kernel.clip_reach`), so the
+"""Fab gaps 2026-11-07: each screwed clip's screw is reached in the finished machine (`kernel.mount_reach`), so the
 pack no longer lists every clip screw as "reached by hand": its key's envelope from the screw's head outward, cut
 against every other part, the cables and the clip itself left out; a part in the way is the one to fit after it."""
 import math
@@ -6,7 +6,7 @@ import math
 import pytest
 
 from aicad import Assembly, Box, Part, build, mm, xyz
-from aicad.cables.kernel.clip_reach import clip_screw_reach
+from aicad.kernel.mount_reach import mount_screw_reach
 from aicad.parts import Clip, Foot
 
 
@@ -40,19 +40,19 @@ def _rig(roof: bool):
 
 
 def test_a_clip_screw_with_nothing_over_it_is_reached():
-    [r] = clip_screw_reach(_rig(roof=False))
+    [r] = mount_screw_reach(_rig(roof=False))
     assert (r.screw, r.before, r.blocked, r.host) == ("M3", (), None, "rig.base"), r
 
 
 def test_a_part_over_a_clip_screw_is_the_one_to_fit_after_it():
-    [r] = clip_screw_reach(_rig(roof=True))
+    [r] = mount_screw_reach(_rig(roof=True))
     assert r.blocked is None and r.before == ("roof",), r
 
 
 def test_the_pack_notes_say_which_clip_goes_on_before_which_part():
     from aicad.kernel.fab_export import clip_notes
 
-    reached = {r.clip: r for r in clip_screw_reach(_rig(roof=True))}
+    reached = {r.clip: r for r in mount_screw_reach(_rig(roof=True))}
     notes = clip_notes(reached, "rig")
     assert list(notes) == ["rig.base"] and "screw clip clip down before roof goes on" in notes["rig.base"][0], notes
 
@@ -68,7 +68,7 @@ def test_the_desk_is_not_counted_among_the_parts_in_the_way(desk, plates):
             for i in range(plates):
                 setattr(self, f"p{i}", Roof().at(0 * mm, 0 * mm, (90 - 6 * i - Roof.over) * mm))
             self.clip = Clip("HT_MB4A", on=self.base, face="-z", at=xyz(x=0 * mm, y=0 * mm), along="x", fix="screw")
-    [r] = clip_screw_reach(build(Rig(), checks=False).built)
+    [r] = mount_screw_reach(build(Rig(), checks=False).built)
     assert (r.before, r.blocked, r.bench) == (("p0", "p1", "p2"), "p3" if plates > 3 else None, True), r
 
 

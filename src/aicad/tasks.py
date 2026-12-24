@@ -519,7 +519,7 @@ fast, and read it with aicad jobs wait ID; the MCP run tool takes async_=true an
 
 
 def export_formats() -> tuple:
-    """The formats `export` takes: the core's (`aicad.process.EXPORT_FORMATS`) and each kit's process's
+    """The formats `export` takes: the core's (`aicad.process.EXPORT_FORMATS`) and each kit's
     (`aicad.process.export_hooks`, read when called: the registry loads the kits, none of which imports the kernel)."""
     return (*EXPORT_FORMATS, *export_hooks())
 

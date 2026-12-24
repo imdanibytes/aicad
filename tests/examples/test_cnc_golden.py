@@ -82,7 +82,8 @@ def _controller(result) -> dict:
     from aicad.kits.cnc.controller import FIRMWARES
     from aicad.kits.cnc.kernel.fab_controller import commissioning, controller_gaps, fluidnc_pins, settings_of
     from aicad.electrics.kernel.fab_electrics import seek_only_gaps
-    from aicad.kernel.fab_export import _notes, kit_packs
+    from aicad.kernel.fab_bom import kit_packs
+    from aicad.kernel.fab_export import _notes
 
     settings = settings_of(result)
     assert settings is not None, "the router's controller_ok did not pass"

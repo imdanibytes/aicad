@@ -9,6 +9,7 @@ import pytest
 from aicad import A, Assembly, Box, Part, Sim, V, W, build, connect, given, limit, mm, s
 from aicad.analyse import analyse, text_lines
 from aicad.analysis.program import Program
+from aicad.checks import Input
 from aicad.core.graph import ModelError
 from aicad.kits import circuit, thermal
 from aicad.kits.circuit import solved
@@ -47,6 +48,7 @@ def by_hand(monkeypatch):
         return [(got, _signs(got), "") for got in map(_nodal, cases)]
     monkeypatch.setattr(Solving, "each", each)
     monkeypatch.setattr(Program, "ask", lambda self, work, timeout=None: work(None))
+    monkeypatch.setattr(Program, "used", lambda self: Input("program", "by hand", "derived"))
     solved._solved.cache_clear()
     yield asked
     solved._solved.cache_clear()

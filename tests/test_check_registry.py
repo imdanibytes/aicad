@@ -140,7 +140,8 @@ def test_a_run_installs_its_memos_and_removes_them(name):
     run = CheckRun()
     with running(run):
         assert current() is run
-        assert memo(name) is getattr(run, name) == {}
+        assert memo(name) == {} and memo(name) is memo(name)
+        assert memo(name) is (getattr(run, name) if hasattr(run, name) else run.kept[name])
         inner = CheckRun()
         with running(inner):
             assert current() is inner

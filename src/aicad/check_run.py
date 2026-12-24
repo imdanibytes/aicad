@@ -4,12 +4,10 @@ tree, in one object, so a run is one thing to install, read, or hand on (a worke
 
 - **Memos**, each a dict the module named fills as it reads: `units` (`kernel.measure`'s measured units),
   `views` and `memo` (`kernel.units`: each checking node's flat view; paths and units by node and part), `graphs`
-  (`kernel.connections`: one connection graph per assembly), `plans` (`kernel.cables`: each cable's plan), `facts`
-  (`kernel.cable_common`: each cable solved and sampled), `circuits` (`kernel.measure.circuits_for`: each root's
-  circuit walk), `landings` (`kernel.measure.landings_for`: each root's cables' cores on their pins, W5), `nets`
-  (`kernel.measure.nets_for`: each root's nets, W5), `backbone` (`analysis.kernel.backbone_reader`: each root's
-  analysis backbone and the facets solved on it), `loops` (`kernel.tip`: a tip loop's geometry), `records` (F1: the `buy` and `step_note` records
-  each part's checks() yielded, by the part's id).
+  (`kernel.connections`: one connection graph per assembly), `backbone` (`analysis.kernel.backbone_reader`: each root's
+  analysis backbone and the facets solved on it), `records` (F1: the `buy` and `step_note` records
+  each part's checks() yielded, by the part's id), and `kept`: a kit's own, each by the name `memo` is asked for (a
+  root's circuits, a cable's plan, a tip loop's geometry).
 - `mass`: the run's `kernel.mass.MassReader`, which `aicad.checks.mass()` and `part.mass` read inside checks().
 - `facets` (P4): the run's facet store, which the analysis backbones solve through (`aicad.analysis.store`), None
   without a disk cache; `solves`: the analyses the run's selected checks solve (an analysis kit's `Solver`
@@ -43,14 +41,9 @@ class CheckRun:
     views: dict = field(default_factory=dict)
     memo: dict = field(default_factory=dict)
     graphs: dict = field(default_factory=dict)
-    plans: dict = field(default_factory=dict)
-    facts: dict = field(default_factory=dict)
-    circuits: dict = field(default_factory=dict)
-    landings: dict = field(default_factory=dict)
-    nets: dict = field(default_factory=dict)
     backbone: dict = field(default_factory=dict)
-    loops: dict = field(default_factory=dict)
     records: dict = field(default_factory=dict)
+    kept: dict = field(default_factory=dict)
     mass: object = None
     facets: object = None  # P4: the run's facet store (`aicad.analysis.store.FacetStore`), or None for none
     solves: list = field(default_factory=list)  # P4: the analyses this run solves, `(node, decl, solve)` each
@@ -69,6 +62,9 @@ class CheckRun:
         (named, or measured through another check: `MeasureCall.again`) its lightest."""
         got = self.forms.get(id(decl))
         return got if got is not None else form_at(decl, self.level) or lowest(decl)
+
+
+_FIELDS = frozenset(CheckRun.__dataclass_fields__)
 
 
 @dataclass(frozen=True)
@@ -117,9 +113,12 @@ def current() -> CheckRun | None:
 
 
 def memo(name: str) -> dict | None:
-    """The current run's memo `name` (a `CheckRun` field), or None outside a run: compute afresh."""
+    """The current run's memo `name` (a `CheckRun` field, else a kit's own in `CheckRun.kept`), or None outside a run:
+    compute afresh."""
     run = _RUN.get()
-    return None if run is None else getattr(run, name)
+    if run is None:
+        return None
+    return getattr(run, name) if name in _FIELDS else run.kept.setdefault(name, {})
 
 
 @contextmanager

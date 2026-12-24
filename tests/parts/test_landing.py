@@ -415,7 +415,7 @@ def test_a_cord_lands_its_earth_on_its_pe_ports_and_keeps_that_core():
 
 
 def test_landings_are_kept_once_per_check_run():
-    from aicad.kernel.measure import landings_for
+    from aicad.electrics.landing import landings_for
 
     asm = bed(DCS["a"], DCS["b"])
     assert landings_for(asm) is not landings_for(asm)  # outside a run: fresh
@@ -633,7 +633,7 @@ def test_a_fed_sensor_needs_its_feed_and_a_header_offers_its_5v():
 
 
 def test_landings_for_recomputes_for_a_re_recorded_root():
-    from aicad.kernel.measure import landings_for
+    from aicad.electrics.landing import landings_for
 
     asm = bed(DCS["a"], DCS["b"])
     with running(CheckRun()):

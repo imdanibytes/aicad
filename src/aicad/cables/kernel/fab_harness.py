@@ -175,7 +175,7 @@ class HarnessPack(KitPack):
         """The landings' link wires and twin ferrules, group "wiring"."""
         from aicad.electrics.wiring_tables import sundries
         from aicad.fab.bom import WIRING_GROUP, Row
-        from aicad.kernel.measure import nets_for
+        from aicad.electrics.nets import nets_for
 
         return [Row("", kind, name, qty, "each", "none", "", "cut to length" if kind == "stock" else "", "", where,
                     src, note, group=WIRING_GROUP)

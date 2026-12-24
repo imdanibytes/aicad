@@ -27,7 +27,7 @@ from aicad.cables.cable import CableError, end_sense, is_exit, joins, model_cabl
 from aicad.cables.catalogue import CABLES, PLAIN_END
 from aicad.cables.kernel.solve import label
 from aicad.cables.ok import chain_cables, override_of
-from aicad.kernel.measure import circuits_for
+from aicad.electrics.circuits import circuits_for
 from aicad.cables.kernel.posed import unit as _unit
 
 

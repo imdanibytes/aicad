@@ -1,6 +1,6 @@
 """Writing the wiring diagram (W5 spec §5, `aicad.electrics.wiring_drawing`): `aicad drawing --wiring`, the `drawing` action's
 `wiring`, and the fab pack's `drawings/wiring.svg` and `.pdf`. Kernel (it reads the build's root and its landings,
-`kernel.measure.landings_for`, as `wiring_ok` does).
+`electrics.landing.landings_for`, as `wiring_ok` does).
 
 - Files: `wiring.pdf` (a page a sheet), `wiring.svg` and `.png` for the first sheet and `wiring-<n>.svg`, `.png` for
   the n-th, each written through a temporary file (`drawing_export._write`); a sheet or format not written now is
@@ -25,7 +25,7 @@ def wiring_diagram(result):
     from aicad.electrics.wiring_drawing import diagram
     from aicad.drawing.kernel.drawing import revision
     from aicad.kernel.fab_export import _version
-    from aicad.kernel.measure import landings_for
+    from aicad.electrics.landing import landings_for
 
     root = result.built.part
     landed = landings_for(root)
@@ -50,7 +50,7 @@ def write_wiring(result, folder, *, formats=None, width=None, keep_going: bool =
     if not any(f in FORMATS for f in formats):
         raise refused(f"the wiring diagram is written as {', '.join(FORMATS)}: got {', '.join(formats)} (a DXF holds "
                       f"a part's views for CAM; a diagram is no geometry to cut)")
-    from aicad.kernel.measure import landings_for
+    from aicad.electrics.landing import landings_for
 
     if keep_going and not any(ld.landed or ld.unmodelled for ld in landings_for(result.built.part)):
         return None

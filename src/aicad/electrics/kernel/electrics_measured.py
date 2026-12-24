@@ -1,5 +1,5 @@
 """`electrics_ok`'s rules measured (W3 spec §5, plan Decision 29): thin, since the circuit walk is pure
-(`aicad.electrics.circuits`, walked once per run by `kernel.measure.circuits_for`) and so are the links
+(`aicad.electrics.circuits`, walked once per run by `electrics.circuits.circuits_for`) and so are the links
 (`aicad.electrics.links`, read as `cables_ok`'s `current` rule reads them). Each rule returns `(status, message, code,
 inputs)`: the code a failure's or a passing rule's warning (`limit-no`, `driver-current`), the inputs each figure
 with its source; every message names its fix."""
@@ -29,7 +29,7 @@ CONTACT_AMBIENT = 40.0  # W4: IEC 60947-1's surrounding air for a switch's or co
 
 
 def _walk(decl):
-    from aicad.kernel.measure import circuits_for
+    from aicad.electrics.circuits import circuits_for
 
     return circuits_for(_root(decl.machine))
 
@@ -553,7 +553,7 @@ def unrated(node, machine, ambient: float = 40) -> tuple:
     `Load.basis` typical, assumed or declared: a share of its feeds, a recalled figure, your own bare amps=). `node` is the checking node the names are below. `rated` reads it; the fab pack's
     `GAPS.md` does too (Decision 31)."""
     from aicad.cables.kernel.cable_lengths import _grouping, cable_current
-    from aicad.kernel.measure import circuits_for
+    from aicad.electrics.circuits import circuits_for
     from aicad.cables.ok import cables_below
     from aicad.electrics.links import links
 
@@ -632,7 +632,7 @@ def unread_fits(node, machine, ambient: float = 40) -> list:
     a core with no published section, a junction's mate), on a power or a signal circuit, but those `unrated` already
     names (the fab pack's `GAPS.md`, one line each; `node` the checking node the names are below)."""
     from aicad.cables.kernel.cable_lengths import _grouping, cable_current
-    from aicad.kernel.measure import circuits_for
+    from aicad.electrics.circuits import circuits_for
     from aicad.cables.ok import cables_below
     from aicad.electrics.links import links
 

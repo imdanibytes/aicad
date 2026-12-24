@@ -858,7 +858,7 @@ def _stub_prims(sh: _Sheet, r: _Route) -> list:
 
 def diagram(root, landings=None, fields=None) -> Diagram:
     """The wiring diagram of every cable below `root` (the module docstring), from `landings` (default
-    `landing.landings(root)`; a check run's `kernel.measure.landings_for(root)`), its title block's `fields` (`title`,
+    `landing.landings(root)`; a check run's `electrics.landing.landings_for(root)`), its title block's `fields` (`title`,
     `number`, `revision`, `version`; the rest filled in)."""
     if landings is None:
         from aicad.electrics.landing import landings as land

@@ -1,6 +1,6 @@
 """`wiring_ok`'s rules measured (W5 spec §4): thin, since the landings, the nets and the rules are pure
 (`aicad.electrics.landing`, `aicad.electrics.nets`, `aicad.electrics.wiring_ok`), landed and joined once per run from the machine's
-root (`kernel.measure.landings_for`, `nets_for`). A failure carries no code but a landing's refusal (`bad-wiring`); a
+root (`electrics.landing.landings_for`, `nets_for`). A failure carries no code but a landing's refusal (`bad-wiring`); a
 passing `polarity` with a reversed winding warns `winding-reversed`."""
 from aicad.checks import FAIL
 from aicad.core.graph import root_of as _root
@@ -8,7 +8,8 @@ from aicad.core.graph import root_of as _root
 
 def measure_wiring(node, decl):
     """`decl` (a `WiringRule`) as a `CheckResult`."""
-    from aicad.kernel.measure import _result, nets_for
+    from aicad.electrics.nets import nets_for
+    from aicad.kernel.measure import _result
     from aicad.electrics.wiring_ok import measure
 
     status, message, code, inputs = measure(decl, nets_for(_root(decl.machine)))

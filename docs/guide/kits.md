@@ -39,7 +39,7 @@ another kit or the core already has is refused, naming both.
 | `traits` | part traits (`aicad.traits.Trait`) and the capabilities the core's checks read them by | `aicad.kit.trait_section` |
 | `relation_kinds`, `relation_finders`, `flows`, `frame_springs`, `part_checks`, `joins` | what two parts are to each other, what finds it, kinds of connection, the springs its parts are in a frame, the checks its features bring to a part, and the pairs its calls join | `aicad.kit.relation_section` |
 | `rows`, `rank`, `kinds` | catalogue rows (`"module:ITEMS"`), where they rank in a search, and new row kinds | `aicad.kit.catalog_section` |
-| `drawing_marks`, `bored_holes`, `part_fields`, `step_marks`, `step_lines` | what it adds to a part's drawing, its hole table, a render's colours and its STEP file | `aicad.kit.output_section` |
+| `drawing_marks`, `bored_holes`, `part_fields`, `step_marks`, `step_lines`, `diagrams` | what it adds to a part's drawing, its hole table, a render's colours and its STEP file, and its own drawings of a whole model | `aicad.kit.output_section` |
 | `facets`, `solvers`, `readers`, `codes`, `tables`, ... | analyses (`aicad help analyses`) | `aicad.analysis.kits` |
 | `programs` | outside programs that calculate for it (`aicad.analysis.program.Program`) | `aicad.analysis.kits` |
 

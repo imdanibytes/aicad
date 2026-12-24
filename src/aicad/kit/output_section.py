@@ -15,7 +15,10 @@
   file's marks the kit has words for, `face(mark)` the source text of the face a mark is on; what it leaves out it says
   in the list `notes` (`kernel.step_source`).
 
-Nothing here is a name to own, so two kits never clash.
+- `diagrams=(("name", "module:function"), ...)`: its own drawings of a whole model, each written by
+  `write(result, folder, formats=, width=)`, which returns the row of `aicad drawing`'s reply (`aicad drawing --wiring`).
+
+Only a diagram's name is one to own.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import re
@@ -32,11 +35,15 @@ def invalid(kit) -> str | None:
         value = getattr(kit, name)
         if not isinstance(value, tuple) or not all(isinstance(f, str) and _FUNCTION.fullmatch(f) for f in value):
             return f"{name} is a tuple of \"module:function\" names, got {value!r}"
+    if not isinstance(kit.diagrams, tuple) or not all(
+            isinstance(d, tuple) and len(d) == 2 and isinstance(d[0], str) and d[0] and isinstance(d[1], str)
+            and _FUNCTION.fullmatch(d[1]) for d in kit.diagrams):
+        return f"diagrams is a tuple of (name, \"module:function\") pairs, got {kit.diagrams!r}"
     return None
 
 
 def owned(kit) -> dict:
-    return {}
+    return {"diagram": {name for name, _ in kit.diagrams}}
 
 
 def core_clash(kit) -> str | None:
@@ -60,3 +67,8 @@ def each(name: str) -> list:
     """Every kit's functions of the field `name` (`FIELDS`), in the kits' load order: the loaded kits', as a part that
     keeps a kit's records names the kit; of `step_lines` every installed kit's, as a STEP file names none."""
     return [function(f) for kit in (every_kit() if name == "step_lines" else kits()) for f in getattr(kit, name)]
+
+
+def diagram(name: str):
+    """The function that writes the diagram `name`, an installed kit's."""
+    return function({n: f for kit in every_kit() for n, f in kit.diagrams}[name])

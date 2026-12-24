@@ -12,7 +12,7 @@ from aicad import A, Assembly, build, mm
 from aicad.cables.kernel.harness import electrics_records, harness, power_table
 from aicad.kernel.export import export
 from aicad.electrics.kernel.fab_electrics import electrics_gaps
-from aicad.kernel.measure import circuits_for
+from aicad.electrics.circuits import circuits_for
 from aicad.parts import Cable, cables_ok, electrics_ok
 from aicad.cables.catalogue import FERRULE_05, CableSpec
 from aicad.cables.cable import model_cables

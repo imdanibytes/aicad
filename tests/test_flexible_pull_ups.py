@@ -68,7 +68,7 @@ def test_the_routers_signals_read_grbls_pull_up(target, prefix):
     the converter's pwm (no board at the input or its source) the model's MKS DLC32's."""
     from pathlib import Path
 
-    from aicad.kernel.measure import circuits_for
+    from aicad.electrics.circuits import circuits_for
     from aicad.project import load_part_class
 
     root = Path(__file__).resolve().parents[1] / "examples" / "router"

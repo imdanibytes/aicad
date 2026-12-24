@@ -33,6 +33,7 @@ from collections import deque
 from dataclasses import dataclass, field
 
 from aicad.cards._core import Source
+from aicad.check_run import memo
 from aicad.core.part import port_origin
 from aicad.core.units import A, Quantity, value_text
 from aicad.electrics import pull_ups
@@ -572,3 +573,15 @@ def _summed(loads: list) -> Current:
 def circuits(root) -> Circuits:
     """The circuits of `root`'s recorded tree, from the cables below it (pure; cheap: the router's in 0.2ms)."""
     return Circuits(root)
+
+
+def circuits_for(root) -> Circuits:
+    """`root`'s `Circuits` (W3, Decision 8): walked once per check run (the run's `circuits` memo, by the root's id),
+    fresh outside one."""
+    store = memo("circuits")
+    if store is None:
+        return circuits(root)
+    found = store.get(id(root))
+    if found is None or found[0] is not root:
+        found = store[id(root)] = (root, circuits(root))
+    return found[1]

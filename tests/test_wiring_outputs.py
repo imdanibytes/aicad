@@ -337,7 +337,7 @@ def test_the_routers_fluidnc_pins_name_every_landed_pin(router):
     IO35, IO34, NC to GND on its own pull-up: no :low, no :pu; the drivers' ENA open, so the shared disable NO_PIN,
     said why; the i2so bus, and the spindle's PWM on gpio.32."""
     from aicad.kits.cnc.kernel import fab_controller as fk
-    from aicad.kernel.measure import nets_for
+    from aicad.electrics.nets import nets_for
 
     result, _ = router
     settings = fk.settings_of(result)
@@ -365,7 +365,7 @@ def test_the_routers_fluidnc_pins_name_every_landed_pin(router):
 
 def test_the_routers_commissioning_list_matches_the_nets(router):
     from aicad.kits.cnc.kernel import fab_controller as fk
-    from aicad.kernel.measure import nets_for
+    from aicad.electrics.nets import nets_for
 
     result, _ = router
     settings = fk.settings_of(result)

@@ -173,7 +173,7 @@ def fluidnc_pins(result, settings: ControllerSettings | None):
     on (`limit_modifiers`), the shared disable where every driver's ENA+ lands on one board pin, the board's `i2so:`
     bus where an `I2SO.n` pin is written, the probe and the spindle's PWM output where wired. None with no settings."""
     from aicad.kits.cnc.controller_tables import AxisPins, FluidPins, limit_modifiers
-    from aicad.kernel.measure import nets_for
+    from aicad.electrics.nets import nets_for
     from aicad.kits.cnc.boards import Board
     from aicad.electrics.landing import sheet_words
     from aicad.electrics.nets import node_label
@@ -309,7 +309,7 @@ def commissioning(result, settings: ControllerSettings | None):
     cable at its driver, to unplug for the first power. None with no settings."""
     from aicad.kits.cnc.controller_tables import Commissioning
     from aicad.electrics.wiring_tables import cable_label
-    from aicad.kernel.measure import nets_for
+    from aicad.electrics.nets import nets_for
     from aicad.electrics.nets import node_label, port_label
 
     if settings is None:

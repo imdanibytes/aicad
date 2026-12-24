@@ -50,7 +50,7 @@ A kit's module ends with its declaration, registered on import:
   `aicad.kit.relation_section`;
 
 - the output section: `drawing_marks`, `bored_holes`, `part_fields` and `step_marks`, what it adds to a part's drawing,
-  to its hole table, to a render's colours and to a STEP file from the records its parts keep, and `step_lines`, those records written again from a STEP file, by its handler, `aicad.kit.output_section`.
+  to its hole table, to a render's colours and to a STEP file from the records its parts keep, and `step_lines`, those records written again from a STEP file, and `diagrams`, its own drawings of a whole model, by its handler, `aicad.kit.output_section`.
 
 Each handler has
 `invalid(kit)` (what is wrong with it alone), `owned(kit)` (what it takes a name of, by kind), `core_clash(kit)` (a
@@ -178,6 +178,7 @@ class Kit:
     part_fields: tuple = ()
     step_marks: tuple = ()
     step_lines: tuple = ()
+    diagrams: tuple = ()
     plugin_names: tuple = field(init=False, default=())
 
     def __post_init__(self):

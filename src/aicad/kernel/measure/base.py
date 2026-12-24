@@ -8,7 +8,6 @@ from collections.abc import Callable
 
 from OCP.TopLoc import TopLoc_Location
 
-from aicad.check_run import memo
 from aicad.checks import CheckResult, Declaration, Gap
 from aicad.core.graph import ModelError
 from aicad.core.part import PartPattern, Port
@@ -24,36 +23,6 @@ _EPS = 1e-6  # mm and mm³: overlaps, gaps and bounding-box excess below this ar
 
 
 OnError = Callable[[Exception], "tuple[str, str | None] | tuple[str, str | None, str | None] | None"]
-
-
-
-
-def circuits_for(root):
-    """`root`'s `Circuits` (W3, Decision 8): walked once per run (`run_checks` keeps them), fresh outside one."""
-    from aicad.electrics.circuits import circuits
-
-    store = memo("circuits")  # W3 (Decision 8): by the root's id
-    if store is None:
-        return circuits(root)
-    found = store.get(id(root))
-    if found is None or found[0] is not root:
-        found = store[id(root)] = (root, circuits(root))
-    return found[1]
-
-
-def landings_for(root):
-    """`root`'s `Landings` (W5 spec §2): `aicad.electrics.landing.landings_for`, landed once per run (pure: the
-    declaration reads the same object)."""
-    from aicad.electrics.landing import landings_for as land
-
-    return land(root)
-
-
-def nets_for(root):
-    """`root`'s `Nets` (W5 spec §3): `aicad.electrics.nets.nets_for`, joined once per run beside its landings."""
-    from aicad.electrics.nets import nets_for as join
-
-    return join(root)
 
 
 class _KernelFailure(Exception):

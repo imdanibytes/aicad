@@ -36,8 +36,9 @@ from aicad.core.thing import Thing
 from aicad.kits.devices.devices import PowerSupply
 from aicad.errors import AicadError
 from aicad.electrics.landing import RAILS
-from aicad.kernel.measure import circuits_for, records_of
-from aicad.kernel.measure.base import landings_for
+from aicad.electrics.circuits import circuits_for
+from aicad.kernel.measure import records_of
+from aicad.electrics.landing import landings_for
 from aicad.kits.electrics_facets.loss_data import rule_loss
 
 

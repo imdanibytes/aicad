@@ -1,6 +1,6 @@
 """`wiring.md` and the harness's landed wires (W5 spec §5): written from the machine's landings and nets
 (`aicad.electrics.landing`, `aicad.electrics.nets`, landed once per check run from the machine's root:
-`aicad.kernel.measure.landings_for`, `nets_for`), never landed again here. Pure text; the kernel glue
+`aicad.electrics.landing.landings_for`, `nets_for`), never landed again here. Pure text; the kernel glue
 (`aicad.cables.kernel.harness.wiring_of`) reads the cables' terminals off `cables_ok`'s records.
 
 - **Per cable** a table: each core, its colour, the pin it lands on at each end (`part.port pin`), the terminal at each

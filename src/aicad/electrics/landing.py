@@ -1023,7 +1023,7 @@ def open_reason(term, landings, on=None) -> tuple:
 def landings_for(root) -> Landings:
     """`root`'s `Landings`, landed once per check run as the circuits are walked (the run's `landings` memo,
     `aicad.check_run`), fresh outside one, and again for a root re-recorded since (its cables are new). Pure: the
-    declaration (`wiring_ok`) and the measures (`aicad.kernel.measure.landings_for`) read one object a run.
+    declaration (`wiring_ok`) and the measures (`aicad.electrics.landing.landings_for`) read one object a run.
 
     Every consumer (the nets, `wiring_ok`, the outputs) lands from the machine's root, as `electrics_ok` walks its
     circuits from it: a landing depends on every cable below the root (which cable lands first at a junction, how a

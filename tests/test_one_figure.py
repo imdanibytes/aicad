@@ -19,7 +19,7 @@ from aicad.core.graph import ModelError
 from aicad.cables.kernel.harness import electrics_records, power_table
 from aicad.electrics.kernel.electrics_measured import measure_rule
 from aicad.electrics.kernel.fab_electrics import machines
-from aicad.kernel.measure import circuits_for
+from aicad.electrics.circuits import circuits_for
 from aicad.kits.mech.balance import set_current
 from aicad.kits.cnc import Board
 from aicad.parts import Cable, cables_ok, electrics_ok

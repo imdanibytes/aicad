@@ -246,7 +246,7 @@ def socket_poles(result) -> dict:
     """`{port name: (the socket's name, its poles or None, {cable path: the cores it lands there})}` for each cable end
     on a `Socket`: on a DC circuit `parts.links.lands`, the DC pair `cables_ok`'s conductors link counts (Decision 7),
     else each of its cores."""
-    from aicad.kernel.measure import circuits_for
+    from aicad.electrics.circuits import circuits_for
     from aicad.cables.cable import is_socket, model_cables
     from aicad.electrics.links import is_dc, lands
 
@@ -601,7 +601,7 @@ def wiring_of(result) -> tuple:
     `landed` `{cable path: harness_wires}` for the cables with pins, `terminals` `{cable path: (end a, end b)}` the
     terminals `cables_ok`'s records name (a ferrule, a housing, a ring: its form said)."""
     from aicad.electrics.wiring_tables import Index, harness_wires
-    from aicad.kernel.measure import nets_for
+    from aicad.electrics.nets import nets_for
     from aicad.cables.catalogue import TERMINALS
 
     found = nets_for(result.built.part)
@@ -639,7 +639,7 @@ def wiring_text(result) -> str:
 
 def _power(result, root: str) -> str:
     """The power table of `result`'s build (`power_table`), empty where it has no supply."""
-    from aicad.kernel.measure import circuits_for
+    from aicad.electrics.circuits import circuits_for
 
     return power_table(root, circuits_for(result.built.part), electrics_records(result))
 

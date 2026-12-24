@@ -11,7 +11,8 @@ from aicad import A, Assembly, Pin, Power, V, mm
 from aicad.check_run import CheckRun, running
 from aicad.checks import FAIL, PASS
 from aicad.core.graph import ModelError
-from aicad.kernel.measure import landings_for, nets_for
+from aicad.electrics.landing import landings_for
+from aicad.electrics.nets import nets_for
 from aicad.cables.catalogue import CableSpec
 from aicad.electrics.kernel.wiring_measured import measure_wiring
 from aicad.parts import Cable, wiring_ok
@@ -465,7 +466,7 @@ def test_wiring_ok_declares_from_the_runs_own_nets():
     asm = bed.step()
     with running(CheckRun()) as run:
         wiring_ok(asm)
-        kept = run.nets[id(asm)][1]
+        kept = run.kept["nets"][id(asm)][1]
         assert nets_for(asm) is kept and kept.landings is landings_for(asm)
 
 

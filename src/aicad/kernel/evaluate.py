@@ -44,6 +44,7 @@ from aicad.run_context import tool_boxes
 from aicad.kernel.boolean import apply_cut, edge_frame, evaluate_meeting
 from aicad.kernel.serialize import graph_paths, prune_frames, share_local, shared_local
 from aicad.kernel.tagged import KernelOpError, LocalBody, SavedStep, TaggedShape, ToolBox, drop_tilted_frames
+from aicad.kernel.mounted_body import mounted
 from aicad.errors import AicadError
 from aicad.kit import outside
 from aicad.profile import active_profile, recording_reads
@@ -420,8 +421,8 @@ def _placement_order(part: Part) -> list[Step]:
             return [cut_step[id(ref.node)]] if id(ref.node) in cut_step else []
         if isinstance(ref, MeetingFrame):  # a meeting's edge frame: after the meeting
             return [meeting_step[id(ref.meeting)]] if id(ref.meeting) in meeting_step else []
-        if getattr(ref, "_aicad_clip_frame", False):  # W2: a clip's seat on its host: after the host is placed,
-            return [placing[id(p)] for p in (ref.clip.host, _at_child(part, ref.clip.at))  # and its `at`'s part
+        if getattr(ref, "_aicad_mount_frame", False):  # a mounted part's seat: after its host is placed,
+            return [placing[id(p)] for p in (ref.mounted.host, _at_child(part, ref.at))  # and its `at`'s part
                     if p is not None and id(p) in placing]
         return []
 
@@ -569,10 +570,8 @@ def _frame_in(built: Built, ref, owner) -> Frame:
         return built.frame_of(ref)
     if isinstance(ref, MeetingFrame):
         return edge_frame(built, ref)
-    if getattr(ref, "_aicad_clip_frame", False):  # W2: a clip on its host's face (`kernel.clips.clip_frame`)
-        from aicad.cables.kernel.clip_bodies import clip_frame
-
-        return clip_frame(built, ref)
+    if getattr(ref, "_aicad_mount_frame", False):  # a mounted part on its host's face
+        return mounted(built, ref.mounted).frame()
     (dref,) = frame_refs(ref, "on", None)
     if isinstance(dref.datum, Origin):
         return WORLD

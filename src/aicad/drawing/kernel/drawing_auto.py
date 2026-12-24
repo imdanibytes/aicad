@@ -53,7 +53,7 @@ from aicad.drawing.kernel.drawing_views import VIEWS, to_view, view_axes
 from aicad.drawing.place import DENSE
 from aicad.kernel.measure_expr import measure
 from aicad.kit.output_section import each
-from aicad.traits import has
+from aicad import mounting
 from aicad.drawing.kernel.drawing_dims import _vec
 
 AXES = "xyz"
@@ -349,9 +349,8 @@ def cut_items(result, node, frame, parent=None, skip=()) -> tuple[list, list]:
     and `round`; `shape` (and `round`, `slot`, `verts`, `corners`) is what its walls make in plan
     (`drawing_regions.outline`); one neither reads (or whose region's boolean fails) is noted and has `k` None, and one whose tool
     removes nothing inside the blank is `shape` "outside", which needs nothing."""
-    from aicad.core.boolean import Cut
+    from aicad.core.boolean import Cut, MountCut
     from aicad.drawing.kernel.drawing_regions import RegionError, region_items, wall_outline
-    from aicad.cables.clips import MountCut
 
     a = _Auto(result, node, frame, ())
     out, notes = [], []
@@ -1153,9 +1152,8 @@ def features(node, parent, rows, cuts) -> list:
     the region it removes, `drawing_regions`, when `cuts` holds it), each cut the drawing dimensions nothing of by
     itself (a `Loft`, a `HelicalSweep`, a `Shell`: `auto` False), and the clip mounts of `rows`
     last (at the part's line)."""
-    from aicad.core.boolean import Cut
+    from aicad.core.boolean import Cut, MountCut
     from aicad.drawing.lint import LintFeature
-    from aicad.cables.clips import MountCut
     from aicad.core.flats import WrenchFlats
     from aicad.thread.feature import Thread
 
@@ -1208,15 +1206,14 @@ def guests(node, parent) -> tuple[dict, tuple]:
     """`(mounts, paths)`: what of `parent` (the assembly holding `node`) a drawing of `node`'s part may name besides
     the part itself: each clip screwed to it and each `Cut` of it (`paths`); `mounts` maps a clip's
     path and its mount cut's to its mount's feature (`<clip> mount`, the hole table's)."""
-    from aicad.core.boolean import Cut
-    from aicad.cables.clips import MountCut
+    from aicad.core.boolean import Cut, MountCut
 
     if parent is None:
         return {}, ()
     own = node.part
     mounts, paths = {}, []
     for child in parent.children.values():
-        if has(child.part, "clip") and getattr(child.part.host, "path", None) == own.path:
+        if mounting.of(child.part) is not None and child.part.host.path == own.path:
             mounts[child.part.path] = f"{child.part.path} mount"
             paths.append(child.part.path)
     for f in parent.part.features:

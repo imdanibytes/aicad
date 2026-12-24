@@ -1,9 +1,19 @@
 """The checks a spec-made `Holes` brings (M6a spec §4), and the screw stack's numbers (`screw_fits`).
 Pure Python: never imports OCP or `aicad.kernel`."""
 from aicad.catalog import Bolt
+from aicad.core.sources import Factor, Source
 from aicad.core.units import Quantity, mm
 from aicad.fastener.screw_specs import ScrewForm, size_name as fastener_size
 from aicad.fastener.thread_sizes import coarse_pitch
+
+NORD_LOCK = Source("Nord-Lock, thread engagement in a tapped hole", "about 1·d in steel, 2·d in aluminium", "public",
+                   url="https://www.nord-lock.com/insights/bolting-tips/2015/the-experts-thread-engagement-in-a-tapped-"
+                       "hole/", note="the repo's screw_fits asks 1·d: the steel figure, a floor in aluminium")
+ENGAGE_ALU = Factor(2.0, NORD_LOCK)  # x d in aluminium
+FDM_BRIDGE = Source("aicad's fdm guide: bridge (a flat roof)", "up to about 10mm with ordinary settings, longer with "
+                    "good cooling", "typical", note="designing-for-fdm skill, resources/numbers.md; the figure the lints "
+                    "leave a teardrop's clip and a clip's mount roof by (`BRIDGE_SPAN`)")
+BRIDGE_SPAN = Factor(10.0, FDM_BRIDGE)  # mm: a printed roof this wide or under is a bridge the lints leave alone
 
 
 def auto_checks(part) -> list:

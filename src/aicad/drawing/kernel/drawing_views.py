@@ -57,7 +57,7 @@ from aicad.drawing.model import (
     samples,
     sort_key,
 )
-from aicad.traits import has
+from aicad.kernel.mounted_body import mounted_on
 from aicad.core.units import as_mm as _mm
 
 VIEWS = {
@@ -443,7 +443,7 @@ def _run(rays, axis, radius: float, frame_len: float) -> float:
 
 def hole_sites(node, frame, profile, assembly=None) -> list[HoleSite]:
     """Each hole of `node`'s `Holes` features (`hole_axes`, sizes from each spec resolved for the part's process),
-    then of the mounts of the clips screwed to it (`assembly`, the `Built` holding them: `clips.mount_hole`), in
+    then of the mounts of the clips screwed to it (`assembly`, the `Built` holding them: `MountedBody.hole`), in
     `frame`, in that order."""
     from aicad.core.features import Holes
     from aicad.hole.kernel.hole_checks import Rays, hole_axes
@@ -488,15 +488,11 @@ def hole_sites(node, frame, profile, assembly=None) -> list[HoleSite]:
             out.append(HoleSite(holes.path, mouth, axis, max(radius, major or 0.0), length, through, thread, slot,
                                 group))
     if assembly is not None:
-        from aicad.cables.kernel.clip_bodies import mount_hole
-
-        for child in assembly.children.values():
-            clip = child.part
-            if has(clip, "clip") and clip.host.path == node.part.path:
-                mount = mount_hole(assembly, clip)
-                if mount is not None:
-                    out.append(HoleSite(f"{clip.path} mount", frame.apply(mount.point), turn(mount.axis),
-                                        mount.drill / 2, mount.depth, False))
+        for mount in mounted_on(assembly, node.part):
+            hole = mount.hole()
+            if hole is not None:
+                out.append(HoleSite(f"{mount.part.path} mount", frame.apply(hole.point), turn(hole.axis), hole.drill / 2,
+                                    hole.depth, False))
     return out
 
 

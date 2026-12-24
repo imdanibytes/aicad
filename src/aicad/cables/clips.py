@@ -12,7 +12,7 @@ its hinges and their cuts."""
 import math
 from dataclasses import dataclass
 
-from aicad.core.boolean import Cut
+from aicad.core.boolean import MountCut
 from aicad.core.directions import direction, direction_name
 from aicad.core.features import Box, Cylinder, Extrude
 from aicad.core.datums import Datum
@@ -21,6 +21,7 @@ from aicad.core.sketch import Sketch
 from aicad.core.units import Quantity, mm, value_text
 from aicad.core.xyz import PartPoint
 from aicad.errors import AicadError, caller_source
+from aicad.mounting import Mounting
 from aicad.cables.clip_catalogue import CLIPS, EDGE_JAWS, TIES, ClipSpec, TieSpec, clip
 
 
@@ -39,11 +40,19 @@ _AXES = {"x": (1.0, 0.0, 0.0), "y": (0.0, 1.0, 0.0), "z": (0.0, 0.0, 1.0)}
 @dataclass(frozen=True, eq=False)
 class ClipFrame:
     """Where a `Clip` sits (W2 spec §2): on its host's planar face whose outward normal is the clip's `face`, under its
-    `at`, its +x along the run; resolved by the kernel once the host is placed (`kernel.clips.clip_frame`), as a
+    `at`, its +x along the run; resolved by the kernel once the host is placed (`aicad.cables.kernel.clip_bodies.ClipMount.frame`), as a
     meeting's edge frame is."""
 
     clip: "Clip"
-    _aicad_clip_frame = True
+    _aicad_mount_frame = True
+
+    @property
+    def mounted(self):
+        return self.clip
+
+    @property
+    def at(self):
+        return self.clip.at
 
     def __str__(self) -> str:
         c = self.clip
@@ -188,6 +197,7 @@ class Clip(Part):
     `bad-clip`, at this line."""
 
     traits = frozenset({"clip"})  # `aicad.traits`
+    mounting = Mounting("aicad.cables.kernel.clip_bodies:ClipMount")  # its mount in its host (`aicad.mounting`)
 
     process = "none"
     spec: ClipSpec = clip("HT_MB4A")
@@ -334,34 +344,6 @@ class Clip(Part):
         from aicad.cables.clip_rules import clip_axis
 
         return clip_axis(self.spec, bundle)
-
-
-@dataclass(frozen=True)
-class MountHole:
-    """A screwed clip's hole in its host (F1, spec §1.3, §3): its mouth `point` on the host's face and its unit `axis`
-    into the host, both in the host's own frame (the seat `MountCut` cuts its tap from); `screw` the catalogue `Bolt`
-    it takes, `drill` its hole's diameter and `depth` how deep it is drilled (mm: a tap's d - P drill, an insert's
-    hole, a sheet's clearance), `host` the host's path. Read from a build (`kernel.clips.mount_hole(built, clip)`,
-    from that build's memoised seat and plan), never stored on the recorded `MountCut`: the model stays as
-    recorded, and the check cache keys a feature's state by value."""
-
-    point: tuple
-    axis: tuple
-    screw: object
-    drill: float
-    depth: float
-    host: str
-
-
-class MountCut(Cut):
-    """A clip's mount in its host (W2 spec §2, §3): a `Cut` of the host whose tool is the clip's mount, sized by
-    `parts.clip_rules.mount_plan` for the host's process and its wall at the clip, not the clip's body
-    (`kernel.boolean.apply_cut`). Registered by `Clip` as `<clip>_mount`; its faces are `<host>`'s
-    `<mount>.cut_by[<clip>]`."""
-
-    def code(self, counts: dict | None = None) -> str:
-        clip_ = self.tools[0]
-        return f"self.{self.name} = Cut(self.{self.target.name}, by=self.{clip_.name})  # {clip_.name}'s mount"
 
 
 def is_clip(part) -> bool:

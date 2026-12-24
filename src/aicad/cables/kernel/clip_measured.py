@@ -21,6 +21,7 @@ from aicad.cables.kernel.sheath_measured import split_text
 from aicad.cables.clips import clip_bundle
 from aicad.core.wording import and_list as _and
 
+from aicad.hole.checks import ENGAGE_ALU, NORD_LOCK
 
 def _mm(x: float) -> str:
     return f"{round(x, 2) + 0.0:g}mm"
@@ -208,9 +209,9 @@ def _mount(node, holder, decl):
         d = getattr(catalog, plan.screw).d.value
         alu = material_of(clip.host, profile, strict=False).value or ""
         if "insert" not in plan.extra and alu.startswith("aluminium") and \
-                plan.engagement < clr.ENGAGE_ALU.value * d - 1e-9:
+                plan.engagement < ENGAGE_ALU.value * d - 1e-9:
             warns.append(("short-engagement", f"its {plan.screw} engages {_mm(plan.engagement)}, under 2·d "
-                                              f"({_mm(2 * d)}) in aluminium ({clr.NORD_LOCK.title}): a thicker wall, "
+                                              f"({_mm(2 * d)}) in aluminium ({NORD_LOCK.title}): a thicker wall, "
                                               f"or allow('short-engagement', reason=...)"))
     if s.family in clr.STUCK and clip.fix in ("adhesive", "both"):
         lines.append("its footprint on the planar face")

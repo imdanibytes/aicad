@@ -19,7 +19,7 @@ from aicad.core.units import Quantity
 from aicad.colour import colour_of, parse as parse_colour
 from aicad.fab.bom import Row, ids
 from aicad.fab.gaps import FabGap
-from aicad.kernel.fab_screws import WASHERS, _clips, _short, clip_screws, fasteners, screw_rows, supplied_rows
+from aicad.kernel.fab_screws import WASHERS, _clips, _short, mount_screws, fasteners, screw_rows, supplied_rows
 from aicad.kernel.shop_frame import file_label
 from aicad.core.part_fields import optional
 from aicad.materials import material
@@ -373,7 +373,7 @@ def _fastener_rows(root, profile):
     diags: list = []
     placed_on: dict = {}
     screws, gaps = screw_rows(root, profile, diags, placed_on)
-    clips = clip_screws(root)
+    clips = mount_screws(root)
     specs = {clip.path: clip.spec.name for clip, _ in _clips(root)}  # the gap names the clip's spec
     from aicad.cables.kernel.clip_reach import clip_screw_reach
 

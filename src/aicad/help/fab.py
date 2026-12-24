@@ -2,7 +2,7 @@
 frame, the screw-length rule (rule C), the three declarations (`buy`, `step_note`, `build_order`), `GAPS.md` and how
 to read a hole table. Pure Python: the numbers are the code's own (`ENGAGE_ALU`, `TOLERANCE`)."""
 from aicad.fab.tables import HOLE_COLUMNS, TOLERANCE
-from aicad.cables.clip_rules import ENGAGE_ALU
+from aicad.hole.checks import ENGAGE_ALU
 
 FAB_EXAMPLE = '''class Router(Assembly):
     def checks(self):

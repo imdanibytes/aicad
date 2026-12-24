@@ -5,7 +5,7 @@ model with a length, a count and a source, read from the connection graph and ne
   `reach(empty=)` names (a clamp grid), each one's grip read from the build (its clearance hole's mouth to where it
   enters the hole it is driven into, less its head's `bearing_depth`) and its length by rule C
   (`hole.checks.derived_length`), a `screw_fits` that covers it winning; one `ScrewRow` per joint and size.
-- `clip_screws`: each screwed clip's screw from its mount's plan (`clip_rules.bought`), beside its `MountHole`. Clip
+- `mount_screws`: each screwed clip's screw, as its mount says (`MountedBody.screws`), beside its `MountHole`. Clip
   screws stay out of the graph (the plan's Decision 6).
 - `supplied_rows`: what a bought part comes with (`_BoughtIn.supplied()`: a coupler's clamp screws, a foot's stud).
 - `fasteners`: the rows merged by (standard, size, length, head), with the nuts and inserts they go into and a zero
@@ -211,7 +211,7 @@ def _target(b, s, profile) -> tuple:
     hole's thread length or depth, else for a tap through its part the part's thickness along it (None: no limit)."""
     from aicad.hole.checks import min_engagement
     from aicad.hole.kernel.hole_checks import through_depth_of
-    from aicad.cables.clip_rules import ENGAGE_ALU
+    from aicad.hole.checks import ENGAGE_ALU
     from aicad.process import material_of
 
     into = s.into
@@ -456,45 +456,13 @@ def _clips(root):
                 yield child.part, node
 
 
-def _graph_name(kind: str, item: str, plan) -> str:
-    """A clip's nut or insert under the name `_derive` gives the same item in the graph, so one item is one BOM row
-    (`M3 nut` is `ISO 4032 M3 nut`, `M3_HEATSET` is `M3_HEATSET heat-set insert`); a T-nut keeps its catalogue name."""
-    from aicad import catalog
-    from aicad.hole.checks import size_name
+def mount_screws(root) -> list[ScrewRow]:
+    """The screws each mounted part in the tree buys (`MountedBody.screws`: a screwed clip's, beside its `MountHole`,
+    with the nut, insert or T-nut it goes into), in tree order."""
+    from aicad.kernel.mounted_body import mounted
 
-    if kind == "nut":
-        return f"{NUT} {size_name(getattr(catalog, plan.screw))} nut"
-    if kind == "insert":
-        return f"{item} heat-set insert"
-    return item
-
-
-def clip_screws(root) -> list[ScrewRow]:
-    """Each screwed clip's screw (`clip_rules.bought` on its mount's plan, `kernel.clips.plan_of_mount`), beside its
-    `MountHole`, with the nut, insert or T-nut it goes into: "length to suit" (length None) where the clip's base is
-    unpublished (`ClipSpec(base=)` fills it by rule C)."""
-    from aicad import catalog
-    from aicad.cables.kernel.clip_bodies import mount_hole, plan_of_mount
-    from aicad.cables.clip_rules import bought
-    out = []
-    for clip, node in _clips(root):
-        plan = plan_of_mount(node, clip)
-        if plan.refused:
-            continue
-        items = bought(clip.spec, plan)
-        others = tuple((kind, _graph_name(kind, item, plan), n) for kind, item, n, _ in items if kind != "screw")
-        hole = mount_hole(node, clip)
-        for kind, item, n, why in items:
-            if kind != "screw":
-                continue
-            name, _, rest = item.partition("x")
-            bolt = getattr(catalog, plan.screw)
-            length = float(rest) if rest and rest.replace(".", "", 1).isdigit() else None
-            base = clip.spec.base.value if clip.spec.base is not None else None
-            out.append(ScrewRow(bolt, length, bolt.head, clip.path, clip.host.path, n, base,
-                                None if length is None or base is None else length - base,
-                                "derived" if length is not None and base is not None else "clip", why, others, hole))
-    return out
+    return [row for node in _walk(root) for child in node.children.values()
+            if (mount := mounted(node, child.part)) is not None for row in mount.screws()]
 
 
 def supplied_rows(root) -> list:
@@ -517,7 +485,7 @@ def _size_key(size: str) -> tuple:
 
 
 def fasteners(rows, clips, supplied) -> list[Fastener]:
-    """The BOM's fastener rows (spec §1.1): `rows` (`screw_rows`) and `clips` (`clip_screws`) merged by (standard,
+    """The BOM's fastener rows (spec §1.1): `rows` (`screw_rows`) and `clips` (`mount_screws`) merged by (standard,
     size, length, head), each with its joints and source; the nuts, inserts and T-nuts they go into; the `supplied`
     rows (`supplied_rows`) as "comes with" rows apart; and a zero washers row (none in the model). Sorted by kind,
     standard, size, length and head."""

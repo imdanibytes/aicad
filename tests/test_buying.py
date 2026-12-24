@@ -204,7 +204,7 @@ def test_the_catalogue_clips_bases_give_their_screws_a_stock_length():
 
 def test_a_catalogue_clip_screw_is_a_stock_length_in_the_bom():
     from aicad import xyz
-    from aicad.kernel.fab_screws import clip_screws
+    from aicad.kernel.fab_screws import mount_screws
     from aicad.parts import Clip
     from tests.test_screws import Block
 
@@ -214,7 +214,7 @@ def test_a_catalogue_clip_screw_is_a_stock_length_in_the_bom():
             self.a = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=10 * mm, y=10 * mm), along="x", fix="screw")
 
     r = build(One(), checks=False)
-    [c] = clip_screws(r.built)
+    [c] = mount_screws(r.built)
     assert c.length == 6.0 and c.source == "derived", c
 
 

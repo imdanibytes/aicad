@@ -42,6 +42,7 @@ aicad.process
 aicad.profile
 aicad.settings
 aicad.steps
+aicad.mounting
 aicad.structure.data
 aicad.structure.frame_springs
 aicad.structure.loading
@@ -72,6 +73,7 @@ aicad.kernel.measure
 aicad.kernel.measure.base
 aicad.kernel.measure.distance
 aicad.kernel.measure.run
+aicad.kernel.mounted_body
 aicad.kernel.nondestructive
 aicad.kernel.occt_errors
 aicad.kernel.sketch

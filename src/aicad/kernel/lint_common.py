@@ -218,34 +218,15 @@ def _is_clip_face(source, face) -> bool:
 
 
 def _mount_cut_of(source, face):
-    """The `parts.clips.MountCut` whose faces include `face` (W2: a clip's mount in its host, read from the body's face
+    """The `MountCut` whose faces include `face` (W2: a clip's mount in its host, read from the body's face
     tags), or None."""
-    from aicad.cables.clips import MountCut
+    from aicad.core.boolean import MountCut
 
     table = getattr(source, "table", None)
     for tag in table.get(FaceKey(face), ()) if table is not None else ():
         if isinstance(getattr(tag, "feature", None), MountCut):
             return tag.feature
     return None
-
-
-def _wide_roof_text(mount, span: float) -> str:
-    """The `potential-overhang` text for a mount's roof wider than a short bridge: the
-    span, the clip, the fixes, and the one `allow` that silences it (the mount's, not the clip's)."""
-    from aicad.hole.kernel.holes import CLIP_BRIDGE_MAX
-    from aicad.cables.clip_catalogue import BEHIND_LENGTH
-    from aicad.cables.clip_rules import blind_walls
-
-    clip = mount.tools[0].name
-    walls = blind_walls()
-    fir = min(walls, key=walls.get)  # the shallowest wall a fir tree takes a blind hole in
-    return (f"over {clip}'s mount's roof, {span:.1f}mm across the print, more than the {CLIP_BRIDGE_MAX:g}mm a printed "
-            f"bridge spans (typical: the fdm guide's about 10mm; a push mount's back pocket roofs this wide wherever its "
-            f"host is thicker than the mount's panel, up to {walls[fir]:g}mm): use a fir tree in a wall over "
-            f"{walls[fir]:g}mm ({fir}: its panel's maximum plus the {BEHIND_LENGTH:g}mm behind it; it takes a blind "
-            f"hole, no pocket), a TIE_SLOT, or print the host with this face up; to keep it, "
-            f"allow('potential-overhang', on=self.{mount.name}, reason=\"{span:.1f}mm bridge\") (on=self.{clip} does "
-            f"not cover it; heuristic: ignores bridges/supports)")
 
 
 def _roof_span(face, d) -> float:

@@ -726,3 +726,13 @@ def _region_of(item) -> RegionRef:
 def opposite_faces(faces) -> bool:
     """Whether `faces` (names like "+x", "-z") hold both faces of one axis."""
     return any(f"+{ax}" in faces and f"-{ax}" in faces for ax in _AXES)
+
+
+class MountCut(Cut):
+    """What a mounted part (`aicad.mounting`: a cable's clip) cuts in its host: a `Cut` of the host whose tool is the
+    part's mount, sized for the host's process and its wall there, not the part's body (`kernel.boolean.apply_cut`).
+    The part registers it as `<name>_mount`; its faces are `<host>`'s `<mount>.cut_by[<name>]`."""
+
+    def code(self, counts: dict | None = None) -> str:
+        tool = self.tools[0]
+        return f"self.{self.name} = Cut(self.{self.target.name}, by=self.{tool.name})  # {tool.name}'s mount"

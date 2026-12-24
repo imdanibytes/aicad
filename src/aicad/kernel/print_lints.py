@@ -45,7 +45,8 @@ from aicad.kernel.faces import InSolid, SafeIntersector
 from aicad.kernel.faces import ShapeMap
 from aicad.kernel.lint_common import (Vec, _EPS, _OPPOSITE_BINS, _basis, diag, flags_of, _is_bridge_layer,
                                       _is_clamp_tooth, _is_clip_face, _mount_cut_of, _roof_span, tight_bounds,
-                                      _to_local, _unit, _wide_roof_text)
+                                      _to_local, _unit)
+from aicad.kernel.mounted_body import mounted
 from aicad.process import print_direction_of, print_setting, printer_settings
 from aicad.profile import Profile
 from bisect import bisect_left
@@ -1200,7 +1201,7 @@ def _overhang(shape, part: Part, name, source, profile: Profile) -> list[Diagnos
             continue  # W2: a clip's mount's roof up to a short bridge's span (a tie slot's channel) prints
         measured = Quantity(found.angle, "angle")
         if roof is not None:
-            what = _wide_roof_text(mount, roof)
+            what = mounted(None, mount.tools[0]).roof_fix(mount, roof, CLIP_BRIDGE_MAX)
         elif found.width is None:
             what = f"(max {limit}; heuristic: ignores bridges/supports)"
         elif found.concave:

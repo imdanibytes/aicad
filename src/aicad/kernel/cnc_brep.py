@@ -206,8 +206,8 @@ def read(node, reach=None) -> CncBody:
     a clip's mount cut: W2's `MountCut`, a tapped or clearance hole from the clip's row), read with the reach rules
     `reach` (an `aicad.process.CutterReach`: what `corners`, `pockets` and the setups grade by; None, a reading that needs
     none: `reached`, `thin_walls`)."""
+    from aicad.core.boolean import MountCut
     from aicad.core.features import Holes
-    from aicad.cables.clips import MountCut
 
     shape = node.local_body.shape
     table = node.local_body.table.faces

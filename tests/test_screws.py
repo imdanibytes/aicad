@@ -205,11 +205,11 @@ class Clipped(Assembly):
 
 
 def test_a_clip_mount_records_its_tap_as_a_hole():
-    from aicad.cables.kernel.clip_bodies import mount_hole
-    from aicad.cables.clips import MountHole
+    from aicad.kernel.mounted_body import mounted
+    from aicad.kernel.mounted_body import MountHole
 
     result = build(Clipped(), checks=False)
-    h = mount_hole(result.built, result.built.part.a)  # read from the build, never written into the model
+    h = mounted(result.built, result.built.part.a).hole()  # read from the build, never written into the model
     assert isinstance(h, MountHole) and h.screw.name == "M3" and h.host == "clipped.base", h
     assert h.point[:2] == pytest.approx((10.0, 10.0)) and h.axis == pytest.approx((0, 0, -1)) and h.drill == 2.5, h
 
@@ -323,7 +323,7 @@ def test_an_insert_engages_its_length_less_1mm_and_gets_an_insert_row():
 def test_a_clips_nut_and_insert_carry_the_graphs_names():
     """The graph names a nut `ISO 4032 M3 nut` and an insert `M3_HEATSET heat-set insert`; a clip's mount buys the same
     items under `M3 nut` and `M3_HEATSET`, which would list each twice: the clip's rows take the graph's names."""
-    from aicad.kernel.fab_screws import clip_screws
+    from aicad.kernel.fab_screws import mount_screws
 
     class Sheet(Part):
         process = "cnc"
@@ -346,7 +346,7 @@ def test_a_clips_nut_and_insert_carry_the_graphs_names():
             self.b = Clip("HT_MB4A", on=self.p, face="+z", at=xyz(x=10 * mm, y=10 * mm), along="x", fix="screw")
 
     result = build(Both(), checks=False)
-    got = [item for r in clip_screws(result.built) for item in r.goes_into]
+    got = [item for r in mount_screws(result.built) for item in r.goes_into]
     assert got == [("nut", "ISO 4032 M3 nut", 1), ("insert", "M3_HEATSET heat-set insert", 1)], got
 
 
@@ -430,10 +430,10 @@ def _one_clip():
 
 
 def test_a_clip_screw_with_a_length_is_not_said_to_be_length_to_suit():
-    from aicad.kernel.fab_screws import clip_screws
+    from aicad.kernel.fab_screws import mount_screws
 
     result = build(_one_clip()(), checks=False)
-    clips = clip_screws(result.built)
+    clips = mount_screws(result.built)
     assert [c.length for c in clips] == [10.0], clips
     [screw] = [f for f in fasteners([], clips, []) if f.head is not None]
     assert screw.designation == "ISO 4762 M3x10", screw

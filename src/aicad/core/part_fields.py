@@ -50,6 +50,8 @@ OPTIONAL: dict[str, OptionalField] = {
                               "held pressed down to while another goes on (`kernel.press`)"),
     "flexible": OptionalField(None, "how a sweep re-solves its body at each pose (`aicad.flexible.Flexible`): a "
                               "belt, a cable, a sheath, a drag chain"),
+    "mounting": OptionalField(None, "how it sits on its host and what its mount cuts there (`aicad.mounting.Mounting`): a "
+                              "cable's clip"),
     "ends": OptionalField(None, "the ports a line in tension is clamped at (an open belt's two); None for a loop"),
     "loading": OptionalField(None, "how it loads the frame it stands on (`aicad.structure.loading.Loading`): a belt, "
                              "its tension; a check declares it too (a drive, its peak force)"),

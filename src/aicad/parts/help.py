@@ -395,6 +395,7 @@ def _clips() -> tuple:
     import math
 
     from aicad.cables import clip_rules as clr
+    from aicad.hole.checks import BRIDGE_SPAN
     from aicad.cables.clip_catalogue import BEHIND_LENGTH, CLIPS, HT_157_04130, HT_T18R, HT_T50R
     from aicad.cables.crossing_path import CROSS_MIN
 
@@ -481,7 +482,7 @@ def _clips() -> tuple:
             more="    "),
         *_wrapped(
             f"A back pocket roofs {pocket[0]:g} to {pocket[1]:g}mm across (the anchors' envelopes behind the panel), over "
-            f"the {clr.BRIDGE_SPAN.value:g}mm a printed bridge spans (the fdm guide's, typical): a printed host thicker than "
+            f"the {BRIDGE_SPAN.value:g}mm a printed bridge spans (the fdm guide's, typical): a printed host thicker than "
             f"the panel warns potential-overhang on it until a fir tree's blind hole takes over ({blind_text}; every "
             "push row, fir trees too, gets the pocket below that), naming the clip's mount, the roof's span and the fixes: a fir "
             f"tree in a wall over {blind_min:g}mm ({blind_row}: it takes a blind hole, no pocket), a TIE_SLOT, or the "

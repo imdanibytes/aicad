@@ -38,7 +38,7 @@ from aicad.kernel.walls import (
     EXIT_MARGIN, HOLE_SECOND_WALL_FIX, NAMED_BEYOND, RAY_STEP, AxialRays, faces_named, ring_starts, second_wall,
     second_wall_notes, wall_end,
 )
-from aicad.cables.clip_rules import BRIDGE_SPAN
+from aicad.hole.checks import BRIDGE_SPAN
 from aicad.process import print_direction_of, printer_settings, process_of
 from aicad.refs.tags import Tag, TagTable
 from aicad.thread.spec import ThreadError
@@ -48,7 +48,7 @@ Vec = tuple[float, float, float]
 CLIP = "clip"  # the key of a teardrop's clip face
 # mm: a flat or clip keyed CLIP (a short bridge the lint leaves out) spans at most this. Its source is the fdm skill's
 # "bridge (a flat roof): up to about 10mm with ordinary settings, longer with good cooling, typical" (the guide's, in
-# designing-for-fdm/resources/numbers.md), as `parts.clip_rules.FDM_BRIDGE`; a clip's mount roof (W2: the
+# designing-for-fdm/resources/numbers.md), as `aicad.hole.checks.FDM_BRIDGE`; a clip's mount roof (W2: the
 # overhang lint's `_overhang`, by `kernel.lint._roof_span`) is judged by it too
 CLIP_BRIDGE_MAX = BRIDGE_SPAN.value
 SLOT_RUN = 1000.0  # mm: a slot runs out of any part aicad builds (through all material in its direction)

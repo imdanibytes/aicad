@@ -187,14 +187,14 @@ def test_a_mount_is_keyed_by_its_shapes_exact_values():
     differ never share a cut key."""
     from types import SimpleNamespace
 
-    from aicad.cables.kernel.clip_bodies import mount_key
+    from aicad.cables.kernel.clip_bodies import ClipMount
 
     clip_ = SimpleNamespace(spec=SimpleNamespace(name="TIE_SLOT"), fix=None, tie=SimpleNamespace(name="HT_T50R"))
     keys = []
     for bridge in (2.0001, 2.0002):
         built = SimpleNamespace(_seats={id(clip_): SimpleNamespace(wall=10.0)}, _mounts={id(clip_): clr.Mount(
             (clr.Block((0.0, 0.0, -1.0), (bridge, 5.0, 1.7)),), "two slots, a 2mm bridge")})
-        keys.append(mount_key(built, clip_))
+        keys.append(ClipMount(built, clip_).key())
     assert keys[0] != keys[1]
 
 

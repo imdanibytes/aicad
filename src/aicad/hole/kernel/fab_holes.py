@@ -26,7 +26,7 @@ from aicad.kernel.lint_common import feature_faces
 from aicad.kernel.made import Made, cored_test
 from aicad.core.vec import dot as _dot
 from aicad.kit.output_section import each
-from aicad.traits import has
+from aicad.kernel.mounted_body import mounted_on
 
 TOL = 0.01  # mm: a feature's axis lies on a B-rep hole's within this, and its mouth within it along the hole
 FACE_ORDER = ("+Z", "-Z", "+X", "-X", "+Y", "-Y")  # the order holes on different faces are numbered in
@@ -331,38 +331,18 @@ def _rows_of(node, frame, profile, screw_ids, holes) -> list:
     return out
 
 
-def _mount_row(node, frame, profile, assembly, clip, screw_ids):
-    """The row of `clip`'s mount hole in `node`'s part, or None where its mount cuts none."""
-    from aicad.hole.checks import size_name
-    from aicad.cables.kernel.clip_bodies import mount_hole, plan_of_mount, seat_of
-
-    mount = mount_hole(assembly, clip)
-    if mount is None:
+def _mount_row(node, frame, profile, mount, screw_ids):
+    """The row of the hole `mount` (a `MountedBody`) cuts in `node`'s part, and that hole, or None where it cuts none."""
+    hole = mount.hole()
+    if hole is None:
         return None
-    plan = plan_of_mount(assembly, clip)
-    # a hole whose cylinder reaches the wall's back runs through it: THRU, by the test
-    # `mount_solid` cuts it by (the plan's cylinder's bottom at or past -wall)
-    cyl = next((s for s in plan.shapes if hasattr(s, "d")), None)
-    through = cyl is not None and cyl.bottom <= -seat_of(assembly, clip).wall + 1e-9
-    depth = None if through else mount.depth
-    n = tuple(-c + 0.0 for c in mount.axis)
-    x, y, z = frame.apply(mount.point)
-    name, feature = size_name(mount.screw), f"{clip.path} mount"
-    insert = plan.extra.get("insert")
-    if insert is not None:
-        call = HoleCall("insert", "insert", mount.drill, depth, item=insert.name, feature=feature)
-    elif plan.engagement is not None:
-        pitch = mount.screw.pitch.value if getattr(mount.screw, "pitch", None) is not None else None
-        thread = f"{name}x{_g(pitch)}" if pitch is not None else name
-        # its thread (the plan's engagement) apart from its drill, which runs 0.5·D past it (`clip_rules`); a tap
-        # through all of the wall is threaded through
-        tapped = None if through and plan.engagement >= seat_of(assembly, clip).wall - 1e-9 else plan.engagement
-        call = HoleCall("tapped", "tapped", mount.drill, depth, thread, tapped, feature=feature)
-    else:
-        call = HoleCall("clearance", "clearance", mount.drill, depth, item=name, feature=feature)
+    n = tuple(-c + 0.0 for c in hole.axis)
+    x, y, z = frame.apply(hole.point)
+    call = mount.call(hole)
     kind, size, deep, seat, _ = _cells_of(call)
-    return HoleRow("", f"{clip.name} mount", _face_name(frame, n), _setup_of(node, frame, profile, n, mount.point), x, y, z,
-                   kind, size, deep, seat, screw_ids.get((node.part.path, clip.path), ""), "", call), mount
+    part = mount.part
+    return HoleRow("", f"{part.name} mount", _face_name(frame, n), _setup_of(node, frame, profile, n, hole.point), x, y, z,
+                   kind, size, deep, seat, screw_ids.get((node.part.path, part.path), ""), "", call), hole
 
 
 def _numbered(rows_by_feature) -> list:
@@ -382,7 +362,7 @@ def _rest(r) -> tuple:
 def hole_rows(node, frame, profile, screw_ids, assembly=None) -> tuple[list[HoleRow], list[Diagnostic]]:
     """`(rows, findings)` for one machined part `node` (a `Built`) in its shop `frame`: a row for each hole of each of
     its `Holes` features in declaration order, then of the mounts of the clips screwed to it (`assembly`, the
-    `Built` that holds the part and its clips; `kernel.clips.mount_hole`), then what each kit says the
+    `Built` that holds the part and its clips; `kernel.mounted_body.mounted_on`), then what each kit says the
     assembly bored in it (`Kit(bored_holes=...)`: a split bore's half, "bored with <other> bolted on"); the
     positions are the mouths in the shop frame. `screw_ids` maps a hole instance to its screw's BOM id (`screw_hole_ids`). A hole in the B-rep that no
     feature or mount lists is a row where a core forms it (`_found`), else an `unlisted-hole` warning."""
@@ -401,13 +381,11 @@ def hole_rows(node, frame, profile, screw_ids, assembly=None) -> tuple[list[Hole
                     axes += [(tuple(p + k * slot[1] * v for p, v in zip(a.point, slot[0])), a.direction)
                              for k in (-1.0, 1.0)]
     if assembly is not None:
-        for child in assembly.children.values():
-            clip = child.part
-            if has(clip, "clip") and clip.host.path == node.part.path:
-                got = _mount_row(node, frame, profile, assembly, clip, screw_ids)
-                if got is not None:
-                    groups.append([got[0]])
-                    axes.append((got[1].point, got[1].axis))
+        for mount in mounted_on(assembly, node.part):
+            got = _mount_row(node, frame, profile, mount, screw_ids)
+            if got is not None:
+                groups.append([got[0]])
+                axes.append((got[1].point, got[1].axis))
         for bored in each("bored_holes"):  # what a kit's call in the assembly bored in it
             for name, call, mouth, n in bored(node, assembly):
                 x, y, z = frame.apply(mouth)
@@ -553,7 +531,7 @@ def pack_hole_rows(root, profile, screw_ids, frames=None, only=None) -> tuple[di
 
 def screw_hole_ids(rows, clips, ids, members=()) -> dict:
     """Each hole instance a screw uses, mapped to that screw's BOM id: `rows` (`fab_screws.screw_rows`) and `clips`
-    (`clip_screws`), `ids` a fastener designation's id ("ISO 4762 M5x16" to "F3"). The key is `(part path, Holes
+    (`mount_screws`), `ids` a fastener designation's id ("ISO 4762 M5x16" to "F3"). The key is `(part path, Holes
     path, pattern index, number)` for a graph screw's holes, `(host path, clip path)` for a clip's mount. `members`:
     the paths of the parts each made BOM row covers, whose one hole table is the first's, so each of its holes gets
     the ids of every alike part's hole in the same place, joined ("F1, F2")."""

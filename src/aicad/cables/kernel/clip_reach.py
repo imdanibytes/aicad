@@ -1,6 +1,6 @@
 """Each screwed clip's screw reached (fab gaps 2026-11-07): the fab pack used to list every clip screw as "reached by
 hand", since clip screws stay out of the connection graph (W2's Decision 6) that `reach` and `build_order` read.
-Here each one's head is placed as its mount's plan puts it (`kernel.clips.mount_hole`: the hole's mouth on its
+Here each one's head is placed as its mount's plan puts it (`MountedBody.hole`: the hole's mouth on its
 host, the clip's base and the screw's head over it) and its tool's envelope (`aicad.access.envelope`, a hex key for
 a socket head) is cut against every other part of the finished machine, the cables left out (they go in last) and
 the clip itself (the screw goes down through it). Where a part is in the way, it is taken out and the screw tried
@@ -44,7 +44,7 @@ def clip_screw_reach(root) -> list[ClipReach]:
     mount, a T-nut) is none."""
     from aicad.access import envelope, tool_for
     from aicad.kernel.access import _bodies, _desk, _first_hit
-    from aicad.cables.kernel.clip_bodies import mount_hole
+    from aicad.kernel.mounted_body import mounted
     from aicad.kernel.fab_screws import _clips
     from aicad.kernel.units import rel, units
 
@@ -52,7 +52,7 @@ def clip_screw_reach(root) -> list[ClipReach]:
     every = desk = None
     out = []
     for clip, node in _clips(root):
-        hole = mount_hole(node, clip)
+        hole = mounted(node, clip).hole()
         if hole is None:
             continue
         host = node.children.get(clip.host.name)

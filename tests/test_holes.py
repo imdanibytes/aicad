@@ -173,7 +173,7 @@ class Joint(Assembly):
 
 def test_for_is_the_screws_bom_id_on_both_its_holes_and_on_a_clip_mount():
     from aicad.hole.kernel.fab_holes import pack_hole_rows, screw_hole_ids
-    from aicad.kernel.fab_screws import clip_screws, designation_of, screw_rows
+    from aicad.kernel.fab_screws import mount_screws, designation_of, screw_rows
 
     r = build(Joint(), checks=False)
     rows, _ = screw_rows(r.built, r.profile)
@@ -184,7 +184,7 @@ def test_for_is_the_screws_bom_id_on_both_its_holes_and_on_a_clip_mount():
         "joint.block": [("A1", "F7")], "joint.plate": [("A1", "F7")]}, tables
     # the clip's mount tap: the clip's own screw row
     w = build(WithClip(), checks=False)
-    clips = clip_screws(w.built)
+    clips = mount_screws(w.built)
     cids = {designation_of(c): "F2" for c in clips}
     tables, _ = pack_hole_rows(w.built, w.profile, screw_hole_ids([], clips, cids))
     [m] = [h for h in tables["with_clip.plate"] if h.feature.startswith("c mount")]

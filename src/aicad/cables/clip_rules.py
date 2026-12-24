@@ -9,6 +9,7 @@ from aicad.cards._core import Source
 from aicad.cables.clip_catalogue import article
 from aicad.core.sources import Factor
 from aicad.process import is_printed
+from aicad.hole.checks import ENGAGE_ALU, NORD_LOCK
 
 AICAD_MIDDLE = Source("aicad's own mount sizing", "a push mount's hole at its window's middle (a nominal where only "
                       "one is published), the web at the panel's maximum where the wall is thicker", "typical",
@@ -17,9 +18,6 @@ AICAD_MIDDLE = Source("aicad's own mount sizing", "a push mount's hole at its wi
 AICAD_SHEET = Source("aicad's reading of sheet", "a CNC part whose wall at the mount is 3mm or thinner is sheet: a "
                      "nut behind, not a thread (1-3mm holds 2 to 6 turns of M3, only 3mm reaches 1·d)", "typical",
                      note="aicad has no sheet process (W2 spec §3); the turns are derived at ISO coarse pitch")
-NORD_LOCK = Source("Nord-Lock, thread engagement in a tapped hole", "about 1·d in steel, 2·d in aluminium", "public",
-                   url="https://www.nord-lock.com/insights/bolting-tips/2015/the-experts-thread-engagement-in-a-tapped-"
-                       "hole/", note="the repo's screw_fits asks 1·d: the steel figure, a floor in aluminium")
 PRUSAMENT_PETG = Source("Prusament PETG TDS (2021-10)", "interlayer adhesion 18 ± 4 MPa, in the layer plane 47 MPa",
                         "maker", url="https://prusament.com/wp-content/uploads/2022/10/"
                                      "PETG_Prusament_TDS_2021_10_EN.pdf")
@@ -41,12 +39,8 @@ AICAD_FACING = Source("aicad's own reading of how a face prints", "a face whose 
                       "lies on the bed", "typical",
                       note="assumed: aicad's own thresholds; no source read gives one")
 
-FDM_BRIDGE = Source("aicad's fdm guide: bridge (a flat roof)", "up to about 10mm with ordinary settings, longer with "
-                    "good cooling", "typical", note="designing-for-fdm skill, resources/numbers.md; the figure the lints "
-                    "leave a teardrop's clip and a clip's mount roof by (`kernel.holes.CLIP_BRIDGE_MAX`)")
 
 SHEET_MAX = Factor(3.0, AICAD_SHEET)  # mm: a CNC wall this thin or under is sheet
-BRIDGE_SPAN = Factor(10.0, FDM_BRIDGE)  # mm: a printed roof this wide or under is a bridge the lints leave alone
 NELCO_SLOT = Source("Nelco cable tie mounts, with aicad's allowance", "a moulded slot the tie plus 0.2mm wide and 0.3mm "
                     "high (Nelco's 4.8 x 1.5 for a standard tie), plus `[fits] hole` 0.2mm each way", "maker",
                     url="https://www.nelcoproducts.com/product/cable-tie-mounts-8-screw/",
@@ -781,7 +775,6 @@ FIT_NEAR = Factor(0.95, AICAD_NEAR)
 SNUG = Factor(0.85, AICAD_SNUG)
 AREA_PER_KG = Factor(57.0, THREE_M)  # cm² of tape per kg of steady load
 ENGAGE_MIN = Factor(1.0, SCREW_FITS)  # x d
-ENGAGE_ALU = Factor(2.0, NORD_LOCK)  # x d in aluminium
 GRAVITY = 9.80665  # m/s²
 SURFACES = {"aluminium": "fine", "steel": "fine", "petg": "inferred", "pet": "inferred"}  # else untested
 

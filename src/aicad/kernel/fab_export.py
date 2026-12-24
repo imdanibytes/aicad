@@ -44,7 +44,7 @@ from aicad.electrics.kernel.fab_electrics import adjusted_notes, electrics_gaps,
 from aicad.core.graph import walk as _walk
 from aicad.process import shop_settings
 from aicad.core.part import _stage
-from aicad.traits import has
+from aicad.traits import capable, has
 
 FAB_DIR = "fab"
 NO_CHECKS = ("--format fab reads the checked build (the screws, the build order), so it runs the checks: drop "
@@ -86,10 +86,9 @@ def _refuse(result, part, each) -> None:
 def _owed(root) -> list:
     """The paths of the assemblies below `root` with more than one child that is not a cable: a build order is owed
     each (declared, or the default every assembly declares: `kernel.measure.run._default_order`)."""
-    from aicad.kernel.measure import _is_wiring
 
     return [n.part.path for n in _walk(root)
-            if n.part.kind == "assembly" and sum(not _is_wiring(c.part) for c in n.children.values()) > 1]
+            if n.part.kind == "assembly" and sum(not capable(c.part, "wiring") for c in n.children.values()) > 1]
 
 
 def _needs_order(root) -> bool:

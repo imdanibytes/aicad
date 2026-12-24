@@ -31,11 +31,12 @@ from aicad.kernel.units import rel, resolve
 from aicad.kernel.mass import MassReader, nodes as _walk
 from aicad.profile import Profile, active_profile
 from aicad.run_context import facet_doubts, facet_inputs
-from aicad.kernel.measure.base import (aicad_errors_only, _is_wiring, _local_text, OnError, _own_message,
+from aicad.kernel.measure.base import (aicad_errors_only, _local_text, OnError, _own_message,
                                        _placed_bodies, _result, _unit_of)
 from aicad.kernel.measure.distance import _part_distance, _xyz, solution_pairs
 from aicad.kernel.measure.static import _fits, _max_overhang, _min_wall, _no_interference, _smooth, _stack_check
 from aicad.kernel.measure.grid import _rigid_sweep, _swept
+from aicad.traits import capable
 
 
 def _held_flat(declared) -> None:
@@ -647,7 +648,7 @@ def _default_order(node: Built, declared: list) -> list:
 
     if any(isinstance(d, BuildOrder) for d in declared):
         return []
-    if node.part.kind == "assembly" and sum(not _is_wiring(c.part) for c in node.children.values()) > 1:
+    if node.part.kind == "assembly" and sum(not capable(c.part, "wiring") for c in node.children.values()) > 1:
         return [BuildOrder(default=True, function="build_order")]
     return []
 

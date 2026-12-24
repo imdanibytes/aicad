@@ -40,13 +40,6 @@ def is_cable(part) -> bool:
     return has(part, "cable")
 
 
-def is_wiring(part) -> bool:
-    """A cable or a sheath (sheaths spec §1): a body its assembly solves after placing the rest, fitted last, carrying
-    no load and joining nothing."""
-
-    return is_cable(part) or has(part, "sheath")
-
-
 def stop_way(node: Built, port, moves=None) -> Way:
     """An end's or a clip's frame as an oriented point (its origin, its n), moved at `moves` by what holds it: the
     part of the port it forwards (`port_origin`), keyed by its path below `node` (a forwarded port's owner, the

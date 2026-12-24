@@ -38,9 +38,7 @@ SPREAD = 0.01  # R3: a plate's two couplings differing by over this (`PlateMembe
 def _kind(part) -> str:
     """What a loop part is: "carriage", "rail", "drive" (a drive train's), "block" (a bought block: rigid), "skip"
     (never on the loop) or "member". A check's end may know more kinds (`PointEnd.kind`: `tip_ok`'s "tool")."""
-    from aicad.cables.kernel.solve import is_wiring
-
-    if is_wiring(part) or is_line(part) or has(part, "clip", "belt", "cable-carrier", "foot"):
+    if capable(part, "wiring") or is_line(part) or has(part, "clip", "belt", "cable-carrier", "foot"):
         return "skip"
     if capable(part, "rail-runner"):
         return "carriage"

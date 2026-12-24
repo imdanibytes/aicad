@@ -167,7 +167,7 @@ PARTISH = {"part", "node.part", "n.part", "child.part", "built.part", "self.part
 
 
 # predicates that say what kind of part a part is (a port's or a circuit's predicates are not about parts)
-PART_PREDICATES = {"is_clip", "is_sheath", "is_cable", "is_wiring"}
+PART_PREDICATES = {"is_clip", "is_sheath", "is_cable"}
 
 
 def test_kernel_classifies_parts_by_traits():

@@ -68,6 +68,8 @@ CAPABILITIES = {
     "sprung-ring": "a retaining ring: it goes along its shaft or bore to its groove held open (or closed) by circlip "
                    "pliers, as its sprung_tube() (the build order)",
     "stock-bore": "its bore is its stock's, never a pocket (drawings; it provides bore)",
+    "wiring": "a body its assembly solves after placing the rest: fitted last, carrying no load and joining nothing "
+              "(holds, the stiffness loop, the build order, the fab pack's cut list)",
     "tube-member": "a tube placed along its legs (_weld_legs) with its wall (wall, wall_stations): a sling's rail and "
                    "a pin's plates skip it (mech.stands)",
 }
@@ -97,9 +99,9 @@ CORE = {t.name: t for t in (
           "or a rigid block (holds, the stiffness loop, part states); its tension in sizing; cut to length",
           "spec (a belt spec)"),
     Trait("cable", "a cable along its route: solved after the rest, carrying no load and joining nothing; its spans, "
-          "clips and bend rules (cables_ok)", "spec, route"),
+          "clips and bend rules (cables_ok)", "spec, route", frozenset({"wiring"})),
     Trait("sheath", "a sleeve over cables between clips: solved after the rest like a cable; the sheath rules",
-          "spec"),
+          "spec", frozenset({"wiring"})),
     Trait("member", "a member between two ports of parts that move apart (a spring hooked between two arms): drawn "
           "by the kernel between its ports as placed and re-solved at every pose a sweep moves either end to, never "
           "moved rigidly (turns_ok); its force and limits at every pose (springs_ok)", "ends (two frame ports), "

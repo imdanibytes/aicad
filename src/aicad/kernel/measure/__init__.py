@@ -55,7 +55,7 @@ node's unit and bodies), `distance` (OCCT's extrema and the measuring units, `Pa
 the parts as placed or modelled), `sweep` (the rigid sweep's engine), `grid` (the sweep's entry and its grid of
 poses, `Swept`) and `run` (`run_checks` and each declaration's `run_*` function). The names other modules and the
 tests read are re-exported here; a test that patches a function patches it in the module that calls it."""
-from aicad.kernel.measure.base import (OnError, _EPS, _KernelFailure, _is_wiring, _local_text, _measured, _own_message,
+from aicad.kernel.measure.base import (OnError, _EPS, _KernelFailure, _local_text, _measured, _own_message,
                                        _placed_bodies, _result, _shape, _unit_of, _units, aicad_errors_only,
                                        circuits_for, landings_for, nets_for)
 from aicad.kernel.measure.distance import (_Pieces, _Unit, _box_gap, _common, _compound, _extrema, _loose_box,

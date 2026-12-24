@@ -66,7 +66,7 @@ from aicad.kernel.relation_ways import joins as relation_joins, longest, slides_
 from aicad.core.relations import KINDS, end_part
 from aicad.kernel.units import rel, units as _units_of, view
 from aicad.kits import Join, joins, path_in
-from aicad.traits import has
+from aicad.traits import capable, has
 
 DEFERRED_TEXT = "run by `aicad export --format fab` or `aicad build --only build_order`"
 
@@ -479,7 +479,6 @@ def _male(node, unit, other, kind) -> bool:
     """Whether `unit` (a placed child of `node`) is the male one of its guide pair with `other`: the threaded end of
     a thread relation with a modelled thread (`related.screwed`: a part may carry threads of both kinds, as the
     valve's body does), a ball screw in its nut, a rail drawn into its carriage."""
-    from aicad.traits import capable
 
     if kind == "thread":
         pair = screwed(node, unit, other)
@@ -577,9 +576,7 @@ def bought(piece) -> bool:
 
 def _is_last(part) -> bool:
     """A child fitted last, so off first, and left out of every sweep: a cable, a sheath, a belt (Decision 23)."""
-    from aicad.cables.kernel.solve import is_wiring
-
-    return is_wiring(part) or has(part, "belt")
+    return capable(part, "wiring") or has(part, "belt")
 
 
 def _volume(node, keys) -> float:

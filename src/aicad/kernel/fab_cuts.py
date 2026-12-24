@@ -316,7 +316,6 @@ def cut_rows(result, row_of, profile) -> tuple[list[CutRow], list[Diagnostic], l
     machined alike one row (every part read: two extrusions of one length with other access holes are two rows), the
     extrusions' access holes, and the cables' crimp contacts. `row_of` maps a part's path to its BOM row
     (`fab_bom.Bom.row_of`)."""
-    from aicad.cables.kernel.solve import is_wiring
     from aicad.cables.kernel.harness import _records
     from aicad.process import machined, process_of
 
@@ -324,7 +323,7 @@ def cut_rows(result, row_of, profile) -> tuple[list[CutRow], list[Diagnostic], l
     cache: dict = {}
     for node, parent in _leaves(result.built):
         part = node.part
-        if process_of(part, profile).value != "none" or machined(part, profile) or is_wiring(part):
+        if process_of(part, profile).value != "none" or machined(part, profile) or capable(part, "wiring"):
             continue
         length = belt_length(node, parent)
         if length is not None:

@@ -64,6 +64,7 @@ from aicad.kernel.step_body import unwritten, writable
 from aicad.process import in_house_process, processes
 from aicad.timing import timed
 from aicad.kernel.common import quiet, short_path as _short
+from aicad.traits import capable
 
 # mm (Precision::Confusion): how far two sub-assemblies' component locations may differ and still be one product
 SHARE_TOLERANCE = 1e-7
@@ -137,10 +138,9 @@ def _relative(parent, child) -> gp_Trsf:
 
 
 def _process(part, profile) -> str:
-    from aicad.cables.kernel.solve import is_wiring
     from aicad.process import process_of
 
-    if is_wiring(part):  # a sheath drawn as the cables it holds
+    if capable(part, "wiring"):  # a sheath drawn as the cables it holds
         return "cable"
     return process_of(part, profile).value
 

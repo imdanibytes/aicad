@@ -176,12 +176,6 @@ def _is_cable(part) -> bool:
     return has(part, "cable")
 
 
-def _is_wiring(part) -> bool:
-    from aicad.cables.kernel.solve import is_wiring
-
-    return is_wiring(part)
-
-
 def _mm3(x: float) -> str:
     """A follower's position (mm) to three decimals, a float's -1e-12 as 0, never "-0"."""
     return f"{round(x, 3) + 0.0:g}"

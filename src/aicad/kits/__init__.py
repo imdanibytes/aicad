@@ -91,7 +91,7 @@ def part_of(assembly: Assembly, part: object, call: str, which: str, source: str
     framed as its own assembly and nailed to the floor. Refused (`bad-feature-args`): anything else, or an export
     missing on the way (naming the `port()` calls to add)."""
     from aicad.core.part import export_gap, export_target
-    from aicad.core.part_class import export_hint
+    from aicad.core.part import export_hint
 
     target = export_target(part)
     if isinstance(target, PartPattern) or not isinstance(target, Part):

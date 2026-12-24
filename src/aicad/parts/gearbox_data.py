@@ -17,8 +17,8 @@ from typing import ClassVar
 
 from aicad.cards._core import Source, sourced
 from aicad.core.units import Quantity, m, mm, s
-from aicad.parts.data import _BoughtIn, _refuse
-from aicad.parts.data import _find
+from aicad.parts.bought import BoughtIn, refuse
+from aicad.parts.bought import _find
 
 _DAY = "read 2026-10-28 (hardware spec §5)"
 
@@ -80,7 +80,7 @@ def _s(v: float, src: Source):
 
 
 @dataclass(frozen=True, repr=False)
-class CirclipSpec(_BoughtIn):
+class CirclipSpec(BoughtIn):
     """A retaining ring: `standard` "DIN 471" (external, on a shaft `d1`) or "DIN 472" (internal, in a bore `d1`),
     `s` thick, `b` its radial width at the lugs' far side; its groove's diameter `d2` (under the shaft's, over the
     bore's), width `m` (H13) and the least margin `n` from the groove to the shaft's or bore's end (the collar the
@@ -129,7 +129,7 @@ class CirclipSpec(_BoughtIn):
 
 
 @dataclass(frozen=True, repr=False)
-class LipSealSpec(_BoughtIn):
+class LipSealSpec(BoughtIn):
     """A rotary shaft lip seal DIN 3760 form A (rubber-covered outside, one spring-loaded lip): shaft `d1`, outside
     `D`, width `b`; `speed` its most surface speed at the lip (m/s). It is pressed into an H8 bore and runs on an h11
     journal (`HOUSING`, `JOURNAL`), Ra 0.2 to 0.8µm, hardened (`SHAFT_HARDNESS`)."""
@@ -181,7 +181,7 @@ class LipSealSpec(_BoughtIn):
 
 
 @dataclass(frozen=True, repr=False)
-class ShimSpec(_BoughtIn):
+class ShimSpec(BoughtIn):
     """A shim ring DIN 988: inside `d1` (D12), outside `d2` (d12), in the stock `thicknesses` (mm, nominal = max)."""
 
     kind: ClassVar[str] = "shim"
@@ -207,7 +207,7 @@ class ShimSpec(_BoughtIn):
 
 
 @dataclass(frozen=True, repr=False)
-class ScrewPlugSpec(_BoughtIn):
+class ScrewPlugSpec(BoughtIn):
     """A screw plug with collar DIN 908 (a hexagon socket): its fine `thread` (a designation, `M16x1.5`) `d` across,
     `i` long; the collar `dk` x `k`; `length` overall; the socket `s` across flats, `t` deep. Sealed by a DIN 7603
     ring under its collar (`ring`, the ring's name)."""
@@ -243,7 +243,7 @@ class ScrewPlugSpec(_BoughtIn):
 
 
 @dataclass(frozen=True, repr=False)
-class SealingRingSpec(_BoughtIn):
+class SealingRingSpec(BoughtIn):
     """A sealing ring DIN 7603 form A (flat, copper): `d1` x `d2` x `s`."""
 
     kind: ClassVar[str] = "sealing_ring"
@@ -266,7 +266,7 @@ class SealingRingSpec(_BoughtIn):
 
 
 @dataclass(frozen=True, repr=False)
-class BreatherSpec(_BoughtIn):
+class BreatherSpec(BoughtIn):
     """A breather cap (a maker's): its `thread` (a designation) `d` across, `i` long under its seat; the cap `cap_d`
     across, `cap_h` over its seat; it opens at `opening` (mbar). It comes with its own seal."""
 
@@ -435,7 +435,7 @@ def shim_for(d2, d1_over) -> ShimSpec:
     d1_over = float(getattr(d1_over, "value", d1_over))
     found = [s for s in SHIMS.values() if abs(s.d2.value - d2) < 1e-6 and s.d1.value > d1_over + 1e-9]
     if not found:
-        _refuse("Shim", f"{d2:g} outside over {d1_over:g}", ", ".join(SHIMS), "Shim(spec=ShimSpec(...))")
+        refuse("Shim", f"{d2:g} outside over {d1_over:g}", ", ".join(SHIMS), "Shim(spec=ShimSpec(...))")
     return max(found, key=lambda s: s.d1.value)
 
 

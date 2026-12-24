@@ -4,7 +4,7 @@ settings that hold them. `GRBL` is grbl 1.1's defaults (FluidNC's pull-off is th
 switch on a grbl machine. Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass
 
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.core.units import Quantity, UnitError, mm, require, s
 from aicad.errors import caller_source
 

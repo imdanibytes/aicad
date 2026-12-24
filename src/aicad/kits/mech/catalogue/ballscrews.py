@@ -7,7 +7,8 @@ from aicad.core.part import Part
 from aicad.core.sketch import Sketch
 from aicad.core.units import Length, Quantity, mm, value_text
 from aicad.core.xyz import xyz
-from aicad.parts.data import PartError, _bare_cbore, _maker_holes, _plain, _screw_hardware, check_size
+from aicad.cards import plain
+from aicad.parts.bought import PartError, bare_cbore, check_size, maker_holes, screw_hardware
 from aicad.kits.mech.catalogue.screw_data import (NUT_1204, SFU1204, BK10, BallNutSpec, BallScrewSpec, EndSupportSpec, FixedEnd,
                                     ball_nut, ball_screw, end_support)
 from aicad.errors import caller_source
@@ -51,27 +52,27 @@ class BallScrew(Part):
         check_size(self.length, f"BallScrew(\"{s.name}\") length", caller_source())  # (fuzz B21)
         fixed, floating = s.ends()
         if fixed is not None:
-            e = _plain(s.journal) if s.journal is not None else _plain(fixed.e)
-            f = _plain(fixed.f)
+            e = plain(s.journal) if s.journal is not None else plain(fixed.e)
+            f = plain(fixed.f)
         else:  # a plain thread to that tip
             e = f = 0 * mm
-        start = _plain(floating.e) if floating is not None else 0 * mm
+        start = plain(floating.e) if floating is not None else 0 * mm
         shoulder = self.length - e - f
         if not (shoulder - start).value > 0:
             raise PartError(f"BallScrew length {self.length} leaves no thread between its ends ({start} and "
                             f"{e + f}): a longer screw", source=caller_source())
         self.thread_start, self.thread_end = start.value, shoulder.value
         if isinstance(floating, FixedEnd):  # fixed-fixed, a bearing journal at the far end too
-            self.float_journal = Cylinder(_plain(floating.bearing) / 2, start)
+            self.float_journal = Cylinder(plain(floating.bearing) / 2, start)
         elif floating is not None:
-            at, w = _plain(floating.groove_at), _plain(floating.groove_w)
-            self.float_tip = Cylinder(_plain(floating.d) / 2, start - at - w)
-            self.groove = Cylinder(_plain(floating.groove_d) / 2, w).at(0 * mm, 0 * mm, start - at - w)
-            self.float_journal = Cylinder(_plain(floating.d) / 2, at).at(0 * mm, 0 * mm, start - at)
-        self.thread = Cylinder(_plain(s.d) / 2, shoulder - start).at(0 * mm, 0 * mm, start)
+            at, w = plain(floating.groove_at), plain(floating.groove_w)
+            self.float_tip = Cylinder(plain(floating.d) / 2, start - at - w)
+            self.groove = Cylinder(plain(floating.groove_d) / 2, w).at(0 * mm, 0 * mm, start - at - w)
+            self.float_journal = Cylinder(plain(floating.d) / 2, at).at(0 * mm, 0 * mm, start - at)
+        self.thread = Cylinder(plain(s.d) / 2, shoulder - start).at(0 * mm, 0 * mm, start)
         if fixed is not None:
-            self.bearing_journal = Cylinder(_plain(fixed.bearing) / 2, e).at(0 * mm, 0 * mm, shoulder)
-            self.motor_journal = Cylinder(_plain(fixed.motor) / 2, f).at(0 * mm, 0 * mm, shoulder + e)
+            self.bearing_journal = Cylinder(plain(fixed.bearing) / 2, e).at(0 * mm, 0 * mm, shoulder)
+            self.motor_journal = Cylinder(plain(fixed.motor) / 2, f).at(0 * mm, 0 * mm, shoulder + e)
         self.bottom_frame = Datum.frame(normal="-z")
         self.float_frame = Datum.frame(at=(0 * mm, 0 * mm, start), normal="-z")
         self.shoulder_frame = Datum.frame(at=(0 * mm, 0 * mm, shoulder), normal="+z")
@@ -105,20 +106,20 @@ class BallNut(Part):
 
     def build(self):
         s = self.spec
-        t, r, half = _plain(s.flange_t), _plain(s.flange_d) / 2, _plain(s.flats) / 2
+        t, r, half = plain(s.flange_t), plain(s.flange_d) / 2, plain(s.flats) / 2
         self.flange_disc = Cylinder(r, t).at(0 * mm, 0 * mm, -t)
         # each flat a cut down from the flange's body-side face (a cut runs against its plane's n)
         self.flat_a_frame = Datum.frame(at=(0 * mm, half + r / 2, 0 * mm), normal="+z")
         self.flat_b_frame = Datum.frame(at=(0 * mm, -half - r / 2, 0 * mm), normal="+z")
         self.flat_a = Extrude(Sketch.rect(2 * r, r).on(self.flat_a_frame), t, cut=True)
         self.flat_b = Extrude(Sketch.rect(2 * r, r).on(self.flat_b_frame), t, cut=True)
-        self.body = Cylinder(_plain(s.body_d) / 2, _plain(s.length) - t)
-        self.bore = Holes(_plain(s.screw_d)).through(self.body.top)
+        self.body = Cylinder(plain(s.body_d) / 2, plain(s.length) - t)
+        self.bore = Holes(plain(s.screw_d)).through(self.body.top)
         self.under = Datum.frame(at=(0 * mm, 0 * mm, -t), normal="-z")
-        self.holes = Holes(_maker_holes(s.screw, s.hole_d), at=s.pattern()).through(self.under)
+        self.holes = Holes(maker_holes(s.screw, s.hole_d), at=s.pattern()).through(self.under)
         self.flange_frame = Datum.frame(normal="+z")
         self.port("flange", self.flange_frame, hardware=s)
-        self.port("screws", self.holes, **_screw_hardware(s.screw))
+        self.port("screws", self.holes, **screw_hardware(s.screw))
 
 
 # the fields each shape of support unit draws beyond EndSupportSpec's required ones
@@ -165,50 +166,50 @@ class EndSupport(Part):
                             + (" (or lid_l=None for no lid)" if any(n in missing for n in ("lid_d", "collar_l",
                                                                                          "collar_d")) else ""),
                             source=caller_source())
-        made = _maker_holes(s.screw, s.hole_d, (s.cbore_d, s.cbore_h))
+        made = maker_holes(s.screw, s.hole_d, (s.cbore_d, s.cbore_h))
         if s.shape == "block":
             self._block(s, made)
         else:
             self._flange(s, made)
 
     def _block(self, s, made):
-        L, W, h = _plain(s.length), _plain(s.width), _plain(s.centre_h)
-        self.ears = Box(W, L, _plain(s.ear_h))
-        self.middle = Box(_plain(s.body_w), L, _plain(s.height))
+        L, W, h = plain(s.length), plain(s.width), plain(s.centre_h)
+        self.ears = Box(W, L, plain(s.ear_h))
+        self.middle = Box(plain(s.body_w), L, plain(s.height))
         y0 = -L / 2
         if s.lid_l is not None:  # a fixed unit: its lid and lock nut on +y, its collar on -y (the screw's side)
-            self.lid = Cylinder(_plain(s.lid_d) / 2, _plain(s.lid_l)).at(0 * mm, L / 2, h, axis="+y")
-            self.collar = Cylinder(_plain(s.collar_d) / 2, _plain(s.collar_l)).at(0 * mm, -L / 2, h, axis="-y")
-            y0 = -L / 2 - _plain(s.collar_l)
+            self.lid = Cylinder(plain(s.lid_d) / 2, plain(s.lid_l)).at(0 * mm, L / 2, h, axis="+y")
+            self.collar = Cylinder(plain(s.collar_d) / 2, plain(s.collar_l)).at(0 * mm, -L / 2, h, axis="-y")
+            y0 = -L / 2 - plain(s.collar_l)
         self.shoulder_frame = Datum.frame(at=(0 * mm, y0, h), normal="-y")
-        self.bore = Holes(_plain(s.bore)).through(self.shoulder_frame)  # through the collar, housing and lid
-        u = _plain(s.pitch) / 2
-        along = [-_plain(s.pitch_along) / 2, _plain(s.pitch_along) / 2] if s.holes == 4 else [0 * mm]
-        self.ear_top = Datum.frame(at=(0 * mm, 0 * mm, _plain(s.ear_h)), normal="+z")
+        self.bore = Holes(plain(s.bore)).through(self.shoulder_frame)  # through the collar, housing and lid
+        u = plain(s.pitch) / 2
+        along = [-plain(s.pitch_along) / 2, plain(s.pitch_along) / 2] if s.holes == 4 else [0 * mm]
+        self.ear_top = Datum.frame(at=(0 * mm, 0 * mm, plain(s.ear_h)), normal="+z")
         at = [xyz(x=x, y=y) for x in (-u, u) for y in along]
         self.holes = Holes(made, at=at).through(self.ear_top)
-        bare = _bare_cbore(s.screw, s.cbore_d, s.cbore_h)
+        bare = bare_cbore(s.screw, s.cbore_d, s.cbore_h)
         if bare is not None:  # a spec of your own naming no screw: the counterbore is its own blind hole
             self.counterbores = Holes(*bare, at=at).through(self.ear_top)
         self.axis_frame = Datum.frame(at=(0 * mm, 0 * mm, h), normal="+y")
         self.port("base", self.ears.bottom, hardware=s)
         self.port("axis", self.axis_frame)
         self.port("shoulder", self.shoulder_frame)
-        self.port("screws", self.holes, **_screw_hardware(s.screw))
+        self.port("screws", self.holes, **screw_hardware(s.screw))
 
     def _flange(self, s, made):
-        t, A, B = _plain(s.flange_t), _plain(s.flange_d), _plain(s.width)
-        L = _plain(s.length)
+        t, A, B = plain(s.flange_t), plain(s.flange_d), plain(s.width)
+        L = plain(s.length)
         self.flange = Cylinder(A / 2, t)  # a B square with its corners turned to A: the disc less what is past B
         for i, (x, y) in enumerate(((1, 0), (-1, 0), (0, 1), (0, -1))):
             setattr(self, f"side_frame_{i}", Datum.frame(at=(x * (B + A) / 2, y * (B + A) / 2, t), normal="+z"))
             setattr(self, f"side_{i}", Extrude(Sketch.rect(A, A).on(getattr(self, f"side_frame_{i}")), t, cut=True))
-        self.spigot = Cylinder(_plain(s.pilot) / 2, L - t).at(0 * mm, 0 * mm, -(L - t))
-        self.bore = Holes(_plain(s.bore)).through(self.flange.top)
-        r = _plain(s.pitch) / 2 * 0.5 ** 0.5  # on the diagonals: a PCD as wide as the square
+        self.spigot = Cylinder(plain(s.pilot) / 2, L - t).at(0 * mm, 0 * mm, -(L - t))
+        self.bore = Holes(plain(s.bore)).through(self.flange.top)
+        r = plain(s.pitch) / 2 * 0.5 ** 0.5  # on the diagonals: a PCD as wide as the square
         at = [xyz(x=x, y=y) for x in (-r, r) for y in (-r, r)]
         self.holes = Holes(made, at=at).through(self.flange.top)
-        bare = _bare_cbore(s.screw, s.cbore_d, s.cbore_h)
+        bare = bare_cbore(s.screw, s.cbore_d, s.cbore_h)
         if bare is not None:  # a spec of your own naming no screw: the counterbore is its own blind hole
             self.counterbores = Holes(*bare, at=at).through(self.flange.top)
         self.axis_frame = Datum.frame(at=(0 * mm, 0 * mm, -(L - t) / 2), normal="+z")
@@ -219,4 +220,4 @@ class EndSupport(Part):
                    "which the plate is bored for")
         self.port("axis", self.axis_frame)
         self.port("shoulder", self.shoulder_frame)
-        self.port("screws", self.holes, **_screw_hardware(s.screw))
+        self.port("screws", self.holes, **screw_hardware(s.screw))

@@ -2,7 +2,7 @@
 defaults of `[forge]` in `project.toml`. Every number is typical: a forge's own rules replace them there.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
-from aicad.cards._core import Source
+from aicad.cards import Source
 
 FIA = Source("Forging Industry Association, Product Design Guide for Forging",
              "a finished forging's draft varies from 3deg to 7deg; at a 25mm rib height in carbon steel, fillets 10 to "

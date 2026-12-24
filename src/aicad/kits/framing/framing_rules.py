@@ -13,7 +13,7 @@ import math
 from dataclasses import dataclass
 
 from aicad import materials as registry
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.core.vec import dot as _dot
 from aicad.core.vec import hull as _hull
 from aicad.core.vec import turn as _turn

@@ -4,12 +4,12 @@ headers, each with its datasheet (W3). The core's: the devices kit's catalogue
 from dataclasses import dataclass, field
 from typing import ClassVar
 
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.core.units import is_number, value_text
 from aicad.errors import caller_source
 from aicad.kits.wiring import cable_catalogue as cd
 from aicad.kits.wiring.cable_catalogue import awg_mm2
-from aicad.parts.data import PartError, _BoughtIn, _refuse
+from aicad.parts.bought import BoughtIn, PartError, refuse
 
 
 _PDF_NOTE = "read from the PDF on the user's server (the cloud box's network policy denies the maker host)"
@@ -106,7 +106,7 @@ _SOCKET_TAKES = ("ferrule", "bare", "ring", "mate")
 
 
 @dataclass(frozen=True, repr=False)
-class Socket(_BoughtIn):
+class Socket(BoughtIn):
     """The device's side of a cable's end, a port's `hardware` on a board, supply or driver: `rating` the amps per
     contact the maker states (None: the maker rates the device's port, not its block: the port's `Power` carries it,
     Decision 14), `volts` its voltage rating, `wire` the core sections it clamps, (low, high) mm² (None: not
@@ -347,7 +347,7 @@ def socket(name: str = "KF301_508") -> Socket:
     """The catalogue socket `name` (`socket("KF301_508")`); an unknown one is refused with those there are."""
     key = name.strip().upper() if isinstance(name, str) else None
     if key not in SOCKETS:
-        _refuse("Socket", name, ", ".join(SOCKETS) + " (aicad catalog socket)",
+        refuse("Socket", name, ", ".join(SOCKETS) + " (aicad catalog socket)",
                 'Socket(name="MY_BLOCK", rating=10.0, wire=(0.2, 1.5), takes=("ferrule",), pitch=5.08, poles=2, '
                 'source="its datasheet") (rating amps per contact, wire the core sections it clamps in mm²)')
     return SOCKETS[key]

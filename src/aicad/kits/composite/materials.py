@@ -2,7 +2,7 @@
 load-sharing liner with its fatigue curve. Pure Python: never imports OCP or aicad.kernel."""
 from dataclasses import dataclass
 
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.errors import AicadError
 
 TORAY = Source("Toray T700S data sheet (CFA-005)", "fibre: tensile strength 4900MPa, modulus 230GPa, density "

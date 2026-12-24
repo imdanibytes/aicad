@@ -4,7 +4,7 @@ virtual-work statics of the mechanism (`kernel.virtual_work.Statics`) at their p
 `balance_ok`: per coordinate, the residual generalised force (gravity, springs and stated loads) at every pose against
 the largest gravity moment over the range (a coordinate with none: against its largest spring or load moment); the
 worst pose named, and the one change to each spring's initial tension and rate that cancels the residual best on every
-coordinate together (least squares, `mechanism.statics.balance_fix`, poses where a spring is slack left out) with what
+coordinate together (least squares, `statics.balance_fix`, poses where a spring is slack left out) with what
 is left after it on each, and the +-10% a coiler holds an initial tension to (`balance.F0_BAND`) as a moment, so a
 balance finer than its springs is said to be.
 
@@ -22,7 +22,7 @@ from aicad.kits.mech.extension import ExtensionSpec
 from aicad.kits.mech.kernel.sizing_measured import stepper_torque
 from aicad.kits.mech.kernel.virtual_work import Statics
 from aicad.kits.mech.sizing import torque_text
-from aicad.mechanism.statics import balance_fix, taut
+from aicad.kits.mech.statics import balance_fix, taut
 from aicad.kits.mech.catalogue.drive_data import SERVO_FRACTION
 
 TWO_PI = 2 * math.pi

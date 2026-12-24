@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.core.part_fields import optional
 from aicad.structure import springs as sp
 from aicad.structure.frame_springs import DriveTrain, FrameSpring, FrameSprings, Rated

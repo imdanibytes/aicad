@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from aicad.checks import short_name
 from aicad.core.vec import face_axes
 from aicad.core.part import Part, PartPattern
-from aicad.core.pattern import Pose
+from aicad.core.placement import Pose
 from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.mesh import Mesh

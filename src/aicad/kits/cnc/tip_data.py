@@ -3,7 +3,7 @@ beside every band (not multiplied into it), the routers' reference stiffness cla
 test, a tool's own beside a structure's (what a straddle's deciding term suggests). The figures any stiffness check
 reads (the first mode's flag, the guides' play, the dial's range) are `aicad.structure.stiffness_data`'s, named here
 too. Pure."""
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.structure.stiffness_data import (CALIBRATION, FIRST_MODE_FLAG, GUIDE_PLAY, HIWIN_PLAY,  # noqa: F401
                                           KIRSANOV, LASPAS, MAJDA, MODE_OMITS, REPORT, ROSJORDET)
 from aicad.structure.stiffness import FIXES as STRUCTURE_FIXES

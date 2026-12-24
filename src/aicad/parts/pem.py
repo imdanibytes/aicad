@@ -10,7 +10,8 @@ from aicad.core.part import Part
 from aicad.core.units import mm
 from aicad.errors import caller_source
 from aicad.parts.clinch_data import ClinchSpec, clinch
-from aicad.parts.data import PartError, _plain
+from aicad.cards._core import plain
+from aicad.parts.bought import PartError
 
 
 class _Clinched(Part):
@@ -40,8 +41,8 @@ class _Clinched(Part):
         `top`, its end; a nut's (`top` None) from its shank's far end, since its screw comes from the sheet's other
         face up through the shank (so `screw_fits` sees it face the screw's way and reach puts the tool there)."""
         s = self.spec
-        a = _plain(s.shank)
-        self.shank = Cylinder(_plain(s.shank_d) / 2, a).at(0 * mm, 0 * mm, -a)
+        a = plain(s.shank)
+        self.shank = Cylinder(plain(s.shank_d) / 2, a).at(0 * mm, 0 * mm, -a)
         self.thread = Holes(_thread(s)).through(self.shank.bottom if top is None else top)
         self.face_frame = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="-z")
         self.axis_frame = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
@@ -65,7 +66,7 @@ class ClinchNut(_Clinched):
 
     def build(self):
         s = self.spec
-        self.head = Cylinder(_plain(s.head_d) / 2, _plain(s.height))
+        self.head = Cylinder(plain(s.head_d) / 2, plain(s.height))
         self._common()
 
 
@@ -81,7 +82,7 @@ class Standoff(_Clinched):
 
     def build(self):
         s = self.spec
-        self.body = Cylinder(_plain(s.head_d) / 2, _plain(s.height))
+        self.body = Cylinder(plain(s.head_d) / 2, plain(s.height))
         self._common(self.body.top)
         self.port("top", self.body.top)
 

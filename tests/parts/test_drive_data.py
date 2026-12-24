@@ -8,7 +8,7 @@ from aicad.kits.mech.catalogue import data
 from aicad.kits.mech import drive_data as dd
 from aicad.kits.cnc import board_data as bd
 from aicad.parts import foot_data as fd
-from aicad.parts.data import PartError
+from aicad.parts.bought import PartError
 
 
 def test_gt2_pulleys_are_the_profile_and_misumi():

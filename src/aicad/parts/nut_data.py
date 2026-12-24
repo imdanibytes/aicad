@@ -10,7 +10,7 @@ from aicad.core.units import Quantity, mm
 from aicad.fastener import thread_sizes as th
 from aicad.fastener.families import FAMILIES, Family
 from aicad.fastener.table import FastenerError
-from aicad.parts.data import _BoughtIn
+from aicad.parts.bought import BoughtIn
 from aicad.fastener.screw_specs import screw_of, size_name
 
 NUT_WORDS = {"hex": "hex nut", "thin": "thin nut", "nyloc": "nyloc nut", "flange": "flange nut", "cap": "cap nut",
@@ -18,7 +18,7 @@ NUT_WORDS = {"hex": "hex nut", "thin": "thin nut", "nyloc": "nyloc nut", "flange
 
 
 @dataclass(frozen=True, repr=False)
-class NutSpec(_BoughtIn):
+class NutSpec(BoughtIn):
     """A nut: `standard`, `thread` (the `Bolt` of its size: d and pitch), `style` ("hex", "thin", "nyloc",
     "flange", "cap", "square", "square_thin"), across flats `s`, its overall `height` (a nyloc's h, a cap nut's
     dome), its thread's least height `m`, its bearing face `dw`, a flange's diameter `dc`."""
@@ -69,7 +69,7 @@ class NutSpec(_BoughtIn):
 
 
 @dataclass(frozen=True, repr=False)
-class WasherSpec(_BoughtIn):
+class WasherSpec(BoughtIn):
     """A washer: `standard`, its bore `d1`, outside `d2`, thickness `h`, for the bolt `thread`; `style` ("plain",
     "chamfered", "small", "large", "spring"); a spring washer's free height `free`."""
 
@@ -186,7 +186,7 @@ def thread_bolt(size: str, pitch: float | None = None) -> Bolt:
 
 
 @dataclass(frozen=True, repr=False)
-class StudSpec(_BoughtIn):
+class StudSpec(BoughtIn):
     """A stud of `size` ("M8") at `pitch`: its `d`, `metal_end` (e, the end screwed into the tapped hole), its
     `lengths` (the nut end's l, from the metal end's shoulder to the tip), `standard`; `b(l)` the nut end's thread for
     a stud `l` long (all of it where DIN's b is longer); `nut` the plain hex nut (ISO 4032) it takes. A stud is not a

@@ -13,7 +13,7 @@ from every other (along x or along y), and a piece too big for every size is lef
 Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass, field
 
-from aicad.cards._core import Source
+from aicad.cards import Source
 
 NEST = Source("aicad's sheet cut list", "pieces nested largest first on the sheets sold, each in the first free "
               "rectangle it fits, the rest split by one guillotine cut with a saw kerf between; each sheet bought as "

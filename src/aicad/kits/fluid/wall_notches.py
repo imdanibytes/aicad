@@ -35,7 +35,7 @@ def root_radius(spec) -> float:
     if spec.family == "metric":
         return 0.125 * p
     if spec.family != "trapezoidal":
-        from aicad.thread.spec import ThreadError
+        from aicad.thread import ThreadError
 
         raise ThreadError(f"no root radius for {spec.label}, a thread of family {spec.family!r}: fluid.walls_ok' "
                           f"fatigue reads pipe (ISO 228-1), metric and trapezoidal threads")

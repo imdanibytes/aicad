@@ -49,13 +49,7 @@ from aicad.kernel.measure.static import cold_gap
 from aicad.kernel.nondestructive import nd_cut
 from aicad.kernel.units import units, view
 from aicad.kits.brand import BEND_TOL, FACES, StyleOk, end_name, hex_of, in_band
-from aicad.parts.fasteners import (
-    BlindRivet,
-    ChicagoScrew,
-    Screw,
-    ShoulderBolt,
-    SolidRivet,
-)
+from aicad.parts import BlindRivet, ChicagoScrew, Screw, ShoulderBolt, SolidRivet
 from aicad.process import process_of
 from aicad.kits.sheet.kernel.sheet_lints import flat_of
 from aicad.kits.sheet.kernel.unfold import NotASheet

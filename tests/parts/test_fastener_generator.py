@@ -10,7 +10,7 @@ from aicad.catalog import clearance_table, counterbore
 from aicad.library.catalogue_search import lookup
 from aicad.fastener import FastenerError
 from aicad.parts import Nut, Pivot, Screw, ShoulderBolt, Washer, key_for, set_screw
-from aicad.parts.data import PartError
+from aicad.parts.bought import PartError
 from aicad.parts.plastic_screw_data import PLASTIC_SCREWS
 from aicad.profile import Profile
 

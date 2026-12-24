@@ -9,7 +9,7 @@ from aicad import Assembly, Pose, build, mm
 from aicad.kernel.fab_cuts import cut_rows
 from aicad.kits.cnc import Extrusion
 from aicad.kits.mech import Rail
-from aicad.parts.data import PartError
+from aicad.parts.bought import PartError
 from aicad.kits.mech.catalogue.data import rail
 
 

@@ -11,7 +11,8 @@ from aicad.hole import tapped
 from aicad.kits.mech.catalogue.data import (BearingBlockSpec, CarriageSpec, LinearBearingSpec, RailSpec, RodSpec,
                                             ShaftSupportSpec, bearing_block, carriage, linear_bearing, rail, rod,
                                             shaft_support)
-from aicad.parts.data import PartError, _bare_cbore, _maker_holes, _plain, _screw_hardware
+from aicad.cards import plain
+from aicad.parts.bought import PartError, bare_cbore, maker_holes, screw_hardware
 
 
 class Rod(Part):
@@ -33,7 +34,7 @@ class Rod(Part):
         super().__init__(**params)
 
     def build(self):
-        self.body = Cylinder(_plain(self.spec.d) / 2, self.length)
+        self.body = Cylinder(plain(self.spec.d) / 2, self.length)
         self.centre_frame = Datum.frame(at=(0 * mm, 0 * mm, self.length / 2), normal="+z")
         self.port("bottom", self.body.bottom, hardware=self.spec)
         self.port("top", self.body.top)
@@ -59,8 +60,8 @@ class LinearBearing(Part):
 
     def build(self):
         s = self.spec
-        self.body = Cylinder(_plain(s.od) / 2, _plain(s.length))
-        self.bore = Holes(_plain(s.bore)).through(self.body.top)
+        self.body = Cylinder(plain(s.od) / 2, plain(s.length))
+        self.bore = Holes(plain(s.bore)).through(self.body.top)
         a, b = s.grooves()
         self.groove_a_frame = Datum.frame(at=(0 * mm, 0 * mm, a), normal="+z")
         self.groove_b_frame = Datum.frame(at=(0 * mm, 0 * mm, b), normal="+z")
@@ -87,18 +88,18 @@ class ShaftSupport(Part):
 
     def build(self):
         s = self.spec
-        self.base_plate = Box(_plain(s.width), _plain(s.thickness), _plain(s.base_t))
-        self.block = Box(_plain(s.block_w), _plain(s.thickness), _plain(s.height))
-        self.axis_frame = Datum.frame(at=(0 * mm, -_plain(s.thickness) / 2, _plain(s.axis_h)), normal="+y")
-        self.rod_bore = Holes(_plain(s.shaft), at=[xyz(x=0 * mm, z=_plain(s.axis_h))]).through(self.block.front)
-        half = _plain(s.hole_pitch) / 2
+        self.base_plate = Box(plain(s.width), plain(s.thickness), plain(s.base_t))
+        self.block = Box(plain(s.block_w), plain(s.thickness), plain(s.height))
+        self.axis_frame = Datum.frame(at=(0 * mm, -plain(s.thickness) / 2, plain(s.axis_h)), normal="+y")
+        self.rod_bore = Holes(plain(s.shaft), at=[xyz(x=0 * mm, z=plain(s.axis_h))]).through(self.block.front)
+        half = plain(s.hole_pitch) / 2
         # from the base plate's top, where the heads sit (the upright splits that face: a frame on it)
-        self.holes_frame = Datum.frame(at=(0 * mm, 0 * mm, _plain(s.base_t)), normal="+z")
-        self.holes = Holes(_maker_holes(s.screw, s.hole_d), at=[xyz(x=-half, y=0 * mm), xyz(x=half, y=0 * mm)]
+        self.holes_frame = Datum.frame(at=(0 * mm, 0 * mm, plain(s.base_t)), normal="+z")
+        self.holes = Holes(maker_holes(s.screw, s.hole_d), at=[xyz(x=-half, y=0 * mm), xyz(x=half, y=0 * mm)]
                            ).through(self.holes_frame)
         self.port("base", self.base_plate.bottom, hardware=s)
         self.port("axis", self.axis_frame)
-        self.port("screws", self.holes, **_screw_hardware(s.screw))
+        self.port("screws", self.holes, **screw_hardware(s.screw))
 
 
 class BearingBlock(Part):
@@ -119,22 +120,22 @@ class BearingBlock(Part):
 
     def build(self):
         s = self.spec
-        self.body = Box(_plain(s.width), _plain(s.length), _plain(s.height))
-        self.rod_bore = Holes(_plain(s.shaft), at=[xyz(x=0 * mm, z=_plain(s.axis_h))]).through(self.body.front)
-        u, v = _plain(s.pitch_across) / 2, _plain(s.pitch_along) / 2
-        self.taps = Holes(tapped(s.tap), _plain(s.tap_depth),
+        self.body = Box(plain(s.width), plain(s.length), plain(s.height))
+        self.rod_bore = Holes(plain(s.shaft), at=[xyz(x=0 * mm, z=plain(s.axis_h))]).through(self.body.front)
+        u, v = plain(s.pitch_across) / 2, plain(s.pitch_along) / 2
+        self.taps = Holes(tapped(s.tap), plain(s.tap_depth),
                           at=[xyz(x=x, y=y) for x, y in ((-u, -v), (u, -v), (u, v), (-u, v))]).through(self.body.top)
         # the taps' drill goes on through the block (MYT's through holes), so an M3 bolts it down from below
         # the whole block's height: a spec hole would stop where it first comes out (into a tap's drill)
-        self.through_holes = Holes(_maker_holes(s.screw, s.hole_d), _plain(s.height),
+        self.through_holes = Holes(maker_holes(s.screw, s.hole_d), plain(s.height),
                                    at=[xyz(x=x, y=y) for x, y in ((-u, -v), (u, -v), (u, v), (-u, v))]
                                    ).through(self.body.bottom)
-        self.axis_frame = Datum.frame(at=(0 * mm, -_plain(s.length) / 2, _plain(s.axis_h)), normal="+y")
+        self.axis_frame = Datum.frame(at=(0 * mm, -plain(s.length) / 2, plain(s.axis_h)), normal="+y")
         self.port("base", self.body.bottom, hardware=s)
         self.port("top", self.body.top)
         self.port("axis", self.axis_frame)
         self.port("screws", self.taps, hardware=s.tap)
-        self.port("through", self.through_holes, **_screw_hardware(s.screw))
+        self.port("through", self.through_holes, **screw_hardware(s.screw))
 
 
 class Rail(Part):
@@ -161,17 +162,17 @@ class Rail(Part):
     def build(self):
         s = self.spec
         L = self.length
-        self.body = Box(L, _plain(s.width), _plain(s.height)).at(L / 2, 0 * mm, 0 * mm)
+        self.body = Box(L, plain(s.width), plain(s.height)).at(L / 2, 0 * mm, 0 * mm)
         # R1: HIWIN's own hole and counterbore (MGN12: Ø3.5 under Ø6.0 x 4.5) for the rail table's screw
-        made = _maker_holes(s.screw, s.hole_d, (s.cbore_d, s.cbore_h))
+        made = maker_holes(s.screw, s.hole_d, (s.cbore_d, s.cbore_h))
         at = [xyz(x=x, y=0 * mm) for x in s.holes(L)]
         self.holes = Holes(made, at=at).through(self.body.top)
-        bare = _bare_cbore(s.screw, s.cbore_d, s.cbore_h)
+        bare = bare_cbore(s.screw, s.cbore_d, s.cbore_h)
         if bare is not None:  # a spec of your own naming no screw: the counterbore is its own blind hole
             self.counterbores = Holes(*bare, at=at).through(self.body.top)
         self.port("base", self.body.bottom, hardware=s)
         self.port("top", self.body.top)
-        self.port("screws", self.holes, **_screw_hardware(s.screw))
+        self.port("screws", self.holes, **screw_hardware(s.screw))
 
 
 class Carriage(Part):
@@ -204,13 +205,13 @@ class Carriage(Part):
     def build(self):
         s = self.spec
         r = rail(s.rail)
-        c, L = _plain(s.clearance), _plain(s.length)
-        self.body = Box(L, _plain(s.width), _plain(s.height) - c).at(0 * mm, 0 * mm, c)
-        self.channel = Extrude(Sketch.rect(L, _plain(r.width)).on(self.body.bottom), _plain(r.height) - c, cut=True)
-        u, v = _plain(s.pitch_along) / 2, _plain(s.pitch_across) / 2
-        self.taps = Holes(tapped(s.tap), _plain(s.tap_depth),
+        c, L = plain(s.clearance), plain(s.length)
+        self.body = Box(L, plain(s.width), plain(s.height) - c).at(0 * mm, 0 * mm, c)
+        self.channel = Extrude(Sketch.rect(L, plain(r.width)).on(self.body.bottom), plain(r.height) - c, cut=True)
+        u, v = plain(s.pitch_along) / 2, plain(s.pitch_across) / 2
+        self.taps = Holes(tapped(s.tap), plain(s.tap_depth),
                           at=[xyz(x=x, y=y) for x, y in ((-u, -v), (u, -v), (u, v), (-u, v))]).through(self.body.top)
-        self.rail_frame = Datum.frame(at=(0 * mm, 0 * mm, _plain(r.height)), normal="-z")
+        self.rail_frame = Datum.frame(at=(0 * mm, 0 * mm, plain(r.height)), normal="-z")
         self.port("rail", self.rail_frame)
         self.port("top", self.body.top, hardware=s)
         self.port("screws", self.taps, hardware=s.tap)

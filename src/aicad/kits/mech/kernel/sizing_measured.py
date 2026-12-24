@@ -171,7 +171,7 @@ def _drive(decl) -> _Drive:
 def _given(name: str, q, how: str) -> Input:
     """A motor's value as its own source labels it: the table's (a `Sourced`, MOONS) a datasheet's, the user's
     declared (never the merged spec's source)."""
-    from aicad.cards._core import Source
+    from aicad.cards import Source
 
     source = getattr(q, "source", None)
     if isinstance(source, Source):  # R1: a typical value (a braked model's brake, a rotor not found) says so
@@ -184,7 +184,7 @@ def _pullout(torque, speed_rpm: float, supply: float | None = None) -> tuple[flo
     at the highest supply it has a curve for at or under `supply`, past its last speed as 1/speed (Gecko); the motor's
     own MOONS curve (24V, when its holding torque is the table's), else MOONS' curve shape scaled by its holding
     torque, typical (`drive_data.PULLOUT_SHAPE`)."""
-    from aicad.cards._core import Source
+    from aicad.cards import Source
 
     if torque.curves:
         fraction, volts, past = torque.at_supply(speed_rpm, supply)

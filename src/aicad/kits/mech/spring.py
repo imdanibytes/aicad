@@ -9,7 +9,7 @@ import math
 from dataclasses import dataclass
 from typing import ClassVar
 
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.core.features import HelicalSweep
 from aicad.core.part import Part
 from aicad.core.sketch import Sketch

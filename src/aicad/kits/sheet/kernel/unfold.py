@@ -142,7 +142,7 @@ def formless(node):
     from aicad.kernel import evaluate as ev
     from aicad.kernel import feature_apply
     from aicad.kernel.op_guards import tool_boxes
-    from aicad.kernel.points import resolved_points
+    from aicad.kernel.evaluate import resolved_points
 
     body, datums, roles, forms = None, {}, {}, []
     token, points_token = tool_boxes.set({}), resolved_points.set({})

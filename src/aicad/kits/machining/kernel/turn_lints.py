@@ -164,7 +164,7 @@ def _slenderest(node, axis, diameter: float) -> tuple[float, float, np.ndarray]:
     """`(length, diameter, middle)` of the most slender stretch a lathe turns: the longest run of the outside no wider
     than each diameter it has, over that diameter. A stretch at the bar's own size (a plain cylinder as wide as the
     part, on `BAR_SIZES`) is the bar as it comes, turned by nobody, and ends a run."""
-    from aicad.thread.feature import Thread
+    from aicad.thread import Thread
 
     as_bar = any(abs(diameter - d) < 1e-6 for d in rules.BAR_SIZES)
     pieces = []  # (from, to, widest radius, turned) along the axis, of each face round it
@@ -213,7 +213,7 @@ def turned(face, axis, node) -> bool:
     """Whether a lathe turns `face` about `axis` (through the part's origin): a plane square to it, a cylinder or a
     cone on it, a sphere or a torus centred on it, a curve revolved about it (a `Revolve` of a spline: the COPV's
     domes), or a modelled `Thread`'s face (single-point cut on its axis). The winding lint reads it too."""
-    from aicad.thread.feature import Thread
+    from aicad.thread import Thread
 
     if any(isinstance(t.feature, Thread) for t in node.local_body.table.faces.get(FaceKey(face), ())):
         return True  # its tooth's flanks and run-out ends: single-point cut as the part turns

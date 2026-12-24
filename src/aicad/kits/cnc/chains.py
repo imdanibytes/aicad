@@ -12,7 +12,8 @@ from aicad.core.units import Length, Quantity, deg, is_quantity, mm, require, va
 from aicad.errors import caller_source
 from aicad.flexible import Flexible
 from aicad.materials import density
-from aicad.parts.data import PartError, _plain, check_size
+from aicad.cards import plain
+from aicad.parts.bought import PartError, check_size
 from aicad.kits.cnc.chain_data import IGUS_08_CHAINS, ChainSpec, drag_chain
 
 
@@ -161,9 +162,9 @@ class DragChain(Part):
         """`(side, web, inner)`: a side plate's thickness ((outer − inner width)/2), the web's on the bend's inside
         ((outer − inner height)/2), the inner width."""
         s = self.spec
-        side = (_plain(s.outer_w) - _plain(s.inner_w)) / 2
-        web = (_plain(s.outer_h) - _plain(s.inner_h)) / 2
-        return side, web, _plain(s.inner_w)
+        side = (plain(s.outer_w) - plain(s.inner_w)) / 2
+        web = (plain(s.outer_h) - plain(s.inner_h)) / 2
+        return side, web, plain(s.inner_w)
 
     @property
     def material(self) -> str:
@@ -307,7 +308,7 @@ class DragChain(Part):
         """Its features: the open channel it is drawn as, or (`closed`, `ChainEnvelope`) R1's solid envelope it is
         measured and swept as; its ports either way."""
         s = self.spec
-        r, h, w = _plain(s.r), _plain(s.outer_h), _plain(s.outer_w)
+        r, h, w = plain(s.r), plain(s.outer_h), plain(s.outer_w)
         q, gap = self.place, END_GAP
         # each run over END_GAP long: `_runs_fit`, at its stroke's ends, where they are shortest
         b = Quantity(self._bend_at(q.value), "length")

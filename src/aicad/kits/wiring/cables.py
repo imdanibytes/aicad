@@ -478,7 +478,7 @@ def socket_default(sock, spec) -> tuple:
     mating housing; else, for a block that takes ferrules, the catalogue ferrule of the core's own section ("chosen by
     its core"); else None, saying what to give."""
     from aicad.kits.wiring.cable_catalogue import TERMINALS
-    from aicad.parts.data import PartError
+    from aicad.parts.bought import PartError
 
     if "mate" in sock.takes:
         try:

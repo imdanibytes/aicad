@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from aicad.analysis.kernel.backbone_reader import cable_reading
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.checks import FAIL, PASS, Input
 from aicad.core.directions import direction_name
 from aicad.core.part import port_origin

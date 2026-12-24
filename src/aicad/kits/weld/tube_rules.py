@@ -5,7 +5,7 @@ vent a sealed tube needs. Every number is typical: a stockist's list or a weldin
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.errors import AicadError
 
 INCH = 25.4  # mm

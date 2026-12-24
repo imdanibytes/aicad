@@ -5,7 +5,7 @@ mechanics in `aicad.structure.springs`. Pure."""
 import math
 
 from aicad.kits.cnc.tool_data import BALL_BEARINGS
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.structure.springs import BALL_SOURCE, Band, _cantilever, _n_um, middle, shaft_nose_deflection, weakest
 
 

@@ -1,7 +1,7 @@
 """E5 (engine spec §2.5, §4 row E5): statics by
 virtual work.
 
-- **The engine** (`aicad.mechanism.statics`, read on the model by `kits.mech.kernel.virtual_work.Statics`): a swinging
+- **The engine** (`aicad.kits.mech.statics`, read on the model by `kits.mech.kernel.virtual_work.Statics`): a swinging
   bar's generalised force is m g (x cos + z sin) of its turn, its inertia its moment about the pivot; a block on a
   vertical slide's is its weight and its mass; a stated `Load` adds its virtual work; a spring's force and its wire's
   weight count.
@@ -21,7 +21,7 @@ from aicad.errors import AicadError
 from aicad.core.units import N, rpm
 from aicad.kernel.mass import MassReader, mass_inertia
 from aicad.kits import mech
-from aicad.mechanism.statics import G
+from aicad.kits.mech.statics import G
 from aicad.kits.mech import DcMotor
 from aicad.profile import Profile
 from aicad.structure.holds import Load

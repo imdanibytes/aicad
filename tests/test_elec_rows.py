@@ -9,7 +9,7 @@ from aicad.library.catalogue_search import lookup
 from aicad.library.lookup_kinds import KINDS as KIT_KINDS, NOT_YET, not_yet
 from aicad.cli import main
 from aicad.core.units import A, V
-from aicad.parts.data import PartError
+from aicad.parts.bought import PartError
 from aicad.kits.devices.device_catalogue import (
     CONTROLLERS, DRIVERS, SUPPLIES, SWITCHES, ControllerSpec, DriverSpec, SupplySpec, SwitchSpec, controller, driver,
     supply, switch,

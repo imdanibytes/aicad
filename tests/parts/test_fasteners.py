@@ -11,7 +11,7 @@ from aicad.fastener import nut, screw as hex_bolt, washer
 from aicad.parts import (SHOULDER_BOLTS, BlindRivet, ChicagoScrew, Nut, Pivot, Screw, ShoulderBolt, Sleeve, SolidRivet,
                          Washer, shoulder_bolt)
 from aicad.parts import grip_rules as gr
-from aicad.parts.data import PartError
+from aicad.parts.bought import PartError
 from aicad.profile import Profile
 
 

@@ -97,7 +97,7 @@ cross rails' loads, read as beams, not solved with the frame. Not modelled: the 
 lengths other than between the forces, the bolts' bending across the layers, a tab's welds, and fatigue."""
 import math
 
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad import materials as registry
 from aicad.catalog import Bolt
 from aicad.fastener import designation as screw_designation

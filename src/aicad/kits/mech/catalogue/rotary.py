@@ -6,7 +6,8 @@ from aicad.core.part import Part
 from aicad.core.units import mm
 from aicad.core.xyz import xyz
 from aicad.kits.mech.catalogue.data import BallBearingSpec, PillowBlockSpec, ball_bearing, pillow_block
-from aicad.parts.data import _maker_holes, _plain, _screw_hardware
+from aicad.cards import plain
+from aicad.parts.bought import maker_holes, screw_hardware
 
 
 class BallBearing(Part):
@@ -27,11 +28,11 @@ class BallBearing(Part):
 
     def build(self):
         s = self.spec
-        self.body = Cylinder(_plain(s.od) / 2, _plain(s.width))
+        self.body = Cylinder(plain(s.od) / 2, plain(s.width))
         if s.flange_d is not None:
-            self.flange = Cylinder(_plain(s.flange_d) / 2, _plain(s.flange_w))
-        self.bore = Holes(_plain(s.bore)).through(self.body.top)
-        self.centre_frame = Datum.frame(at=(0 * mm, 0 * mm, _plain(s.width) / 2), normal="+z")
+            self.flange = Cylinder(plain(s.flange_d) / 2, plain(s.flange_w))
+        self.bore = Holes(plain(s.bore)).through(self.body.top)
+        self.centre_frame = Datum.frame(at=(0 * mm, 0 * mm, plain(s.width) / 2), normal="+z")
         self.port("bottom", self.flange.bottom if s.flange_d is not None else self.body.bottom, hardware=s)
         self.port("top", self.body.top)
         self.port("centre", self.centre_frame)
@@ -59,21 +60,21 @@ class PillowBlock(Part):
 
     def build(self):
         s = self.spec
-        W = _plain(s.width)
-        self.body = Box(_plain(s.length), W, _plain(s.height))
-        half = _plain(s.hole_pitch) / 2
-        self.holes = Holes(_maker_holes(s.screw, s.hole_d), at=[xyz(x=-half, y=0 * mm), xyz(x=half, y=0 * mm)]
+        W = plain(s.width)
+        self.body = Box(plain(s.length), W, plain(s.height))
+        half = plain(s.hole_pitch) / 2
+        self.holes = Holes(maker_holes(s.screw, s.hole_d), at=[xyz(x=-half, y=0 * mm), xyz(x=half, y=0 * mm)]
                            ).through(self.body.top)  # from the top, where the heads sit
         if s.style == "pillow":
-            h = _plain(s.axis_h)
-            self.bore = Holes(_plain(s.bore), at=[xyz(x=0 * mm, z=h)]).through(self.body.front)
+            h = plain(s.axis_h)
+            self.bore = Holes(plain(s.bore), at=[xyz(x=0 * mm, z=h)]).through(self.body.front)
             self.axis_frame = Datum.frame(at=(0 * mm, -W / 2, h), normal="+y")
         else:
-            self.bore = Holes(_plain(s.bore)).through(self.body.top)
+            self.bore = Holes(plain(s.bore)).through(self.body.top)
             self.axis_frame = Datum.frame(normal="+z")
         self.port("base", self.body.bottom, hardware=s)
         self.port("axis", self.axis_frame)
-        self.port("screws", self.holes, **_screw_hardware(s.screw))
+        self.port("screws", self.holes, **screw_hardware(s.screw))
 
     def grip_note(self) -> str | None:
         """What `screw_fits` says beside a length it names: a KP's screws run its envelope's whole height,

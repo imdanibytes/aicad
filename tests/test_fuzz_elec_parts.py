@@ -6,7 +6,7 @@ from dataclasses import replace
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad.parts.data import PartError
+from aicad.parts.bought import PartError
 from aicad.kits.devices.devices import switch_geometry
 from aicad.kits.devices.device_catalogue import SWITCHES, SwitchSpec
 

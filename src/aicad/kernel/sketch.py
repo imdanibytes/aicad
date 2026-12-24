@@ -329,7 +329,7 @@ def _check_far(kind: str, dims: Mapping[str, object], frame: Frame, owner: str) 
     """OCCT-050's guard (fuzz B21): refuse a sketch whose plane's origin or any size lies beyond
     `SIZE_LIMIT` from the origin, or is not finite. `BRepBuilderAPI_MakeFace(plane, wire, True)` segfaults on a
     35mm circle 1e200mm out (a DragChain of a 2e291mm stroke), and raises at 1e50mm: no part is that large."""
-    from aicad.parts.data import SIZE_LIMIT  # pure Python; imported here, as the kernel's other catalog reads are
+    from aicad.parts.bought import SIZE_LIMIT  # pure Python; imported here, as the kernel's other catalog reads are
 
     numbers = list(frame.origin) + [x for v in dims.values() for x in _numbers(v)]
     worst = max((abs(x) if math.isfinite(x) else math.inf for x in numbers), default=0.0)
@@ -345,7 +345,7 @@ def sketch_face(kind: str, dims: Mapping[str, object], frame: Frame, owner: str 
     `d_shape`, `path`, `ellipse`, `spline`; spec §3.4) with sizes `dims` in mm, in `frame`'s (u, v)
     plane, its normal along `frame.n`. `owner` (the sweeping feature's path)
     names a segment the kernel cannot make (`plate.rail.side[crown]`). A sketch farther out than
-    `parts.data.SIZE_LIMIT` (a kilometre), or of a size not finite, is refused before OpenCascade sees it: a face
+    `parts.bought.SIZE_LIMIT` (a kilometre), or of a size not finite, is refused before OpenCascade sees it: a face
     1e200mm out segfaults it (OCCT-050)."""
     _check_far(kind, dims, frame, owner)
     if kind == "text":

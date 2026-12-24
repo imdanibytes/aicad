@@ -133,7 +133,8 @@ from aicad.core.features import Box, Extrude
 from aicad.core.graph import ModelError
 from aicad.core.part import Assembly, Part, PartPattern
 from aicad.core.sketch import Sketch
-from aicad.core.spine import cross, square_to
+from aicad.core.datums import square_to
+from aicad.core.vec import cross
 from aicad.core.units import Angle, Length, Quantity, SignedLength, deg, mm, require, to_mm, value_text
 from aicad.errors import caller_source
 from aicad.kit import Kit, register

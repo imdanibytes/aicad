@@ -21,7 +21,7 @@ from aicad.kernel.evaluate import evaluate, port_frame
 from aicad.kernel.faces import bounds, is_valid, solids_of, volume
 from aicad.kits.devices import LimitSwitch, PowerSupply, SpeedController, StepperDriver
 from aicad.kits.mech import Nema
-from aicad.parts.data import PartError
+from aicad.parts.bought import PartError
 from aicad.kits.cnc.board_data import MKS_DLC32, BoardPort
 from aicad.kits.devices.devices import SwitchCase, switch_geometry
 from aicad.kits.devices.device_catalogue import (

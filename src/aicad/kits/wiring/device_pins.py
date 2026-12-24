@@ -3,10 +3,10 @@ and `-` (`dc_pair_pins`: a spindle's motor terminals), a hobby servo's lead (`se
 ends (`lead_pins`). The catalogue devices' own pin sets (a supply's, a driver's, a switch's) are the devices kit's
 (`aicad.kits.devices.device_catalogue`). Each pin names its Source in its `source` text, its kind first
 (`drive_data.pin_source`). Pure Python: never imports OCP or `aicad.kernel`."""
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.kits.wiring import cable_catalogue as cd
 from aicad.core.pins import Pin
-from aicad.parts.data import pin_source
+from aicad.parts.bought import pin_source
 
 DC_PAIR = Source("a DC device's two terminals", "+ and -", "typical",
                  note="typical: its maker prints no terminal names that were read; a DC load's or source's pair")

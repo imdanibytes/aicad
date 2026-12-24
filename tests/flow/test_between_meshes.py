@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from aicad.analysis.facets import AnalysisError
-from aicad.analysis.mesh_geometry import cell_shapes, face_centres, face_vectors, moved
+from aicad.kits.flow.mesh_geometry import cell_shapes, face_centres, face_vectors, moved
 from aicad.kits.flow.layers import layered
 from aicad.kits.flow.transfer import MeshFollower, attach, attach_faces
 from tests.flow.shapes import FACES, block

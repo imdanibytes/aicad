@@ -1,7 +1,7 @@
 """Checks on the mechanism's statics (engine spec §2.5, E5): `mech.balance_ok` (a spring-balanced mechanism's
 residual over its range) and `mech.drives_ok` on any coordinate with any motor that has a torque line (a stepper, a
 `DcMotor` brushless or brushed, a hobby `Servo`). Both read one virtual-work statics of the mechanism
-(`aicad.mechanism.statics`, read on the model by `aicad.kits.mech.kernel.virtual_work`): the generalised force on each
+(`aicad.kits.mech.statics`, read on the model by `aicad.kits.mech.kernel.virtual_work`): the generalised force on each
 coordinate at each pose from gravity on every body (bought parts at their catalogue mass, springs at their wire's),
 the members' forces and stated loads (`structure.Load`s), and each coordinate's generalised inertia.
 

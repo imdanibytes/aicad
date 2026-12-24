@@ -372,7 +372,7 @@ def _back_holes(value, rack: "Rack", source) -> tuple | None:
     """`back_holes` as `(hole, (x, ...), depth)` (mm), each x on one piece, else `bad-gear` at the user's line: a
     hole off the rack's end, across a joint between pieces, or deeper than the bar under the tooth roots keeps
     `min_wall` (its depth is the spec's own, else that limit)."""
-    from aicad.hole.spec import HoleSpec  # aicad.hole imports the catalog
+    from aicad.hole import HoleSpec  # aicad.hole imports the catalog
 
     if value is None:
         return None

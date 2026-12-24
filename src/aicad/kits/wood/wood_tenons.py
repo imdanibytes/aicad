@@ -4,7 +4,7 @@ drawbored or wedged, their pegs and wedges, and where two tenons meet in one mor
 import math
 import dataclasses
 
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.core.boolean import Cut, Meeting, RegionInfo
 from aicad.core.features import Box, Cylinder
 from aicad.core.graph import ModelError

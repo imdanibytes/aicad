@@ -115,7 +115,7 @@ import math
 from dataclasses import dataclass
 
 from aicad.analysis.facets import Reader
-from aicad.cards._core import Sourced
+from aicad.cards import Sourced
 from aicad.checks import Declaration, Measured, declares
 from aicad.core.features import Extrude
 from aicad.core.graph import ModelError

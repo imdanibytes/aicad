@@ -12,10 +12,10 @@ import re
 from dataclasses import dataclass, field
 from typing import ClassVar
 
-from aicad.cards._core import Source, Sourced, sourced
+from aicad.cards import Source, Sourced, sourced
 from aicad.core.units import Quantity, is_number, is_quantity, mm, mm2, value_text
 from aicad.errors import caller_source
-from aicad.parts.data import PartError, _BoughtIn, _refuse
+from aicad.parts.bought import BoughtIn, PartError, refuse
 from aicad.core.sources import Factor
 
 # --- sources --------------------------------------------------------------------------------------------------------
@@ -188,7 +188,7 @@ _OWN_VALUES = (  # a CableSpec's measured fields: (field, its dimension, its bou
 
 
 @dataclass(frozen=True, repr=False)
-class CableSpec(_BoughtIn):
+class CableSpec(BoughtIn):
     """A cable: `od` its outer diameter (the maker's maximum), `cores`, `k_moving` and `k_fixed` its least bend
     radius in a moving chain and laid still, as multiples of `od` (`Factor`s; a plain number of your own's is
     labelled given), `mm2` each core's section (None: unpublished), `g_per_m` its weight (None: unpublished, no mass),
@@ -414,7 +414,7 @@ class CrimpContact:
 
 
 @dataclass(frozen=True, repr=False)
-class Terminal(_BoughtIn):
+class Terminal(BoughtIn):
     """What a cable ends in (W1): a crimp housing, a circular plug, a ferrule. `allowance` the cable length it takes
     (strip and embedded, a `Sourced` length, 0mm or more), `rating` amps per contact (a plain number, None:
     unpublished) and `rating_source` its `Source`, `pins` (None: any count), `per_core` (True: one goes on each
@@ -741,7 +741,7 @@ def cable(name: str = "CF10_4X05C") -> CableSpec:
     """The catalogue cable `name` (`cable("CF10_4X05C")`); an unknown one is refused with those there are."""
     key = name.strip().upper() if isinstance(name, str) else None
     if key not in CABLES:
-        _refuse("Cable", name, ", ".join(CABLES) + " (aicad catalog cable)",
+        refuse("Cable", name, ", ".join(CABLES) + " (aicad catalog cable)",
                 'CableSpec(name="MY_CABLE", od=6*mm, cores=4, k_moving=7.5, k_fixed=4, source="its datasheet") '
                 "(flex_rated=False at 10 x d for a cable with no datasheet)")
     return CABLES[key]
@@ -751,7 +751,7 @@ def terminal(name: str = "JST_XH") -> Terminal:
     """The catalogue terminal `name` (`terminal("JST_XH")`); an unknown one is refused with those there are."""
     key = name.strip().upper() if isinstance(name, str) else None
     if key not in TERMINALS:
-        _refuse("Terminal", name, ", ".join(TERMINALS) + " (aicad catalog terminal)",
+        refuse("Terminal", name, ", ".join(TERMINALS) + " (aicad catalog terminal)",
                 'Terminal(name="MY_PLUG", allowance=12*mm, rating=4.0, pins=4, source="its datasheet") (allowance the '
                 'cable length it takes, rating amps per contact)')
     return TERMINALS[key]

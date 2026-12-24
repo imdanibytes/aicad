@@ -18,7 +18,8 @@ from aicad.parts import plastic_screw_data  # hardware spec §5: thread-forming 
 from aicad.parts.plastic_screw_data import *  # noqa: F403
 from aicad.parts import gearbox_data  # hardware spec §5: gearbox hardware
 from aicad.parts.gearbox_data import *  # noqa: F403
-from aicad.parts.data import ITEMS, PartError, hex_key, key_for, screwdriver
+from aicad.parts.bought import PartError
+from aicad.parts.data import ITEMS, hex_key, key_for, screwdriver
 from aicad.parts import foot_data  # G2b, R1: feet
 from aicad.parts.foot_data import *  # noqa: F403
 from aicad.parts.foot import Foot

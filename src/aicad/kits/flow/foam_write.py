@@ -12,7 +12,7 @@ from scipy.sparse.csgraph import reverse_cuthill_mckee
 
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.field_mesh import FieldMesh
-from aicad.analysis.mesh_geometry import SIDES, corners
+from aicad.kits.flow.mesh_geometry import SIDES, corners
 from aicad.kits.flow.case import FlowCase, FlatSide, Inlet, Mirror, Outlet, WallSide
 
 KELVIN = 273.15

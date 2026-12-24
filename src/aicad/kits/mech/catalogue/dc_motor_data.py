@@ -10,10 +10,10 @@ import math
 from dataclasses import dataclass, field
 from typing import ClassVar
 
-from aicad.cards._core import Source
+from aicad.cards import Source, sourced
 from aicad.catalog import M3, Bolt
 from aicad.core.units import A, N, V, Quantity, cm, g, m, mm, rpm
-from aicad.parts.data import _BoughtIn, sourced
+from aicad.parts.bought import BoughtIn
 
 BLF42 = Source("the 42BLF series 24V brushless DC motors (StepperOnline and Wantai listings)",
                "42 x 42mm, 4 x M3 x 4.5 deep on a 31mm square, Ø22 x 2 pilot, Ø5 x 24mm shaft with a 0.5mm flat; "
@@ -26,7 +26,7 @@ BLF42 = Source("the 42BLF series 24V brushless DC motors (StepperOnline and Want
 
 
 @dataclass(frozen=True, repr=False)
-class DcMotorSpec(_BoughtIn):
+class DcMotorSpec(BoughtIn):
     """A DC motor: `commutation` ("bldc" or "brushed"), its face (`flange` square, four `screw`s on a `bolts` square
     `tapped` deep, the `pilot` boss `pilot_h` proud), its `shaft` (`shaft_length` from the boss, a D-flat `flat`
     across over its last `flat_length`) and body `length`; its drive figures (the module docstring) and `mass`."""

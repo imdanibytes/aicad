@@ -31,7 +31,7 @@ import math
 
 from aicad.checks import declares
 from aicad.core.part import Part
-from aicad.core.pattern import Pose
+from aicad.core.placement import Pose
 from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.rack import RackSpec

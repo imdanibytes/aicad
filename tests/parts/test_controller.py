@@ -11,7 +11,7 @@ from aicad.kits.cnc import controller_tables as fc
 from aicad.kits.devices import StepperDriver
 from aicad.kits.cnc import controller_ok
 from aicad.kits.cnc import controller as ct
-from aicad.parts.data import PartError
+from aicad.parts.bought import PartError
 from tests.parts.controller_bed import Machine
 
 

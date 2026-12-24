@@ -17,7 +17,7 @@ from aicad.kernel.faces import volume
 from aicad.kits import mech
 from aicad.kits.cnc import DragChain
 from aicad.kits.wiring.cable_catalogue import CABLES, CableSpec
-from aicad.parts.data import PartError
+from aicad.parts.bought import PartError
 from aicad.kits.cnc.chain_data import ChainSpec
 from aicad.kits.wiring.cables import Cable
 

@@ -761,7 +761,7 @@ def catalog_item(item, profile) -> dict:
 
     if getattr(item, "bought_in", False):  # D1: a bought-in part, its dimensions sourced, the call that places it
         from aicad.library.catalogue_search import module_of
-        from aicad.parts.data import check_reply_keys
+        from aicad.parts.bought import check_reply_keys
 
         check_reply_keys(item)  # a dimension named like the reply's own keys would overwrite them
         out = {"kind": item.kind, "name": item.name, "module": module_of(item), "part": item.part}

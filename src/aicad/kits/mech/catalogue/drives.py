@@ -4,7 +4,8 @@ from aicad.core.datums import Datum
 from aicad.core.features import Cylinder, Holes
 from aicad.core.part import Part
 from aicad.core.units import mm
-from aicad.parts.data import _plain, set_screw
+from aicad.cards import plain
+from aicad.parts import set_screw
 from aicad.kits.mech.catalogue.drive_data import IDLER_20T, PULLEY_20T, IdlerSpec, PulleySpec, idler, pulley
 
 
@@ -29,29 +30,29 @@ class Pulley(Part):
     def build(self):
         s = self.spec
         if not s.flanged:  # an unflanged sprocket (an HTD 8M one, `htd8m_pulley`): its hub, then its toothed face
-            hub_l, face = _plain(s.hub_l), _plain(s.face)
+            hub_l, face = plain(s.hub_l), plain(s.face)
             if hub_l.value > 0:
-                self.hub = Cylinder(_plain(s.hub_d) / 2, hub_l)
-            self.teeth = Cylinder(_plain(s.od) / 2, face).at(0 * mm, 0 * mm, hub_l)
-            self.bore_hole = Holes(_plain(s.bore)).through(self.teeth.top)
+                self.hub = Cylinder(plain(s.hub_d) / 2, hub_l)
+            self.teeth = Cylinder(plain(s.od) / 2, face).at(0 * mm, 0 * mm, hub_l)
+            self.bore_hole = Holes(plain(s.bore)).through(self.teeth.top)
             self.bore_frame = Datum.frame(normal="-z")
             self.belt_frame = Datum.frame(at=(0 * mm, 0 * mm, hub_l + face / 2), normal="+z")
             self.port("bore", self.bore_frame)
             self.port("belt", self.belt_frame, hardware=s)
-            if hub_l.value > 0 and _plain(s.grub_z).value > 0:  # #31: a hubbed large pulley's two set screws
-                r, z = _plain(s.hub_d) / 2, _plain(s.grub_z)
+            if hub_l.value > 0 and plain(s.grub_z).value > 0:  # #31: a hubbed large pulley's two set screws
+                r, z = plain(s.hub_d) / 2, plain(s.grub_z)
                 self.grub_a_frame = Datum.frame(at=(r, 0 * mm, z), normal="+x")
                 self.grub_b_frame = Datum.frame(at=(0 * mm, r, z), normal="+y")
                 self.port("grub_a", self.grub_a_frame, hardware=set_screw(s.grub))
                 self.port("grub_b", self.grub_b_frame, hardware=set_screw(s.grub))
             return
-        hub_l, t, face = _plain(s.hub_l), _plain(s.flange_t), _plain(s.face)
-        self.hub = Cylinder(_plain(s.hub_d) / 2, hub_l)
-        self.flange_a = Cylinder(_plain(s.flange_d) / 2, t).at(0 * mm, 0 * mm, hub_l)
-        self.teeth = Cylinder(_plain(s.od) / 2, face).at(0 * mm, 0 * mm, hub_l + t)
-        self.flange_b = Cylinder(_plain(s.flange_d) / 2, t).at(0 * mm, 0 * mm, hub_l + t + face)
-        self.bore_hole = Holes(_plain(s.bore)).through(self.hub.bottom)
-        r, z = _plain(s.hub_d) / 2, _plain(s.grub_z)
+        hub_l, t, face = plain(s.hub_l), plain(s.flange_t), plain(s.face)
+        self.hub = Cylinder(plain(s.hub_d) / 2, hub_l)
+        self.flange_a = Cylinder(plain(s.flange_d) / 2, t).at(0 * mm, 0 * mm, hub_l)
+        self.teeth = Cylinder(plain(s.od) / 2, face).at(0 * mm, 0 * mm, hub_l + t)
+        self.flange_b = Cylinder(plain(s.flange_d) / 2, t).at(0 * mm, 0 * mm, hub_l + t + face)
+        self.bore_hole = Holes(plain(s.bore)).through(self.hub.bottom)
+        r, z = plain(s.hub_d) / 2, plain(s.grub_z)
         self.bore_frame = Datum.frame(normal="-z")
         self.belt_frame = Datum.frame(at=(0 * mm, 0 * mm, hub_l + t + face / 2), normal="+z")
         self.grub_a_frame = Datum.frame(at=(r, 0 * mm, z), normal="+x")
@@ -80,19 +81,19 @@ class Idler(Part):
     def build(self):
         s = self.spec
         if not s.flanged:  # an unflanged roller (`htd8m_idler`)
-            face = _plain(s.face)
-            self.rim = Cylinder(_plain(s.od) / 2, face)
-            self.bore_hole = Holes(_plain(s.bore)).through(self.rim.bottom)
+            face = plain(s.face)
+            self.rim = Cylinder(plain(s.od) / 2, face)
+            self.bore_hole = Holes(plain(s.bore)).through(self.rim.bottom)
             self.belt_frame = Datum.frame(at=(0 * mm, 0 * mm, face / 2), normal="+z")
             self.port("bore", self.rim.bottom)
             self.port("belt", self.belt_frame, hardware=s)
             self.port("top", self.rim.top)
             return
-        t, face = _plain(s.flange_t), _plain(s.face)
-        self.flange_a = Cylinder(_plain(s.flange_d) / 2, t)
-        self.rim = Cylinder(_plain(s.od) / 2, face).at(0 * mm, 0 * mm, t)
-        self.flange_b = Cylinder(_plain(s.flange_d) / 2, t).at(0 * mm, 0 * mm, t + face)
-        self.bore_hole = Holes(_plain(s.bore)).through(self.flange_a.bottom)
+        t, face = plain(s.flange_t), plain(s.face)
+        self.flange_a = Cylinder(plain(s.flange_d) / 2, t)
+        self.rim = Cylinder(plain(s.od) / 2, face).at(0 * mm, 0 * mm, t)
+        self.flange_b = Cylinder(plain(s.flange_d) / 2, t).at(0 * mm, 0 * mm, t + face)
+        self.bore_hole = Holes(plain(s.bore)).through(self.flange_a.bottom)
         self.belt_frame = Datum.frame(at=(0 * mm, 0 * mm, t + face / 2), normal="+z")
         self.port("bore", self.flange_a.bottom)
         self.port("belt", self.belt_frame, hardware=s)

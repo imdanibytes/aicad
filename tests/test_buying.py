@@ -13,7 +13,7 @@ from aicad.kernel.fab_cuts import cut_rows
 from aicad.kits.mech import MGN12, BallScrew, Rail
 from aicad.kits.wiring.cable_catalogue import TERMINALS, CrimpContact
 from aicad.kits.mech.catalogue.data import RAILS
-from aicad.parts.data import PartError
+from aicad.parts.bought import PartError
 from aicad.kits.mech.catalogue.screw_data import BALL_SCREWS
 from aicad.kits.mech.catalogue.stock_data import CutStock
 

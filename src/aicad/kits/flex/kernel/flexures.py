@@ -23,7 +23,7 @@ from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from aicad.kits.flex import flex_rules as rules
 from aicad.analysis.kernel.backbone_reader import material_at
 from aicad.checks import FAIL, PASS, CheckResult
-from aicad.kernel.frames import Frame
+from aicad.kernel.evaluate import Frame
 from aicad.kernel.measure.distance import solution_pairs
 from aicad.kernel.sketch import sketch_face
 from aicad.kits import flex

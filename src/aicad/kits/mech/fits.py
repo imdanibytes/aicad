@@ -27,7 +27,7 @@ tolerance, 0/-0.1 to 0/-0.3).
 Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass
 
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.core import iso286_tables as tab
 from aicad.checks import Declaration, Measured, declares
 from aicad.core.graph import ModelError

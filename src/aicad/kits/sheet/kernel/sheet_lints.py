@@ -199,7 +199,7 @@ def _made(node, profile) -> list[Diagnostic]:
         clinched = next((f.spec.item for f in features if getattr(getattr(f, "spec", None), "purpose", None) ==
                          "clinch"), None)
         if clinched is not None:  # hardware spec §5: the PEM fastener's own sheet, edge and bend rules
-            from aicad.parts.clinch_data import sheet_findings
+            from aicad.parts import sheet_findings
 
             centre = ring.centroid
             # an edge is the blank's outline or any other cutout's (a vent, a window): the clinch bulges either

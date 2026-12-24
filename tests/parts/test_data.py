@@ -6,7 +6,7 @@ from aicad import M3, M4, M5, mm
 from aicad.cards import Sourced, nema_motor
 from aicad.kits.mech.catalogue import data
 from aicad.parts import data as tools
-from aicad.parts.data import PartError
+from aicad.parts.bought import PartError
 
 
 def test_nema_17_is_the_drawings():

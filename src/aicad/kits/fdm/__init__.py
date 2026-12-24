@@ -258,7 +258,8 @@ def _fastening(screw, thick: float, fastener: str, insert) -> tuple | None:
     then the shortest screw (else the nearest length, which screw_fits then names)."""
     from aicad import hole
     from aicad.hole.checks import stock_lengths
-    from aicad.hole.make import DEFAULT_RECESS, NUT_DEPTH
+    from aicad.hole import DEFAULT_RECESS
+    from aicad.hole.make import NUT_DEPTH
     from aicad.profile import active_profile
 
     STOCK = stock_lengths(screw)

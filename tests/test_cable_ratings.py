@@ -84,7 +84,7 @@ def test_more_iec_60228_sizes_join_the_resistance_table():
 def test_a_terminals_wire_is_validated_at_the_users_line():
     from aicad import mm
     from aicad.kits.wiring.cable_catalogue import Terminal
-    from aicad.parts.data import PartError
+    from aicad.parts.bought import PartError
     with pytest.raises(PartError, match=r"wire=\(0\.14, 1\.5\)"):
         Terminal("X", 10 * mm, wire=(2.0, 1.0))
 
@@ -121,7 +121,7 @@ def test_a_housing_is_not_a_ring_lug_review_i1():
 def test_terminal_form_is_checked_and_inferred_from_per_core():
     from aicad import mm
     from aicad.kits.wiring.cable_catalogue import Terminal
-    from aicad.parts.data import PartError
+    from aicad.parts.bought import PartError
     assert [TERMINALS[n].form for n in ("JST_XH", "GX16", "FERRULE_05")] == ["housing", "housing", "ferrule"]
     assert Terminal("SLEEVE", 8 * mm, per_core=True, wire=(4.0, 4.0)).form == "ferrule"
     assert Terminal("PLUG", 8 * mm).form == "housing"
@@ -149,13 +149,13 @@ def test_device_sockets_are_never_offered_as_the_fix_review_i2():
 
 @pytest.mark.parametrize("bad", [float("nan"), -1, 0, float("inf"), "1.5", True])
 def test_holds_refuses_a_section_that_is_no_length_review_i2(bad):
-    from aicad.parts.data import PartError
+    from aicad.parts.bought import PartError
     with pytest.raises(PartError, match="mm2"):
         socket("KF301_508").holds(TERMINALS["FERRULE_15"], bad)
 
 
 def test_holds_takes_a_terminal_by_name_review_m4():
-    from aicad.parts.data import PartError
+    from aicad.parts.bought import PartError
     assert socket("KF301_508").holds("FERRULE_15", 1.5) is None
     with pytest.raises(PartError, match=r'TERMINALS\["FERRULE_15"\]'):
         socket("KF301_508").holds(3, 1.5)
@@ -180,7 +180,7 @@ def test_the_catalogues_import_lines_work_review_i4():
 def test_amps_base_starts_where_kollmorgens_factors_do_review_i5(base, ok):
     from aicad import mm
     from aicad.kits.wiring.cable_catalogue import CableSpec
-    from aicad.parts.data import PartError
+    from aicad.parts.bought import PartError
     make = lambda: CableSpec("X", 5 * mm, 4, k_moving=7.5, k_fixed=4, amps=20, amps_base=base, source="s")  # noqa: E731
     if ok:
         assert make().amps_base == base
@@ -193,7 +193,7 @@ def test_amps_source_without_amps_is_refused_review_m6():
     from aicad import mm
     from aicad.cards import Source
     from aicad.kits.wiring.cable_catalogue import CableSpec
-    from aicad.parts.data import PartError
+    from aicad.parts.bought import PartError
     with pytest.raises(PartError, match="amps_source"):
         CableSpec("X", 5 * mm, 4, k_moving=7.5, k_fixed=4, amps_source=Source("t", "s", "maker"), source="s")
 
@@ -204,7 +204,7 @@ def test_amps_source_without_amps_is_refused_review_m6():
                                        ({"ambient": float("nan")}, "ambient"), ({"ambient": "40"}, "ambient"),
                                        ({"ambient": True}, "ambient")])
 def test_rated_amps_refuses_what_is_no_condition_review_m1(kw, field):
-    from aicad.parts.data import PartError
+    from aicad.parts.bought import PartError
     with pytest.raises(PartError, match=field):
         rated_amps(CABLES["CF5_4G075"], **kw)
 
@@ -224,7 +224,7 @@ def test_loaded_cores_is_explicit_on_the_g_rows_review_m2():
 
 
 def test_socket_refusals_name_their_field_review_m10():
-    from aicad.parts.data import PartError
+    from aicad.parts.bought import PartError
     from aicad.kits.wiring.device_sockets import Socket
     for kw, field in (({"takes": ("ferrul",)}, "takes"), ({"poles": 0}, "poles"), ({"rating": -1}, "rating"),
                       ({"wire": (2.0, 1.0)}, "wire"), ({"mate": "JST_XH"}, "mate"), ({"takes": ("mate",)}, "mate"),
@@ -245,7 +245,7 @@ def test_a_lug_or_a_ferrule_goes_on_each_core():
 
     from aicad.core.units import mm
     from aicad.kits.wiring.cable_catalogue import Terminal
-    from aicad.parts.data import PartError
+    from aicad.parts.bought import PartError
 
     assert Terminal("M4_RING", 8 * mm, form="ring").per_core is True
     assert Terminal("MY_FERRULE", 10 * mm, form="ferrule").per_core is True

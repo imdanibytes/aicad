@@ -3,7 +3,7 @@
 import dataclasses
 import math
 
-from aicad.cards._core import Source, sourced
+from aicad.cards import Source, plain, sourced
 from aicad import catalog
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder, Holes
@@ -12,7 +12,6 @@ from aicad.core.power import Power, basis_of
 from aicad.core.units import A, V, deg, mm
 from aicad.core.xyz import xyz
 from aicad.hole import clearance
-from aicad.parts.data import _plain
 from aicad.kits.mech.catalogue.drive_data import SG90, HornSpec, ServoSpec, horn, servo as servo_lookup
 from aicad.materials import known
 
@@ -52,24 +51,24 @@ class Servo(Part):
 
     def build(self):
         s = self.spec
-        L, W, end = _plain(s.body_l), _plain(s.body_w), _plain(s.shaft_from_end)
+        L, W, end = plain(s.body_l), plain(s.body_w), plain(s.shaft_from_end)
         xc = L / 2 - end  # the body's middle along x, from the shaft
-        self.body = Box(L, W, _plain(s.case_h)).at(xc, 0 * mm, 0 * mm)
-        self.tab_bar = Box(_plain(s.tabs_l), W, _plain(s.tab_t)).at(xc, 0 * mm, _plain(s.tab_under))
-        self.boss = Cylinder(_plain(s.spline_d) / 2, _plain(s.shaft_h) - _plain(s.case_h)).at(
-            0 * mm, 0 * mm, _plain(s.case_h))
-        self.tab_plane = Datum.frame(at=(0 * mm, 0 * mm, _plain(s.tab_under) + _plain(s.tab_t)), normal="+z")
-        half = _plain(s.hole_pitch) / 2
+        self.body = Box(L, W, plain(s.case_h)).at(xc, 0 * mm, 0 * mm)
+        self.tab_bar = Box(plain(s.tabs_l), W, plain(s.tab_t)).at(xc, 0 * mm, plain(s.tab_under))
+        self.boss = Cylinder(plain(s.spline_d) / 2, plain(s.shaft_h) - plain(s.case_h)).at(
+            0 * mm, 0 * mm, plain(s.case_h))
+        self.tab_plane = Datum.frame(at=(0 * mm, 0 * mm, plain(s.tab_under) + plain(s.tab_t)), normal="+z")
+        half = plain(s.hole_pitch) / 2
         # the drawing's hole as this bolt's own close hole, not ISO 273's (an M2 in a micro servo's Ø2.0 tab hole is a
         # self-tapping fit, as its own screws are; a standard servo's Ø3.2 takes an M3)
         bolt = getattr(catalog, s.screw)
-        drawn = dataclasses.replace(bolt, clearances={"close": _plain(s.hole_d)})
-        across = (0 * mm,) if s.hole_across is None else (_plain(s.hole_across) / 2, -_plain(s.hole_across) / 2)
+        drawn = dataclasses.replace(bolt, clearances={"close": plain(s.hole_d)})
+        across = (0 * mm,) if s.hole_across is None else (plain(s.hole_across) / 2, -plain(s.hole_across) / 2)
         self.tab_holes = Holes(clearance(drawn, "close"), at=[xyz(x=xc + sx * half, y=y) for sx in (-1, 1)
                                                                for y in across]).through(self.tab_plane)
-        self.shaft_frame = Datum.frame(at=(0 * mm, 0 * mm, _plain(s.shaft_h)), normal="+z")
+        self.shaft_frame = Datum.frame(at=(0 * mm, 0 * mm, plain(s.shaft_h)), normal="+z")
         # W1: where its lead leaves, the case's far end from the shaft, LEAD_UP over its base, n out (typical)
-        self.lead_frame = Datum.frame(at=(L - end, 0 * mm, _plain(LEAD_UP)), normal="+x")
+        self.lead_frame = Datum.frame(at=(L - end, 0 * mm, plain(LEAD_UP)), normal="+x")
         self.port("tabs", self.tab_holes, hardware=bolt)
         self.port("shaft", self.shaft_frame, hardware=s)
         self.port("base", self.body.bottom)
@@ -113,13 +112,13 @@ class ServoHorn(Part):
 
     def build(self):
         s, f = self.spec, self.fits
-        hub_h, t, arm, w = _plain(s.hub_h), _plain(s.thickness), _plain(s.arm), _plain(s.width)
-        seat = _plain(f.shaft_h) - _plain(f.case_h)  # how far the spline stands over the case
-        self.boss = Cylinder(_plain(s.hub_d) / 2, hub_h)
+        hub_h, t, arm, w = plain(s.hub_h), plain(s.thickness), plain(s.arm), plain(s.width)
+        seat = plain(f.shaft_h) - plain(f.case_h)  # how far the spline stands over the case
+        self.boss = Cylinder(plain(s.hub_d) / 2, hub_h)
         for k, a in enumerate(s.arms):
             c, sn = math.cos(math.radians(a)), math.sin(math.radians(a))
             setattr(self, f"arm_{k}", Box(arm, w, t).at(arm / 2 * c, arm / 2 * sn, hub_h - t, turn=a * deg))
-        self.bore = Holes(_plain(f.spline_d), seat).through(self.boss.bottom)
+        self.bore = Holes(plain(f.spline_d), seat).through(self.boss.bottom)
         self.hub_frame = Datum.frame(at=(0 * mm, 0 * mm, seat), normal="-z")
         self.tip_frame = Datum.frame(at=(arm, 0 * mm, hub_h - t / 2), normal="+x")
         self.port("hub", self.hub_frame)

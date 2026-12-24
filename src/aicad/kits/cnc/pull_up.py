@@ -3,7 +3,7 @@ draws where its port states no `amps=`, declared for the boards the kit's contro
 (`aicad.kits.wiring.pull_ups.declare`): the MKS DLC32 (grbl_esp32, FluidNC). A signal input on any other controller
 states its own (`Power.signal("in", amps=)`), or its kit declares its board's. Pure Python: never imports OCP or
 `aicad.kernel`."""
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.core.units import A
 from aicad.kits.wiring.pull_ups import PullUp, controllers, declare
 from aicad.kits.cnc.board_data import BoardSpec

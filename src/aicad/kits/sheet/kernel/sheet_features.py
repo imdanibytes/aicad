@@ -26,7 +26,8 @@ from OCP.GC import GC_MakeArcOfCircle
 from OCP.gp import gp_Pnt, gp_Vec
 
 from aicad.kernel.faces import FaceKey, area, centroid, faces_of, is_planar, plane_normal, vertices_of, volume
-from aicad.kernel.frames import Frame, face_frame
+from aicad.kernel.evaluate import Frame
+from aicad.kernel.frames import face_frame
 from aicad.kernel.nondestructive import nd_common, nd_cut, nd_fuse
 from aicad.kernel.ops import _tagged_tool, fuse
 from aicad.kernel.op_guards import _shape_or_raise, cut
@@ -233,7 +234,7 @@ def _march(t: float, r: float, segments) -> list[dict]:
 
 def _outline_span(feature) -> tuple:
     """`(u0, u1, v0, v1)`: the outline sketch's box in the leg's frame (mm)."""
-    from aicad.kernel.frames import Frame
+    from aicad.kernel.evaluate import Frame
     from aicad.kernel.sketch import sketch_face
 
     o = feature.outline
@@ -292,7 +293,7 @@ def _flange_solid(f: EdgeFrame, t: float, r: float, segments, a0: float, a1: flo
 def _outlined(leg, piece, f: EdgeFrame, a0: float, a1: float, feature, P):
     """The last leg's prism cut to `feature.outline`: the sketch's prism through the sheet, in the leg's frame (origin
     at the root's middle on its inner face, u along e, v along the leg)."""
-    from aicad.kernel.frames import Frame
+    from aicad.kernel.evaluate import Frame
     from aicad.kernel.sketch import sketch_face
 
     q_in = piece["corners"][0]
@@ -655,7 +656,7 @@ def _corner_relief(body: TaggedShape, feature):
 def _offsets(feature, frame) -> list:
     """`feature.at` as (u, v) on `frame`: an `xyz` resolved on the face (as `Holes`' are)."""
     from aicad.core.xyz import PartPoint
-    from aicad.kernel.points import uv_of
+    from aicad.kernel.evaluate import uv_of
 
     at = feature.at if isinstance(feature.at, list) else [feature.at]
     return [uv_of(item, frame, str(feature.face), feature.path, feature) if isinstance(item, PartPoint) else item

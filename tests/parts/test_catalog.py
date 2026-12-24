@@ -13,7 +13,7 @@ from aicad.cli import main
 from aicad.core.units import Quantity
 from aicad.parts import PartError
 from aicad.kits.cnc import tool_data
-from aicad.parts.data import _BoughtIn, check_reply_keys
+from aicad.parts.bought import BoughtIn, check_reply_keys
 from aicad.materials import density
 from aicad.profile import Profile
 
@@ -157,14 +157,14 @@ def test_a_spec_field_named_like_a_reply_key_is_refused_where_it_is_defined(fiel
     "datasheet"): a spec field of that name overwrote them, so the line lost its "place it:" and its source. It is
     refused when the class is defined, naming the field to rename."""
     with pytest.raises(PartError) as exc:
-        type("BadSpec", (_BoughtIn,), {"__annotations__": {"name": str, field_name: Quantity},
+        type("BadSpec", (BoughtIn,), {"__annotations__": {"name": str, field_name: Quantity},
                                        "__module__": __name__, "kind": "bad"})
     assert f"field `{field_name}`" in exc.value.message and "rename it" in exc.value.message, exc.value.message
 
 
 def test_a_spec_class_with_ordinary_fields_is_not_refused():
     @dataclass(frozen=True, repr=False)
-    class GoodSpec(_BoughtIn):
+    class GoodSpec(BoughtIn):
         kind: ClassVar[str] = "good"
         name: str
         grid: Quantity
@@ -197,7 +197,7 @@ def test_a_dimension_named_like_a_reply_key_is_refused_in_the_reply():
     """`check_reply_keys`' field branch: a dimension (a Quantity field) named `source` would overwrite the line's
     source in the flat reply."""
     @dataclass(frozen=True, repr=False)
-    class OddSpec(_BoughtIn):
+    class OddSpec(BoughtIn):
         kind: ClassVar[str] = "odd"
         name: str
         source: Quantity  # a dimension named like the reply's own `source`

@@ -5,7 +5,8 @@ from aicad.core.features import Cylinder, Holes
 from aicad.core.part import Part
 from aicad.core.units import Length, Quantity, mm
 from aicad.kits.mech.catalogue.data import FlangeNutSpec, LeadScrewSpec, flange_nut, lead_screw
-from aicad.parts.data import _maker_holes, _plain, _screw_hardware
+from aicad.cards import plain
+from aicad.parts.bought import maker_holes, screw_hardware
 
 
 class LeadScrew(Part):
@@ -34,7 +35,7 @@ class LeadScrew(Part):
         return self.spec.thread
 
     def build(self):
-        self.rod = Cylinder(_plain(self.spec.d) / 2, self.length)
+        self.rod = Cylinder(plain(self.spec.d) / 2, self.length)
         self.centre_frame = Datum.frame(at=(0 * mm, 0 * mm, self.length / 2), normal="+z")
         self.port("bottom", self.rod.bottom, hardware=self.spec)
         self.port("top", self.rod.top)
@@ -61,12 +62,12 @@ class FlangeNut(Part):
 
     def build(self):
         s = self.spec
-        t = _plain(s.flange_t)
-        self.flange_disc = Cylinder(_plain(s.flange_d) / 2, t).at(0 * mm, 0 * mm, -t)
-        self.body = Cylinder(_plain(s.body_d) / 2, _plain(s.length) - t).on(self.flange_disc.top)
-        self.bore = Holes(_plain(s.thread_d)).through(self.body.top)
+        t = plain(s.flange_t)
+        self.flange_disc = Cylinder(plain(s.flange_d) / 2, t).at(0 * mm, 0 * mm, -t)
+        self.body = Cylinder(plain(s.body_d) / 2, plain(s.length) - t).on(self.flange_disc.top)
+        self.bore = Holes(plain(s.thread_d)).through(self.body.top)
         # R1: the spec's own holes for its own screw (the T8's Ø3.5 for M3), never a fixed M3
-        self.holes = Holes(_maker_holes(s.screw, s.hole_d), at=s.pattern()).through(self.flange_disc.bottom)
+        self.holes = Holes(maker_holes(s.screw, s.hole_d), at=s.pattern()).through(self.flange_disc.bottom)
         self.flange_frame = Datum.frame(normal="+z")
         self.port("flange", self.flange_frame, hardware=s)
-        self.port("screws", self.holes, **_screw_hardware(s.screw))
+        self.port("screws", self.holes, **screw_hardware(s.screw))

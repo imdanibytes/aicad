@@ -64,7 +64,7 @@ def screw_fits(screw, length: Quantity, *, through, into, load=None, shear=None,
     less 1mm, a pilot's 2·d, a tapped hole's 1·d) past the grip, read from the build; and it does not bottom out in a
     blind hole. A failure names the stock length that fits every pair. Both holes are for the screw's diameter (a
     maker's stated hole, `hole.clearance(M6, d=6.6*mm)` on a bought part, any screw thinner than it whose head is
-    at least 1mm wider than it (assumed, `aicad.parts.data.HEAD_MARGIN`), R1), a tapped
+    at least 1mm wider than it (assumed, `aicad.parts.bought.HEAD_MARGIN`), R1), a tapped
     `into` hole for its thread (one made from a `ThreadSpec` of another pitch, a left hand or a trapezoidal thread is
     refused, G2a), and a seated `through` hole for its head (a socket head stands proud of a countersink; a head
     no narrower than a counterbore rests on the face): else `bad-check-args`. The holes may be a part
@@ -232,8 +232,8 @@ def _holes_text(value) -> str:
 
 def _head_margin() -> float:
     """How much wider than a maker's stated hole a screw's head must be to bear on it (mm; carry-over 1:
-    `aicad.parts.data.HEAD_MARGIN`, assumed)."""
-    from aicad.parts.data import HEAD_MARGIN  # the parts import this module
+    `aicad.parts.bought.HEAD_MARGIN`, assumed)."""
+    from aicad.parts.bought import HEAD_MARGIN  # the parts import this module
 
     return HEAD_MARGIN.value
 
@@ -244,7 +244,7 @@ def _head_passes(screw, bolt, holes) -> str:
     The fix: the hole's own screw, or the catalog's screws of its head that pass the hole and whose heads are at
     least that much wider than it."""
     from aicad.catalog import ITEMS, Bolt
-    from aicad.parts.data import HEAD_MARGIN
+    from aicad.parts.bought import HEAD_MARGIN
 
     bore, margin = holes.spec.bore_d, HEAD_MARGIN.value
     least = Quantity(bore.value + margin, "length")

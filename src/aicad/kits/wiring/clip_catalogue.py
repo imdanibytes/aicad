@@ -11,10 +11,10 @@ import math
 from dataclasses import dataclass, field, fields
 from typing import ClassVar
 
-from aicad.cards._core import Source, Sourced, sourced
+from aicad.cards import Source, Sourced, sourced
 from aicad.core.units import Quantity, is_number, is_quantity, mm, value_text
 from aicad.errors import caller_source
-from aicad.parts.data import PartError, _BoughtIn, _refuse
+from aicad.parts.bought import BoughtIn, PartError, refuse
 from aicad.core.sources import Factor
 
 # --- sources --------------------------------------------------------------------------------------------------------
@@ -173,7 +173,7 @@ _LENGTHS = ("width", "height", "tie_max", "fixing", "opening", "strap", "edge_he
 
 
 @dataclass(frozen=True, repr=False)
-class TieSpec(_BoughtIn):
+class TieSpec(BoughtIn):
     """A cable tie (W2 spec §1): `width` and `thickness` its strap's section, `bundle` (min, max) the bundles it closes
     round (None: unpublished, not checked), `loop` its minimum loop strength in N (a `Factor`; None: unpublished).
     Your own's plain values are labelled given (a typical Source titled with `source=`), as a `CableSpec`'s are."""
@@ -217,7 +217,7 @@ class TieSpec(_BoughtIn):
 
 
 @dataclass(frozen=True, repr=False)
-class ClipSpec(_BoughtIn):
+class ClipSpec(BoughtIn):
     """A cable clip (W2 spec §1): its `family` (`FAMILIES`), `width` its length along the cable (the straight the cable
     keeps through it), `height` its seat over the mounting face (a tie over a base rests the cable on it: the axis is
     height + D/2), `footprint` (along, across) on the face; `bundle` (min, max) the bundle it holds (a tie-based row's
@@ -435,7 +435,7 @@ def article(word: str) -> str:
 def _noted_sources(spec) -> str:
     """Its values' sources, once each, a typical one marked "(typical)", and an unverified or assumed one's note in
     brackets beside it ("unverified" and "assumed" are visible on the catalogue line)."""
-    from aicad.parts.data import _source_text
+    from aicad.parts.bought import source_text
 
     own = getattr(spec, "source", "") or "your own (no source given)"
     texts = []
@@ -444,7 +444,7 @@ def _noted_sources(spec) -> str:
             texts.append(own)
             continue
         note = v.source.note or ""
-        texts.append(_source_text(v, said=False) + (f" [{note}]" if note.startswith(_NOTED) else ""))
+        texts.append(source_text(v, said=False) + (f" [{note}]" if note.startswith(_NOTED) else ""))
     return "; ".join(dict.fromkeys(texts))
 _EXAMPLES = {"hole": "hole=(6.1*mm, 6.9*mm)", "panel": "panel=(0.7*mm, 3.5*mm)",
              "footprint": "footprint=(28*mm, 28*mm)", "height": "height=4.7*mm", "tie_max": "tie_max=5.4*mm",
@@ -646,7 +646,7 @@ def clip(name: str = "HT_MB4A") -> ClipSpec:
     """The catalogue clip `name` (`clip("HT_MB4A")`); an unknown one is refused with those there are."""
     key = name.strip().upper() if isinstance(name, str) else None
     if key not in CLIPS:
-        _refuse("Clip", name, ", ".join(CLIPS) + " (aicad catalog clip)",
+        refuse("Clip", name, ", ".join(CLIPS) + " (aicad catalog clip)",
                 'ClipSpec(name="MY_BASE", family="adhesive_base", footprint=(20*mm, 20*mm), height=4*mm, '
                 'tie_max=4.8*mm, source="its datasheet")')
     return CLIPS[key]
@@ -656,7 +656,7 @@ def tie(name: str = "HT_T50R") -> TieSpec:
     """The catalogue cable tie `name` (`tie("HT_T50R")`); an unknown one is refused with those there are."""
     key = name.strip().upper() if isinstance(name, str) else None
     if key not in TIES:
-        _refuse("Tie", name, ", ".join(TIES) + " (aicad catalog tie)",
+        refuse("Tie", name, ", ".join(TIES) + " (aicad catalog tie)",
                 'TieSpec(name="MY_TIE", width=3.6*mm, thickness=1.2*mm, bundle=(1.5*mm, 35*mm), loop=180, '
                 'source="its datasheet")')
     return TIES[key]

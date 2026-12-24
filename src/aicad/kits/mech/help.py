@@ -6,7 +6,7 @@ drive's parts and checks). Pure Python: never imports OCP or `aicad.kernel`."""
 import textwrap
 
 from aicad.kits.mech.catalogue import screw_data
-from aicad.parts.data import _maker_holes
+from aicad.parts.bought import maker_holes
 
 _LINES = (
     "aicad gears: involute spur, helical and internal gears, planetary sets, worms and racks, slides and lead screws "
@@ -579,7 +579,7 @@ def _unit_holes() -> list[str]:
     made: dict = {}
     for name in ("BK10", "BF10", "FK10", "FF10"):
         spec = screw_data.END_SUPPORTS[name]
-        hole = _maker_holes(spec.screw, spec.hole_d, (spec.cbore_d, spec.cbore_h))
+        hole = maker_holes(spec.screw, spec.hole_d, (spec.cbore_d, spec.cbore_h))
         made.setdefault((spec.screw.name, str(hole)), []).append(name)
     said = [f"{' and '.join(names)} an {screw} ({hole})" for (screw, hole), names in made.items()]
     text = ("Each takes its own screw, in the maker's counterbored hole: " + ", ".join(said[:-1]) + ", " + said[-1]

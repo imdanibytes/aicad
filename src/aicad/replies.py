@@ -935,7 +935,7 @@ def catalog_text(out: dict) -> list[str]:
     lines = []
     for item in out["items"]:
         bought = str(item.get("module", "")).startswith(("aicad.parts", "aicad.kits."))  # D1: a bought-in part, with how to place it and its source
-        # a bought part's reply keeps only its own keys (parts.data.REPLY_KEYS): `what`, `clearance` and the like are
+        # a bought part's reply keeps only its own keys (parts.bought.REPLY_KEYS): `what`, `clearance` and the like are
         # its dimensions (a carriage's `clearance`), listed with the others; a bolt's are the hole sizes' lines
         own = ("kind", "name", "import", *(("module", "part", "values", "source") if bought else (
             "what", "hole_clearance", "hole_allowance", "clearance")))

@@ -24,7 +24,7 @@ Pure Python: never imports OCP or aicad.kernel."""
 import math
 from dataclasses import dataclass
 
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.kits.composite.materials import CompositeError, Lamina
 from aicad.kits.composite.vessel import GAP, Vessel
 from aicad.checks import check_of

@@ -6,7 +6,8 @@ from aicad.core.features import Box, Holes
 from aicad.core.part import Part
 from aicad.core.units import Quantity, mm
 from aicad.core.xyz import xyz
-from aicad.parts.data import PartError, _maker_holes, _plain, _screw_hardware
+from aicad.cards import plain
+from aicad.parts.bought import PartError, maker_holes, screw_hardware
 from aicad.kits.cnc.board_data import ARDUINO_UNO, BoardSpec, board
 from aicad.kits.wiring.device_sockets import socket
 
@@ -18,9 +19,9 @@ def well_d(s) -> Quantity:
     """The wells' diameter on board `s`: `WELL`, narrowed where a hole lies nearer the board's edge than half of it so
     each well keeps `WELL_WALL` of envelope at the edge (the envelope is assumed; a well cut through its side is a
     hole breaking out of the board's edge, which `hole-edge` reports). Never under the hole itself."""
-    L, W = _plain(s.length).value, _plain(s.width).value
+    L, W = plain(s.length).value, plain(s.width).value
     edge = min(min(L / 2 - abs(u.value), W / 2 - abs(v.value)) for u, v in s.pattern())
-    return max(min(WELL.value, 2 * (edge - WELL_WALL.value)), _plain(s.hole_d).value) * mm
+    return max(min(WELL.value, 2 * (edge - WELL_WALL.value)), plain(s.hole_d).value) * mm
 
 
 class Board(Part):
@@ -50,16 +51,16 @@ class Board(Part):
 
     def build(self):
         s = self.spec
-        t = _plain(s.thickness)
+        t = plain(s.thickness)
         points = [xyz(x=u, y=v) for u, v in s.pattern()]
-        self.slab = Box(_plain(s.length), _plain(s.width), t)
+        self.slab = Box(plain(s.length), plain(s.width), t)
         # from the top, before the components envelope covers it: the screws go down into standoffs
         # R1: the board's own drawn hole (the Uno's Ø3.2, the EBB's Ø3.302) for its spec's screw
-        self.mounting_holes = Holes(_maker_holes(s.screw, s.hole_d), at=points).through(self.slab.top)
-        self.parts = Box(_plain(s.length), _plain(s.width), _plain(s.parts_h)).at(0 * mm, 0 * mm, t)
+        self.mounting_holes = Holes(maker_holes(s.screw, s.hole_d), at=points).through(self.slab.top)
+        self.parts = Box(plain(s.length), plain(s.width), plain(s.parts_h)).at(0 * mm, 0 * mm, t)
         self.top_frame = Datum.frame(at=(0 * mm, 0 * mm, t), normal="+z")
-        self.wells = Holes(well_d(s), _plain(s.parts_h), at=points).through(self.parts.top)
-        self.port("mounting", self.mounting_holes, face=self.slab.bottom, **_screw_hardware(s.screw))
+        self.wells = Holes(well_d(s), plain(s.parts_h), at=points).through(self.parts.top)
+        self.port("mounting", self.mounting_holes, face=self.slab.bottom, **screw_hardware(s.screw))
         self.port("top", self.top_frame)
         self.port("bottom", self.slab.bottom, load="up")
         for p in s.ports:  # W3: its electrical ports, each with its socket as hardware and its power
@@ -91,7 +92,7 @@ def _port_at(s, p) -> tuple:
     """A `BoardPort`'s frame origin in the board's frame (origin at its underside's centre): a header plugged from
     above (+z) on the components envelope's top over its connector's centre; an edge connector on that edge of the
     envelope, at half its height (assumed: no drawing gives a connector's height)."""
-    L, W, t, h = (_plain(v).value for v in (s.length, s.width, s.thickness, s.parts_h))
+    L, W, t, h = (plain(v).value for v in (s.length, s.width, s.thickness, s.parts_h))
     x, y = p.at[0].value - L / 2, p.at[1].value - W / 2
     z = t + h if p.facing == "+z" else t + h / 2
     x = {"-x": -L / 2, "+x": L / 2}.get(p.facing, x)

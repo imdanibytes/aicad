@@ -17,7 +17,7 @@ FluidNC's pin modifiers (`FLUIDNC_PINS`): `:low` makes a pin active low ("off is
 NO contact to GND, or an NC contact to the rail), and `:pu` only where its board does not pull it up itself."""
 from dataclasses import dataclass, field
 
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.kits.cnc import controller as ct
 from aicad.core.wording import md_cell as _cell
 

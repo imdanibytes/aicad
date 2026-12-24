@@ -12,9 +12,9 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass
 from itertools import pairwise
 
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.core.units import is_number
-from aicad.parts.data import PartError
+from aicad.parts.bought import PartError
 
 KOLLMORGEN = Source("Kollmorgen, Strombelastbarkeit (IEC 60204-1 current-carrying capacity)", "ambient factors for "
                     "PVC insulation, base 40°C: 30°C 1.15, 35°C 1.08, 40°C 1.00, 45°C 0.91, 50°C 0.82, 55°C 0.71, "

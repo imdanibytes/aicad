@@ -278,7 +278,7 @@ def test_the_sheet_sections_round_two_keys(tmp_path):
 
 
 def test_nesting_places_parts_apart_and_on_the_sheet():
-    from aicad.kernel.nest import NestItem, nest
+    from aicad.kits.sheet.kernel.nest import NestItem, nest
 
     items = [NestItem(f"P{i}", box(0, 0, 100, 100)) for i in range(4)] + [NestItem("L", box(0, 0, 240, 45))]
     got = nest(items, (250, 250), 5)
@@ -301,7 +301,7 @@ def test_nesting_places_parts_apart_and_on_the_sheet():
 
 
 def test_nesting_turns_a_part_to_fit():
-    from aicad.kernel.nest import NestItem, nest
+    from aicad.kits.sheet.kernel.nest import NestItem, nest
 
     got = nest([NestItem("T", box(0, 0, 40, 200))], (250, 100), 5)
     (p,) = got.sheets[0].placed

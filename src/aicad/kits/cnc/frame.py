@@ -10,7 +10,8 @@ from aicad.core.units import Length, Quantity, mm, require, value_text
 from aicad.core.xyz import xyz
 from aicad.errors import caller_source
 from aicad.hole import tapped
-from aicad.parts.data import PartError, _maker_holes, _plain, _screw_hardware, check_size
+from aicad.cards import plain
+from aicad.parts.bought import PartError, check_size, maker_holes, screw_hardware
 from aicad.kits.cnc.frame_data import (HBLFSN5, HFS5_2020, HNTT5_5, NUT_FREE, TAP_DEPTH, TNUTS, TORSION_HOW,
                                        BracketSpec, ExtrusionSpec, TNutSpec, bracket, extrusion, t_nut)
 
@@ -99,9 +100,9 @@ class Extrusion(Part):
                             f"taps' depth (each end is tapped {TAP_DEPTH} deep): a longer piece, or for a spacer a "
                             f"part of your own", source=caller_source())
         s.effective_density()  # a spec with no mass or no section is refused, naming the fields
-        w, h, L = _plain(s.w), _plain(s.h), self.length
+        w, h, L = plain(s.w), plain(s.h), self.length
         self.body = Box(w, h, L)
-        slot, depth = _plain(s.slot), _plain(s.slot_depth)
+        slot, depth = plain(s.slot), plain(s.slot_depth)
         names = {"+x": "x", "-x": "nx", "+y": "y", "-y": "ny"}  # attribute names, no "-"
         counts: dict = {}
         for side, offset in s.slots():
@@ -126,9 +127,9 @@ class Extrusion(Part):
             self.port(name, getattr(self, f"{name}_frame"))
         taps = [xyz(x=x * mm, y=y * mm) for x, y in s.taps()]  # one per module's bore (audit I13)
         if self.ends[0] == "tap":
-            self.end_a = Holes(tapped(s.tap), _plain(TAP_DEPTH), at=taps).through(self.body.bottom)
+            self.end_a = Holes(tapped(s.tap), plain(TAP_DEPTH), at=taps).through(self.body.bottom)
         if self.ends[1] == "tap":
-            self.end_b = Holes(tapped(s.tap), _plain(TAP_DEPTH), at=taps).through(self.body.top)
+            self.end_b = Holes(tapped(s.tap), plain(TAP_DEPTH), at=taps).through(self.body.top)
         self.port("bottom", self.body.bottom, hardware=s)
         self.port("top", self.body.top)
 
@@ -160,11 +161,11 @@ class TNut(Part):
 
     def build(self):
         s = self.spec
-        h = _plain(s.height)
-        self.body = Box(_plain(s.width), _plain(s.length), h).at(0 * mm, 0 * mm, -h)
+        h = plain(s.height)
+        self.body = Box(plain(s.width), plain(s.length), h).at(0 * mm, 0 * mm, -h)
         # audit C1: tapped to the slot's floor (the nut's height and the free depth under it), not through: a screw
         # past it bottoms out on the profile
-        self.thread = Holes(tapped(s.screw), h + _plain(NUT_FREE)).through(self.body.top)
+        self.thread = Holes(tapped(s.screw), h + plain(NUT_FREE)).through(self.body.top)
         self.mouth = Datum.frame(normal="-z")
         self.port("slot", self.mouth, hardware=s)
         self.port("screws", self.thread, hardware=s.screw)
@@ -208,14 +209,14 @@ class Bracket(Part):
 
     def build(self):
         s = self.spec
-        L, W, t = _plain(s.leg), _plain(s.width), _plain(s.thickness)
+        L, W, t = plain(s.leg), plain(s.width), plain(s.thickness)
         self.leg_a = Box(L, W, t).at(L / 2, 0 * mm, 0 * mm)
         self.leg_b = Box(t, W, L).at(t / 2, 0 * mm, 0 * mm)
         # each hole over its profile's slot centre, half the series from the corner's outside face (the
         # leg's middle, (t + L)/2, was 2mm off a 20-series slot)
-        mid = _plain(s.hole_at)
+        mid = plain(s.hole_at)
         across = [0 * mm] if s.holes == 1 else [-W / 4, W / 4]
-        made = _maker_holes(s.screw, s.hole_d)
+        made = maker_holes(s.screw, s.hole_d)
         self.inside_a = Datum.frame(at=(mid, 0 * mm, t), normal="+z")
         self.inside_b = Datum.frame(at=(t, 0 * mm, mid), normal="+x")
         self.holes_a = Holes(made, at=[xyz(x=mid, y=y) for y in across]).through(self.inside_a)
@@ -224,5 +225,5 @@ class Bracket(Part):
         self.face_b_frame = Datum.frame(at=(0 * mm, 0 * mm, mid), normal="-x")
         self.port("face_a", self.face_a_frame, hardware=s)
         self.port("face_b", self.face_b_frame)
-        self.port("screws_a", self.holes_a, **_screw_hardware(s.screw))
-        self.port("screws_b", self.holes_b, **_screw_hardware(s.screw))
+        self.port("screws_a", self.holes_a, **screw_hardware(s.screw))
+        self.port("screws_b", self.holes_b, **screw_hardware(s.screw))

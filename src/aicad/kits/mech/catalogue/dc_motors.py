@@ -7,7 +7,8 @@ from aicad.core.sketch import Sketch
 from aicad.core.units import Quantity, mm, value_text
 from aicad.errors import caller_source
 from aicad.hole import tapped
-from aicad.parts.data import PartError, _plain
+from aicad.cards import plain
+from aicad.parts.bought import PartError
 from aicad.kits.mech.catalogue.motors import shaft_turns
 from aicad.kits.mech.catalogue.dc_motor_data import DC_MOTORS, BLF42_01, DcMotorSpec
 
@@ -53,20 +54,20 @@ class DcMotor(Part):
 
     def build(self):
         s = self.spec
-        f, L = _plain(s.flange), _plain(s.length)
+        f, L = plain(s.flange), plain(s.length)
         self.body = Box(f, f, L).at(0 * mm, 0 * mm, -L)
-        self.pilot = Cylinder(_plain(s.pilot) / 2, _plain(s.pilot_h))
-        self.shaft_round = Extrude(Sketch.circle(_plain(s.shaft) / 2).on(self.pilot.top),
-                                   _plain(s.shaft_length) - _plain(s.flat_length))
-        self.shaft_flat = Extrude(Sketch.d_shape(_plain(s.shaft), _plain(s.flat)).on(self.shaft_round.end),
-                                  _plain(s.flat_length))
-        h = _plain(s.bolts) / 2
-        self.screw_holes = Holes(tapped(s.screw), _plain(s.tapped),
+        self.pilot = Cylinder(plain(s.pilot) / 2, plain(s.pilot_h))
+        self.shaft_round = Extrude(Sketch.circle(plain(s.shaft) / 2).on(self.pilot.top),
+                                   plain(s.shaft_length) - plain(s.flat_length))
+        self.shaft_flat = Extrude(Sketch.d_shape(plain(s.shaft), plain(s.flat)).on(self.shaft_round.end),
+                                  plain(s.flat_length))
+        h = plain(s.bolts) / 2
+        self.screw_holes = Holes(tapped(s.screw), plain(s.tapped),
                                  at=[(-h, -h), (h, -h), (h, h), (-h, h)]).through(self.body.top)
         zero = 0 * mm
         self.face_frame = Datum.frame(normal="+z")
-        self.shaft_frame = Datum.frame(at=(zero, zero, _plain(s.pilot_h)), normal="+z")
-        self.tip_frame = Datum.frame(at=(zero, zero, _plain(s.pilot_h) + _plain(s.shaft_length)), normal="+z")
+        self.shaft_frame = Datum.frame(at=(zero, zero, plain(s.pilot_h)), normal="+z")
+        self.tip_frame = Datum.frame(at=(zero, zero, plain(s.pilot_h) + plain(s.shaft_length)), normal="+z")
         self.lead_frame = Datum.frame(at=(zero, -f / 2, -L + 5 * mm), normal="-y")
         self.port("face", self.face_frame)
         self.port("shaft", self.shaft_frame)

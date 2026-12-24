@@ -5,7 +5,7 @@ arithmetic only; the kernel draws the feature (`aicad.kits.wiring.kernel.clip_bo
 import math
 from dataclasses import dataclass, field
 
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.kits.wiring.clip_catalogue import article
 from aicad.core.sources import Factor
 from aicad.process import is_printed

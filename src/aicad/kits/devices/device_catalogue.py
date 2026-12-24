@@ -21,12 +21,12 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass, field, fields
 from typing import ClassVar
 
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.core.pins import Pin
 from aicad.core.units import A, V, value_text
 from aicad.errors import caller_source
-from aicad.parts.data import PartError, _BoughtIn, _refuse
-from aicad.parts.data import pin_source
+from aicad.parts.bought import BoughtIn, PartError, refuse
+from aicad.parts.bought import pin_source
 from aicad.core.units import is_number as _num_ok
 from aicad.kits.wiring.device_pins import DC_PAIR
 from aicad.kits.wiring.device_sockets import LEADSHINE_BLOCK, MW_LRS50_BLOCK, MW_LRS_BLOCK, MW_SPLIT_BLOCKS, SOCKETS
@@ -69,7 +69,7 @@ def _shape(owner: str, name: str, what: str, value, example: str, n: int, *, gap
 
 
 @dataclass(frozen=True, repr=False)
-class _ElecSpec(_BoughtIn):
+class _ElecSpec(BoughtIn):
     """What the four electrical specs share: `origin` (the row's `Source`, None for your own) and `field_sources`
     (a field's own `Source` where it differs); `source_of(field)` answers for any field, your own's from `source=`."""
 
@@ -657,7 +657,7 @@ def switch(name: str = "SS-5GL") -> SwitchSpec:
     """A catalogue limit switch's or sensor's row by name (`SWITCHES`); an unknown name is refused, listing them."""
     key = name.strip().upper().replace("/", "-") if isinstance(name, str) else None
     if key not in SWITCHES:
-        _refuse("LimitSwitch", name, ", ".join(SWITCHES) + " (aicad catalog limit switch)",
+        refuse("LimitSwitch", name, ", ".join(SWITCHES) + " (aicad catalog limit switch)",
                 'SwitchSpec(name="MY_SWITCH", family="lever", op=8.8, op_tol=0.8, ot=1.0, md=1.0, fp=13.6, '
                 'source="its datasheet") (mm from the mounting-hole centre; a KW12 hobby microswitch has no maker '
                 'datasheet: measure yours)')
@@ -851,7 +851,7 @@ def supply(name: str = "LRS-350-48") -> SupplySpec:
     """A catalogue power supply's row by name (`SUPPLIES`); an unknown name is refused, listing them."""
     key = name.strip().upper() if isinstance(name, str) else None
     if key not in SUPPLIES:
-        _refuse("PowerSupply", name, ", ".join(SUPPLIES) + " (aicad catalog psu)",
+        refuse("PowerSupply", name, ", ".join(SUPPLIES) + " (aicad catalog psu)",
                 'SupplySpec(name="MY_PSU", volts=24, amps=10, watts=240, source="its datasheet") (volts, amps and '
                 'watts as rated; curve=((50, 1.0), (70, 0.5)) is its derating, (C, fraction), if you have it)')
     return SUPPLIES[key]
@@ -966,7 +966,7 @@ def driver(name: str = "DM556") -> DriverSpec:
     """A catalogue stepper driver's row by name (`DRIVERS`); an unknown name is refused, listing them."""
     key = name.strip().upper() if isinstance(name, str) else None
     if key not in DRIVERS:
-        _refuse("StepperDriver", name, ", ".join(DRIVERS) + " (aicad catalog stepper driver)",
+        refuse("StepperDriver", name, ", ".join(DRIVERS) + " (aicad catalog stepper driver)",
                 'DriverSpec(name="MY_DRIVER", volts=(20, 50), amps=(1.0, 4.5), source="its manual") (volts the '
                 'supply window, amps the peak phase current range)')
     return DRIVERS[key]
@@ -1068,14 +1068,14 @@ def controller(name: str = "KIT_GOVERNOR_500W") -> ControllerSpec:
     """A catalogue spindle speed controller's row by name (`CONTROLLERS`); an unknown name is refused, listing them."""
     key = name.strip().upper() if isinstance(name, str) else None
     if key not in CONTROLLERS:
-        _refuse("SpeedController", name, ", ".join(CONTROLLERS) + " (aicad catalog governor)",
+        refuse("SpeedController", name, ", ".join(CONTROLLERS) + " (aicad catalog governor)",
                 'ControllerSpec(name="MY_GOVERNOR", volts_in=(10, 50), volts_out=(0, 50), amps=40, source="its '
                 'listing") (volts as a window, amps its output rating)')
     return CONTROLLERS[key]
 
 
 # --- W5: the catalogue parts' pins (W5 spec §1, §6) --------------------------------------------------------------
-# Each pin set names its Source in each Pin's `source` text, its kind first (`aicad.parts.data.pin_source`): "maker: ..."
+# Each pin set names its Source in each Pin's `source` text, its kind first (`aicad.parts.bought.pin_source`): "maker: ..."
 # where the maker prints the terminals, "typical: ..." where the names or roles are common practice or assumed.
 _W5 = "retrieved 2026-10-28 (W5 research, research_notes/Electrical parts/w5-pins.md)"
 DM556T_PINS = Source("StepperOnline DM556T manual (LinuxCNC forum mirror)", "§3.1 P1: PUL+, PUL-, DIR+, DIR-, ENA+, "

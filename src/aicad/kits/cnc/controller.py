@@ -14,7 +14,7 @@ The firmware rows (`FIRMWARES`) are the settings' dialect and the step-rate ceil
 import math
 from dataclasses import dataclass
 
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.checks import Declaration, Measured, declares, short_name
 from aicad.core.part import Assembly
 from aicad.core.units import value_text

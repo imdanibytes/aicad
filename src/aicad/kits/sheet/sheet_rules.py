@@ -12,7 +12,7 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 
 from aicad import materials as registry
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.core.grow_types import GrowRules
 from aicad.errors import AicadError
 from aicad.process import strengths_of

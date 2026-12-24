@@ -251,7 +251,7 @@ class RemoteMainsBox(MainsBox):
 
     def build(self):
         from aicad.errors import caller_source
-        from aicad.parts.data import PartError
+        from aicad.parts.bought import PartError
 
         from lib.remote import MultiGland
 

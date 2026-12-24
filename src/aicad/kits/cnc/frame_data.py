@@ -13,11 +13,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import ClassVar
 
-from aicad.cards._core import Source, sourced
+from aicad.cards import Source, sourced
 from aicad.catalog import M3, M4, M5, M6, M8, Bolt
 from aicad.core.units import Quantity, g, m, mm
 from aicad.errors import caller_source
-from aicad.parts.data import PartError, _BoughtIn, _refuse
+from aicad.parts.bought import BoughtIn, PartError, refuse
 from aicad.materials.core import HYDRO  # noqa: F401 (EN AW-6063, the profiles' metal: its data's)
 
 # --- sources --------------------------------------------------------------------------------------------------------
@@ -145,7 +145,7 @@ TORSION_STRENGTH_CELLS = Source("a typical 0.1·I for Misumi's multi-module prof
 
 
 @dataclass(frozen=True, repr=False)
-class ExtrusionSpec(_BoughtIn):
+class ExtrusionSpec(BoughtIn):
     """An aluminium T-slot extrusion: `w` (along its own x) x `h` (along y) on a `grid` (Misumi's module), a slot
     `slot` wide centred on each module of each side, `slot_depth` deep (modelled a straight channel); its section's
     `area`, `ix` (about its own x: its height bends about it, a 2040's strong axis) and `iy`, its torsion constant `j`
@@ -301,7 +301,7 @@ def extrusion(name: str = "HFS5-2020") -> ExtrusionSpec:
     if key is not None and key.isdigit():  # a size, whole: "2040" is HFS5-2040, "40" none
         key = next((k for k in EXTRUSIONS if k.endswith("-" + key)), key)
     if key not in EXTRUSIONS:
-        _refuse("Extrusion", name, ", ".join(EXTRUSIONS) + " (Misumi; 40-series slot-8 and slot-10 profiles are other "
+        refuse("Extrusion", name, ", ".join(EXTRUSIONS) + " (Misumi; 40-series slot-8 and slot-10 profiles are other "
                 "makers')", "Extrusion(spec=ExtrusionSpec(...)) from your profile's drawing")
     return EXTRUSIONS[key]
 
@@ -335,7 +335,7 @@ BRACKET_TYPICAL = Source("a die-cast corner bracket's envelope", "an L of two le
 
 
 @dataclass(frozen=True, repr=False)
-class TNutSpec(_BoughtIn):
+class TNutSpec(BoughtIn):
     """A T-nut for a T-slot: its `slot` (the opening it fits), its `screw` (the thread it is tapped for), its core
     `width` (across the slot), `length` (along it) and `height` (into it, under the mouth)."""
 
@@ -388,13 +388,13 @@ def t_nut(name: str = "HNTT5-5") -> TNutSpec:
     """A T-nut's spec by Misumi part number, as `TNut(name)` reads it: `t_nut("HNTT5-5")`."""
     key = name.strip().upper().replace("_", "-") if isinstance(name, str) else None
     if key not in TNUTS:
-        _refuse("TNut", name, ", ".join(TNUTS) + " (Misumi pre-assembly nuts: HNTT5 for slot 6, HNTT6 for slot 8)",
+        refuse("TNut", name, ", ".join(TNUTS) + " (Misumi pre-assembly nuts: HNTT5 for slot 6, HNTT6 for slot 8)",
                 "TNut(spec=TNutSpec(...))")
     return TNUTS[key]
 
 
 @dataclass(frozen=True, repr=False)
-class BracketSpec(_BoughtIn):
+class BracketSpec(BoughtIn):
     """A corner bracket for T-slot profiles: an L of two legs `leg` long and `width` wide, `thickness` thick, for
     `slot`; `holes` per leg for its `screw` (`hole_d`, side by side across the width), and Misumi's `allowable`
     load per bracket (holding its place without breaking or sliding, every hole screwed)."""
@@ -464,7 +464,7 @@ def bracket(name: str = "HBLFSN5") -> BracketSpec:
     """A corner bracket's spec by Misumi part number, as `Bracket(name)` reads it: `bracket("HBLFSN5")`."""
     key = name.strip().upper() if isinstance(name, str) else None
     if key not in BRACKETS:
-        _refuse("Bracket", name, ", ".join(BRACKETS) + " (Misumi: 5 series for slot 6, 6 series for slot 8)",
+        refuse("Bracket", name, ", ".join(BRACKETS) + " (Misumi: 5 series for slot 6, 6 series for slot 8)",
                 "Bracket(spec=BracketSpec(...))")
     return BRACKETS[key]
 

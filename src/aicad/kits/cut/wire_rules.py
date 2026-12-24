@@ -2,7 +2,7 @@
 in `project.toml`. A shop's own figures replace them there.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
-from aicad.cards._core import Source
+from aicad.cards import Source
 
 CORNER = Source("Precision Expedited, wire EDM design guide",
                 "the smallest inside radius is the wire's radius and the spark gap: about 0.15mm with 0.25mm wire; wires "

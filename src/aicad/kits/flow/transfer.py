@@ -19,7 +19,7 @@ from scipy.spatial import cKDTree
 
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.field_mesh import FieldMesh
-from aicad.analysis.mesh_geometry import SIDES, corners
+from aicad.kits.flow.mesh_geometry import SIDES, corners
 
 NEAR = 12  # the faces looked at for each place: those whose centres are nearest
 DIRECT = 60000  # the free points up to which the fluid mesh's movement is solved by factoring

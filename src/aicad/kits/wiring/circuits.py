@@ -32,7 +32,7 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 from collections import deque
 from dataclasses import dataclass, field
 
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.check_run import memo
 from aicad.core.part import port_origin
 from aicad.core.units import A, Quantity, value_text

@@ -8,13 +8,13 @@ import dataclasses
 from dataclasses import dataclass, field
 from typing import ClassVar
 
-from aicad.cards._core import Source, sourced
+from aicad.cards import Source, sourced
 from aicad.catalog import M3, Bolt
 from aicad.core.pins import Pin
 from aicad.core.power import Power
 from aicad.core.units import A, Quantity, V, is_quantity, mm, value_text
 from aicad.errors import caller_source
-from aicad.parts.data import PartError, _BoughtIn, _refuse, _s, pin_source
+from aicad.parts.bought import BoughtIn, PartError, each_sourced, pin_source, refuse
 
 
 # --- sources -----------------------------------------------------------------------------------------------------------
@@ -130,7 +130,7 @@ class BoardFirmware:
 
 
 @dataclass(frozen=True, repr=False)
-class BoardSpec(_BoughtIn):
+class BoardSpec(BoughtIn):
     """A controller board: `length` (x) x `width` (y) x `thickness`, `holes` (x, y) from its lower-left corner, each
     `hole_d` for its `screw` (R1; None on a board of your own that names none), and a components envelope `parts_h`
     above it. W3: `ports`, its electrical ports (`BoardPort`s), where its maker publishes them (the MKS DLC32's)."""
@@ -212,7 +212,7 @@ def _holes(points, source) -> tuple:
 
 
 _EBB_IN = 4.318  # the EBB's holes from each edge: (3.81 + 0.508)
-ARDUINO_UNO = BoardSpec("arduino_uno", *_s((68.58, 53.34), ARDUINO), sourced(1.6 * mm, PCB),
+ARDUINO_UNO = BoardSpec("arduino_uno", *each_sourced((68.58, 53.34), ARDUINO), sourced(1.6 * mm, PCB),
                         sourced(3.2 * mm, ARDUINO), sourced(18 * mm, SHIELD),
                         holes=_holes(((13.97, 2.54), (15.24, 50.8), (66.04, 35.56), (66.04, 7.62)), ARDUINO),
                         own_words=("arduino", "uno", "cnc", "shield"), screw=M3)
@@ -306,12 +306,12 @@ def _ebb_ports() -> tuple:
     ))
 
 
-EIBOTBOARD = BoardSpec("eibotboard", *_s((56.896, 56.896), EBB), sourced(1.6 * mm, PCB), sourced(3.302 * mm, EBB),
+EIBOTBOARD = BoardSpec("eibotboard", *each_sourced((56.896, 56.896), EBB), sourced(1.6 * mm, PCB), sourced(3.302 * mm, EBB),
                        sourced(10 * mm, BOARD_PARTS),
                        holes=_holes(((_EBB_IN, _EBB_IN), (56.896 - _EBB_IN, _EBB_IN), (_EBB_IN, 56.896 - _EBB_IN),
                                      (56.896 - _EBB_IN, 56.896 - _EBB_IN)), EBB),
                        own_words=("ebb", "eibotboard", "axidraw"), screw=M3, ports=_ebb_ports())
-SKR_MINI_E3_V3 = BoardSpec("skr_mini_e3_v3", *_s((103.75, 70.25), BTT), sourced(1.6 * mm, PCB),
+SKR_MINI_E3_V3 = BoardSpec("skr_mini_e3_v3", *each_sourced((103.75, 70.25), BTT), sourced(1.6 * mm, PCB),
                            sourced(3.2 * mm, BOARD_HOLE), sourced(15 * mm, BOARD_PARTS),
                            holes=_holes(((23.39, 67.03), (85.55, 67.23), (5.53, 32.05), (37.34, 29.41),
                                          (101.22, 2.56)), BTT), own_words=("skr", "btt", "bigtreetech"), screw=M3)
@@ -437,7 +437,7 @@ def _mks_ports() -> tuple:
     ))
 
 
-MKS_DLC32 = BoardSpec("mks_dlc32", *_s((90, 70), MKS), sourced(1.6 * mm, PCB), sourced(3.2 * mm, BOARD_HOLE),
+MKS_DLC32 = BoardSpec("mks_dlc32", *each_sourced((90, 70), MKS), sourced(1.6 * mm, PCB), sourced(3.2 * mm, BOARD_HOLE),
                       sourced(20 * mm, MKS_HEIGHT), holes=_holes(((4, 4), (86, 4), (4, 66), (86, 66)), MKS_HOLES),
                       own_words=("mks", "dlc32", "grbl"), screw=M3, ports=_mks_ports(),
                       fluidnc=BoardFirmware(
@@ -451,7 +451,7 @@ def board(name: str) -> BoardSpec:
     """A controller board's spec by name (case ignored), as `Board(name)` reads it: `board("mks_dlc32")`."""
     key = name.strip().lower() if isinstance(name, str) else None
     if key not in BOARDS:
-        _refuse("Board", name, ", ".join(BOARDS), "Board(spec=BoardSpec(...)) from your board's drawing")
+        refuse("Board", name, ", ".join(BOARDS), "Board(spec=BoardSpec(...)) from your board's drawing")
     return BOARDS[key]
 
 

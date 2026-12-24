@@ -202,7 +202,7 @@ def test_the_mains_parts_by_iec_numbering():
 
 def test_a_board_port_refuses_pins_that_are_not_pins():
     from aicad.core.power import Power
-    from aicad.parts.data import PartError
+    from aicad.parts.bought import PartError
 
     with pytest.raises(PartError, match="pins is its terminals"):
         BoardPort("x", (1 * mm, 1 * mm), "+z", None, Power.signal("in"), BOARDS["mks_dlc32"].ports[0].source,

@@ -7,6 +7,7 @@ two range ends (`tensioner_moves`).
 All lengths mm."""
 import math
 
+from aicad.cards import plain
 from aicad.checks import FAIL, PASS, Input
 from aicad.core.units import Quantity, deg, g, m, mm
 from aicad.kits.mech.belt import span_tension
@@ -55,14 +56,9 @@ def _on(belt, owner) -> str:
     return "self." + belt.path[len(owner.path) + 1:]
 
 
-def _plain(q: Quantity) -> Quantity:
-    """A `Sourced` datasheet value as a plain Quantity: a record's value, stored as the verdict cache stores one."""
-    return Quantity(q.value, q.dim)
-
-
 def _input(name: str, q) -> Input:
     """A `Sourced` value's record: "datasheet" from a maker or a standard, else "typical"; its source's title."""
-    return Input(name, _plain(q), "datasheet" if q.source.kind in ("maker", "standard") else "typical",
+    return Input(name, plain(q), "datasheet" if q.source.kind in ("maker", "standard") else "typical",
                  q.source.title)
 
 
@@ -273,9 +269,9 @@ def _spans(solved, belt, slide, node, on: str = ON) -> tuple:
                                                       f"over the stroke"),
               Input("dL", dL * mm, "measured", "the belt's length over the slide's range (its extremes)"),
               Input("L", L * mm, "measured", f"{belt.path}: its path and clamps"),
-              Input("EA", _plain(spec.ea), "datasheet", "Gates Table 6"),
+              Input("EA", plain(spec.ea), "datasheet", "Gates Table 6"),
               Input("dT", Quantity(dT, "force"), "derived", "EA·|ΔL|/L"),
-              Input("T_min", _plain(spec.t_min), "datasheet", "Gates Table 7 (minimum)"))
+              Input("T_min", plain(spec.t_min), "datasheet", "Gates Table 7 (minimum)"))
     change = (f"over the stroke the belt's length changes {dL:.3g}mm, so its tension changes {dT:.3g}N "
               f"(EA·|ΔL|/L, Gates Table 6's EA)")
     if dL > most.value + 1e-12:
@@ -454,8 +450,8 @@ def _tensioner(solved, belt, node, slack, on: str = ON) -> tuple:
     slack_mm = (slack if slack is not None else dd.INSTALL_SLACK).value
     tooth = spec.pitch.value
     need = tooth + stretch + tol + 2 * slack_mm
-    inputs = (Input("T", _plain(spec.t_general), "datasheet", "Gates Table 8 (general)"),
-              Input("L", L * mm, "measured", belt.path), Input("EA", _plain(spec.ea), "datasheet", "Gates Table 6"),
+    inputs = (Input("T", plain(spec.t_general), "datasheet", "Gates Table 8 (general)"),
+              Input("L", L * mm, "measured", belt.path), Input("EA", plain(spec.ea), "datasheet", "Gates Table 6"),
               Input("slack", slack_mm * mm, "declared" if slack is not None else "typical",
                     "aicad's default (Gates: 'determined experimentally')" if slack is None else ""))
     budget = (f"{tooth:g}mm (a tooth) + {stretch:.3g}mm stretch at Gates' general {spec.t_general.value:.3g}N (T·L/EA) "
@@ -483,8 +479,8 @@ def _tension(solved, belt) -> tuple:
                   f"{general:.3g}N plucks at {hz(general, mu):.3g}Hz and {least:.3g}N at {hz(least, mu):.3g}Hz at "
                   f"{mu * 1000:.3g} g/m ({hz(general, alt):.3g}Hz and {hz(least, alt):.3g}Hz at {alt * 1000:.3g} g/m: "
                   f"the sources disagree)"), None, (
-        Input("T_min", _plain(spec.t_min), "datasheet", "Gates Table 7"),
-        Input("T_general", _plain(spec.t_general), "datasheet", "Gates Table 8"),
+        Input("T_min", plain(spec.t_min), "datasheet", "Gates Table 7"),
+        Input("T_general", plain(spec.t_general), "datasheet", "Gates Table 8"),
         _input("mass", spec.mass_per_m), _input("mass_alt", spec.mass_per_m_alt),
         Input("span", span * 1000 * mm, "measured", f"{belt.path}'s longest span"))
 

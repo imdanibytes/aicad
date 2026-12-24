@@ -4,7 +4,7 @@ import shutil
 import numpy as np
 import pytest
 
-from aicad.analysis.mesh_geometry import cell_shapes, face_centres
+from aicad.kits.flow.mesh_geometry import cell_shapes, face_centres
 from aicad.analysis.program import ProgramError
 from aicad.kits.flow.blocks import OPEN, round_channel
 from aicad.kits.flow.case import FlowCase, FlatSide, Fluid, Inlet, Outlet, WallSide

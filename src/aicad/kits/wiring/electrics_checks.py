@@ -47,7 +47,7 @@ Pure Python: never imports OCP or `aicad.kernel`.
     yield from electrics_ok(self, ambient=40)"""
 from dataclasses import dataclass
 
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.checks import Declaration, Measured, declares, short_name
 from aicad.core.graph import ModelError
 from aicad.core.part import Assembly, port_origin

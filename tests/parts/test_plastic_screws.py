@@ -9,7 +9,7 @@ from aicad.hole import HoleError
 from aicad.hole.checks import fitting_length, min_engagement, stock_lengths
 from aicad.kernel.fab_bom import bom_rows
 from aicad.parts import PLASTIC_SCREWS, PT_BOSS, PT_K25, PT_K30, boss, plastic_of, plastic_screw, sinks
-from aicad.parts.data import PartError
+from aicad.parts.bought import PartError
 from aicad.profile import Profile
 
 MOULD = Profile(process="mould", material="abs")

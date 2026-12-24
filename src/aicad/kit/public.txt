@@ -10,8 +10,11 @@ aicad.checks
 aicad.core.boolean
 aicad.core.connect
 aicad.core.datums
+aicad.core.directions
 aicad.core.features
 aicad.core.graph
+aicad.core.iso286
+aicad.core.motions
 aicad.core.part
 aicad.core.placement
 aicad.core.relations
@@ -20,14 +23,24 @@ aicad.core.thing
 aicad.core.units
 aicad.core.vec
 aicad.core.xyz
+aicad.fastener
 aicad.hole
+aicad.parts
+aicad.thread
 
 # a declaration
 aicad.analysis.facets
 aicad.analysis.kits
 aicad.cards
+aicad.cards.nema_motor
 aicad.core.declaration
+aicad.core.grow_types
+aicad.core.noted
+aicad.core.part_fields
+aicad.core.pins
+aicad.core.power
 aicad.core.sources
+aicad.core.wording
 aicad.diagnostics
 aicad.errors
 aicad.flexible
@@ -43,6 +56,8 @@ aicad.profile
 aicad.settings
 aicad.steps
 aicad.mounting
+aicad.parts.bought
+aicad.refs.tags
 aicad.structure.data
 aicad.structure.frame_springs
 aicad.structure.loading

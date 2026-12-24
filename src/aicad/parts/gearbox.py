@@ -18,7 +18,8 @@ from aicad.core.part import Part
 from aicad.core.sketch import Sketch
 from aicad.core.units import Length, mm, require, value_text
 from aicad.errors import caller_source
-from aicad.parts.data import PartError, _plain
+from aicad.cards._core import plain
+from aicad.parts.bought import PartError
 from aicad.parts.gearbox_data import (BreatherSpec, CirclipSpec, LipSealSpec, ScrewPlugSpec, SealingRingSpec, ShimSpec,
                                       breather, circlip, lip_seal, screw_plug, sealing_ring, shim)
 from aicad.thread import metric
@@ -67,7 +68,7 @@ class Circlip(_Bought):
 
     def build(self):
         s = self.spec
-        d2, b, h = _plain(s.d2), _plain(s.b), _plain(s.s)
+        d2, b, h = plain(s.d2), plain(s.b), plain(s.s)
         if s.external:
             self._flat_ring(d2 + 2 * b, d2, h)
         else:
@@ -101,7 +102,7 @@ class LipSeal(_Bought):
 
     def build(self):
         s = self.spec
-        self._flat_ring(_plain(s.D), _plain(s.d1), _plain(s.b))
+        self._flat_ring(plain(s.D), plain(s.d1), plain(s.b))
 
 
 class Shim(_Bought):
@@ -128,7 +129,7 @@ class Shim(_Bought):
 
     def build(self):
         s = self.spec
-        self._flat_ring(_plain(s.d2), _plain(s.d1), self.s)
+        self._flat_ring(plain(s.d2), plain(s.d1), self.s)
         self.fit(self.ring.side, "d12")
         self.fit(self.bore, "D12")
 
@@ -149,12 +150,12 @@ class SealingRing(_Bought):
 
     def build(self):
         s = self.spec
-        self._flat_ring(_plain(s.d2), _plain(s.d1), _plain(s.s))
+        self._flat_ring(plain(s.d2), plain(s.d1), plain(s.s))
 
 
 def _thread_body(spec, length):
     """A screw-in part's thread from its seat (z = 0) along +z, at its major diameter (the module docstring)."""
-    return Cylinder(_plain(spec.d) / 2, length)
+    return Cylinder(plain(spec.d) / 2, length)
 
 
 class _ScrewIn(_Bought):
@@ -195,11 +196,11 @@ class ScrewPlug(_ScrewIn):
 
     def build(self):
         s = self.spec
-        k = _plain(s.k)
-        self.thread = _thread_body(s, _plain(s.i))
-        self.collar = Cylinder(_plain(s.dk) / 2, k).at(0 * mm, 0 * mm, -k)
+        k = plain(s.k)
+        self.thread = _thread_body(s, plain(s.i))
+        self.collar = Cylinder(plain(s.dk) / 2, k).at(0 * mm, 0 * mm, -k)
         self.end_frame = Datum.frame(at=(0 * mm, 0 * mm, -k), normal="-z")
-        self.socket = Extrude(Sketch.polygon(6, across_flats=_plain(s.s)).on(self.end_frame), min(_plain(s.t), k + _plain(s.i)),
+        self.socket = Extrude(Sketch.polygon(6, across_flats=plain(s.s)).on(self.end_frame), min(plain(s.t), k + plain(s.i)),
                               cut=True)
         self.seat_frame = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="-z")
         self.axis_frame = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
@@ -225,9 +226,9 @@ class Breather(_ScrewIn):
 
     def build(self):
         s = self.spec
-        h = _plain(s.cap_h)
-        self.thread = _thread_body(s, _plain(s.i))
-        self.cap = Cylinder(_plain(s.cap_d) / 2, h).at(0 * mm, 0 * mm, -h)
+        h = plain(s.cap_h)
+        self.thread = _thread_body(s, plain(s.i))
+        self.cap = Cylinder(plain(s.cap_d) / 2, h).at(0 * mm, 0 * mm, -h)
         self.seat_frame = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="-z")
         self.axis_frame = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
         self.port("seat", self.seat_frame)

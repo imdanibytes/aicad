@@ -17,7 +17,7 @@ from aicad.kernel.nondestructive import nd_fuse
 from aicad.core.part import Port
 from aicad.core.xyz import PartPoint
 from aicad.kernel.faces import faces_of, is_planar, plane_normal
-from aicad.kernel.frames import Frame
+from aicad.kernel.evaluate import Frame
 from aicad.kernel.lint_common import _to_local, tight_bounds
 from aicad.fab.tables import HoleCall
 from aicad.kernel.mounted_body import MountedBody, MountHole

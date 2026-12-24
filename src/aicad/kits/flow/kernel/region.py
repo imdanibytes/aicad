@@ -12,7 +12,7 @@ from OCP.gp import gp_Pnt
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.field_mesh import FieldMesh
 from aicad.analysis.kernel.part_mesh import PartMesh
-from aicad.analysis.mesh_geometry import moved
+from aicad.kits.flow.mesh_geometry import moved
 from aicad.kernel.evaluate import port_frame
 from aicad.kits.flow.coupled import MeshedPart, Grid, Wet
 from aicad.kits.flow.layers import layered

@@ -14,7 +14,7 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 from dataclasses import dataclass
 
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.kits.framing.framing_rules import ALONG, EDGE, END, clip, inset
 
 SHEETS_SOLD = Source("the sheet sizes UK and European merchants sell", "2440 x 1220mm (8 x 4ft, the imperial "

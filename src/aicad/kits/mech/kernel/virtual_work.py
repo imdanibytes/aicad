@@ -1,5 +1,5 @@
 """The virtual-work statics of a mechanism on the evaluated model (engine spec §2.5, E5; the arithmetic in
-`aicad.mechanism.statics`): every unit below the checking node weighed as `MassReader` weighs it (its bodies' volumes
+`aicad.kits.mech.statics`): every unit below the checking node weighed as `MassReader` weighs it (its bodies' volumes
 times their parts' densities: a bought part's catalogue mass by its effective density), a member by its own mass
 (`own_grams`: a spring's wire, midway between its ends), each moved at a pose by `Mech.moves` (its followers solved
 there as `turns_ok`'s sweep solves them), each member re-solved there (`member_body.state_at`), and the stated loads
@@ -16,7 +16,7 @@ from aicad.kernel.units import rel, units
 from aicad.mechanism import Mech
 from aicad.mechanism.member import is_member
 from aicad.core.vec import dot
-from aicad.mechanism.statics import (FOLLOWED_STEP, FOLLOWED_TOL, STEP, G, Generalised, inertia_unit, per_unit, rate, rotated_inertia, stencil,
+from aicad.kits.mech.statics import (FOLLOWED_STEP, FOLLOWED_TOL, STEP, G, Generalised, inertia_unit, per_unit, rate, rotated_inertia, stencil,
                                      turn_rate)
 
 IDENTITY = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))

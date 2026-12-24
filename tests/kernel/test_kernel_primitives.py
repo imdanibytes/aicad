@@ -29,7 +29,7 @@ from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import InSolid, bounds, bounds_in, faces_of, solids_of, sound_solid, volume
 from aicad.kernel.fillet_heal import extended
 from aicad.kernel.frames import face_frame
-from aicad.kernel.nest import NestItem, nest
+from aicad.kits.sheet.kernel.nest import NestItem, nest
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import TagTable
 from tests.helpers import counted

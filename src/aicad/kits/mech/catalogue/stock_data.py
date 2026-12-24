@@ -13,7 +13,7 @@ Sources, read 2026-10-28:
 Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass
 
-from aicad.cards._core import Source, sourced
+from aicad.cards import Source, sourced
 from aicad.core.units import Quantity, is_quantity, mm
 from aicad.errors import AicadError
 

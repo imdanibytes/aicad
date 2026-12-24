@@ -9,10 +9,10 @@ import math
 from dataclasses import dataclass, field
 from typing import ClassVar
 
-from aicad.cards._core import Source, sourced
+from aicad.cards import Source, sourced
 from aicad.core.units import Quantity, mm, require
 from aicad.errors import caller_source
-from aicad.parts.data import PartError, _BoughtIn, _refuse
+from aicad.parts.bought import BoughtIn, PartError, refuse
 
 
 IGUS_08 = Source("igus E2 micro series 08", "inner height 15, outer 19.3, pitch 20; inner widths 10 to 50 (outer "
@@ -27,7 +27,7 @@ GENERIC_CHAIN = Source("a generic 10 x 15mm drag chain (VXB)", "inner 10 x 15, o
 
 
 @dataclass(frozen=True, repr=False)
-class ChainSpec(_BoughtIn):
+class ChainSpec(BoughtIn):
     """A cable drag chain: inner `inner_h` x `inner_w`, outer `outer_h` x `outer_w`, `pitch` per link (None:
     unpublished, a parameter), bend radius `r` (to its pitch line), bend height `bend_h` (outer to outer), `k` the
     length's add-on for its bend (None: π·R + 2·pitch); its clearance over the bend `clearance`; W1: `separator` a
@@ -89,7 +89,7 @@ def drag_chain(name: str = "IGUS_08_20_R38") -> ChainSpec:
     generic `CHAIN_10X15_R18`); an unknown name is refused, listing them."""
     key = name.strip().upper() if isinstance(name, str) else None
     if key not in CHAINS:
-        _refuse("DragChain", name, "igus series 08 (IGUS_08_<inner width>_R<radius>: widths 10, 13, 16, 20, 30, 40, "
+        refuse("DragChain", name, "igus series 08 (IGUS_08_<inner width>_R<radius>: widths 10, 13, 16, 20, 30, 40, "
                 "50; R28, R38, R48, and R25 on 10 and 20) and CHAIN_10X15_R18", "DragChain(spec=ChainSpec(...))")
     return CHAINS[key]
 

@@ -230,12 +230,12 @@ def write_sheets(root, rows, members, out: Path, profile) -> tuple[list, str, li
 
 def nested(rows, out: Path, profile) -> tuple[list, list, list]:
     """`(files, sheet.md's ## Nesting lines, gaps)`: each `(row, material, flat)`'s flat, as many as the row's
-    quantity, nested on stock sheets of its material and thickness (`aicad.kernel.nest`): `sheet/nest-<material>-<t>-
+    quantity, nested on stock sheets of its material and thickness (`aicad.kits.sheet.kernel.nest`): `sheet/nest-<material>-<t>-
     <n>.dxf` for each sheet used."""
     from aicad.drawing.dxf import write_dxf
     from aicad.fab.gaps import FabGap
     from aicad.kernel.export import _write
-    from aicad.kernel.nest import NestItem, nest, nest_view
+    from aicad.kits.sheet.kernel.nest import NestItem, nest, nest_view
 
     size = tuple(sorted((float(q.value) for q in profile.settings("sheet").sheet_size), reverse=True))
     gap = float(profile.settings("sheet").nest_gap.value)

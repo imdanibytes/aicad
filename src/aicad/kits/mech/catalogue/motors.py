@@ -11,7 +11,9 @@ from aicad.core.units import A, deg, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.hole import tapped
 from aicad.kits.mech.catalogue.data import CouplerSpec, NemaSpec, coupler, nema
-from aicad.parts.data import PartError, _maker_holes, _plain, _screw_hardware, set_screw
+from aicad.cards import plain
+from aicad.parts.bought import PartError, maker_holes, screw_hardware
+from aicad.parts import set_screw
 
 # How far a NEMA 23's body stands back from each flange hole's axis behind the flange: an M5 washer's Ø10 (typical,
 # so a nut and washer fit behind; the drawings read give the flange, not the body's corners)
@@ -90,11 +92,11 @@ class Nema(Part):
     def build(self):
         s = self.spec
         (lu, lv), turn = _lead_side(self.lead_at, self._call_source)
-        f, L = _plain(s.flange), _plain(s.length)
+        f, L = plain(s.flange), plain(s.length)
         if s.flange_hole is None:  # NEMA 14 and 17: the screws go into the body's tapped holes
             self.body = Box(f, f, L).at(0 * mm, 0 * mm, -L)
         else:  # NEMA 23: a flange, and a body behind it with its corners cut back clear of a nut on each hole
-            t = _plain(s.flange_t)
+            t = plain(s.flange_t)
             self.body = Box(f, f, t).at(0 * mm, 0 * mm, -t)
             cut = f.value - s.bolts.value + NUT_ROOM.value * math.sqrt(2)  # each corner's chamfer leg
             h, a = f.value / 2, f.value / 2 - cut
@@ -102,15 +104,15 @@ class Nema(Part):
             self.back_frame = Datum.frame(at=(0 * mm, 0 * mm, -t), normal="-z")
             self.stack = Extrude(Sketch.polygon(points=[(u * mm, v * mm) for u, v in corners]).on(self.back_frame),
                                  L - t)
-        self.pilot = Cylinder(_plain(s.pilot) / 2, _plain(s.pilot_h))
-        round_part = _plain(s.shaft_length) - _plain(s.flat_length)
-        self.shaft_round = Extrude(Sketch.circle(_plain(s.shaft) / 2).on(self.pilot.top), round_part)
+        self.pilot = Cylinder(plain(s.pilot) / 2, plain(s.pilot_h))
+        round_part = plain(s.shaft_length) - plain(s.flat_length)
+        self.shaft_round = Extrude(Sketch.circle(plain(s.shaft) / 2).on(self.pilot.top), round_part)
         flat_on = self.shaft_round.end
         if turn:  # lead_at=: the flat turns with the lead (the motor turned on its shaft)
             self.flat_frame = Datum.frame(self.shaft_round.end, turn=turn * deg)
             flat_on = self.flat_frame
-        self.shaft_flat = Extrude(Sketch.d_shape(_plain(s.shaft), _plain(s.flat)).on(flat_on), _plain(s.flat_length))
-        w, h, proud = (_plain(c) for c in s.connector)
+        self.shaft_flat = Extrude(Sketch.d_shape(plain(s.shaft), plain(s.flat)).on(flat_on), plain(s.flat_length))
+        w, h, proud = (plain(c) for c in s.connector)
         sx, sy = (w, proud) if lu == 0 else (proud, w)  # its x and y sizes: its width along the side, its proud out
         self.connector = Box(sx, sy, h).at((f / 2 + proud / 2) * lu, (f / 2 + proud / 2) * lv, -L)
         # W1: where its cable leaves, the connector keep-out's outer face, n out of the motor (typical: MOONS' callouts
@@ -118,17 +120,17 @@ class Nema(Part):
         self.lead_frame = Datum.frame(at=((f / 2 + proud) * lu, (f / 2 + proud) * lv, -L + h / 2),
                                       normal=self.lead_at)
         if s.tapped is not None:
-            self.screw_holes = Holes(tapped(s.screw), _plain(s.tapped), at=s.pattern()).through(self.body.top)
+            self.screw_holes = Holes(tapped(s.screw), plain(s.tapped), at=s.pattern()).through(self.body.top)
         else:  # NEMA 23 (R1): the drawing's Ø5.0 for its screw (M4), from the flange's back: the bolt's head behind
             # the flange, in the relieved corner, its shank through into the plate (a spec naming no screw: bare)
-            self.screw_holes = Holes(_maker_holes(s.screw, s.flange_hole), at=s.pattern()).through(self.back_frame)
+            self.screw_holes = Holes(maker_holes(s.screw, s.flange_hole), at=s.pattern()).through(self.back_frame)
         self.face_frame = Datum.frame(normal="+z")
-        self.shaft_frame = Datum.frame(at=(0 * mm, 0 * mm, _plain(s.pilot_h)), normal="+z")
-        self.tip_frame = Datum.frame(at=(0 * mm, 0 * mm, _plain(s.pilot_h) + _plain(s.shaft_length)), normal="+z")
+        self.shaft_frame = Datum.frame(at=(0 * mm, 0 * mm, plain(s.pilot_h)), normal="+z")
+        self.tip_frame = Datum.frame(at=(0 * mm, 0 * mm, plain(s.pilot_h) + plain(s.shaft_length)), normal="+z")
         self.port("face", self.face_frame, hardware=s)
         self.port("shaft", self.shaft_frame)
         self.port("shaft_tip", self.tip_frame)
-        self.port("screws", self.screw_holes, **_screw_hardware(s.screw))
+        self.port("screws", self.screw_holes, **screw_hardware(s.screw))
         # W5: its four coil ends, named by its stock lead's colours where its row gives them (lead_pins)
         from aicad.kits.wiring.device_pins import lead_pins
 
@@ -185,11 +187,11 @@ class Coupler(Part):
 
     def build(self):
         s = self.spec
-        L, r = _plain(s.length), _plain(s.od) / 2
+        L, r = plain(s.length), plain(s.od) / 2
         self.body = Cylinder(r, L)
-        self.bore_a = Holes(_plain(s.d1), L / 2 + 1 * mm).through(self.body.bottom)
-        self.bore_b = Holes(_plain(s.d2), L / 2).through(self.body.top)
-        e = _plain(s.set_from_end)
+        self.bore_a = Holes(plain(s.d1), L / 2 + 1 * mm).through(self.body.bottom)
+        self.bore_b = Holes(plain(s.d2), L / 2).through(self.body.top)
+        e = plain(s.set_from_end)
         self.end_a_frame = Datum.frame(normal="-z")
         self.end_b_frame = Datum.frame(at=(0 * mm, 0 * mm, L), normal="+z")
         self.seat_a_frame = Datum.frame(at=(0 * mm, 0 * mm, L / 2 - 0.5 * mm), normal="-z")

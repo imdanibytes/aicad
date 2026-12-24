@@ -6,7 +6,8 @@ from aicad.core.features import Box, Cylinder, Holes
 from aicad.core.part import Part
 from aicad.core.units import Quantity, mm, value_text
 from aicad.errors import caller_source
-from aicad.parts.data import PartError, _bare_cbore, _maker_holes, _plain, _screw_hardware
+from aicad.cards._core import plain
+from aicad.parts.bought import PartError, bare_cbore, maker_holes, screw_hardware
 from aicad.parts.foot_data import FootSpec, foot
 
 
@@ -58,7 +59,7 @@ class Foot(Part):
     def build(self):
         s = self.spec
         _window(s)
-        d, h = _plain(s.d), _plain(s.h)
+        d, h = plain(s.d), plain(s.h)
         if s.family == "square":
             self.body = Box(d, d, h).at(0 * mm, 0 * mm, -h)
         else:
@@ -66,9 +67,9 @@ class Foot(Part):
         self.base_frame = Datum.frame(normal="+z")
         self.port("base", self.base_frame, hardware=s)
         if s.family == "screw":  # R1: its hole for its screw, the head in its counterbore from below
-            self.hole = Holes(_maker_holes(s.screw, s.hole_d, (s.cb_d, s.cb_depth))).through(self.body.bottom)
-            bare = _bare_cbore(s.screw, s.cb_d, s.cb_depth)
+            self.hole = Holes(maker_holes(s.screw, s.hole_d, (s.cb_d, s.cb_depth))).through(self.body.bottom)
+            bare = bare_cbore(s.screw, s.cb_d, s.cb_depth)
             if bare is not None:  # a foot of your own naming no screw: a bare hole, and the counterbore its own cut
                 self.counterbore = Holes(*bare).through(self.body.bottom)
-            self.screw_frame = Datum.frame(at=(0 * mm, 0 * mm, -h + _plain(s.cb_depth)), normal="-z")
-            self.port("screw", self.screw_frame, **_screw_hardware(s.screw))
+            self.screw_frame = Datum.frame(at=(0 * mm, 0 * mm, -h + plain(s.cb_depth)), normal="-z")
+            self.port("screw", self.screw_frame, **screw_hardware(s.screw))

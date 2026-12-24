@@ -66,7 +66,7 @@ welds, with no hole into it, warns `weld-vent` (the air in it blows through the 
 
 **The frame's stiffness and strength** (`aicad.kits.weld.weld_frame`). `weld.frame_checks(self, holds=, cases=,
 fatigue=, stiffness=)` reads the joints' tubes as a space frame of round beams welded rigidly
-(`aicad.structure.space_frame`, solved by `aicad.structure.frame`), holds it (`weld.Hold(at=, fix="xyz", on=None)`)
+(`aicad.kits.weld.space_frame`, solved by `aicad.structure.frame`), holds it (`weld.Hold(at=, fix="xyz", on=None)`)
 and loads it (`weld.FrameLoad(at=, force=, moment=None, on=None)`, by case; `weld.pedalling(bb, axle)` is ISO 4210-6's
 pedalling test, from memory): each case's tubes against yield, each `weld.Cycles((a, b), count)`'s stress ranges
 against a weld's FAT 71 and the tube's S-N line, each `weld.Stiffness(case, at=, along=)` the load per mm a point
@@ -102,7 +102,10 @@ from aicad.core.features import Box, Cylinder, Extrude, Sweep
 from aicad.core.graph import ModelError
 from aicad.core.part import Assembly, Part, PartPattern
 from aicad.core.sketch import Sketch
-from aicad.core.spine import Spine, cross, norm, square_to, unit
+from aicad.core.datums import square_to
+from aicad.core.features import Spine
+from aicad.core.spine import norm, unit
+from aicad.core.vec import cross
 from aicad.core.units import Length, Quantity, deg, is_number, mm, to_mm, value_text
 from aicad.errors import caller_source
 from aicad.kit import Kit, register

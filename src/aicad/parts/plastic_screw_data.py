@@ -16,7 +16,7 @@ from typing import ClassVar
 from aicad.cards._core import Source, sourced
 from aicad.catalog import Bolt
 from aicad.core.units import mm
-from aicad.parts.data import PartError, _refuse
+from aicad.parts.bought import PartError, refuse
 
 _DAY = "read 2026-10-28 (hardware spec §5)"
 
@@ -124,7 +124,7 @@ def plastic_screw(name) -> PlasticScrew:
         return name
     key = name.strip().upper().replace(" ", "_") if isinstance(name, str) else None
     if key not in PLASTIC_SCREWS:
-        _refuse("thread-forming screw", name, ", ".join(PLASTIC_SCREWS),
+        refuse("thread-forming screw", name, ", ".join(PLASTIC_SCREWS),
                 "PlasticScrew(name=..., d=..., head_d=..., head_h=..., nut_af=None, nut_h=None, pitch=...)")
     return PLASTIC_SCREWS[key]
 

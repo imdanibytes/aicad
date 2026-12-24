@@ -11,10 +11,10 @@ import math
 from dataclasses import dataclass, field, replace
 from typing import ClassVar
 
-from aicad.cards._core import Source, sourced
+from aicad.cards import Source, sourced
 from aicad.core.units import Quantity, V, W, g, inch, is_quantity, mm, require, rpm, value_text
 from aicad.errors import caller_source
-from aicad.parts.data import PartError, _BoughtIn, _refuse
+from aicad.parts.bought import BoughtIn, PartError, refuse
 from aicad.core.sources import Factor
 
 # --- sources --------------------------------------------------------------------------------------------------------
@@ -136,7 +136,7 @@ BODY_ASSUMED = Source("a trim router's motor body above its clamp band", "its cl
 
 
 @dataclass(frozen=True, repr=False)
-class ColletSpec(_BoughtIn):
+class ColletSpec(BoughtIn):
     """A collet and its nut: it holds shanks `range_min` to `range_max` (each collet of the set `collapse` down from
     its size), it is `length` long (how far a shank may go in: `None` when unpublished, then `insert_min` the least a
     maker allows; give one of the two, or an `EndMill(insert=)`), its nut `nut_d` x `nut_l`; its runout `runout` (a
@@ -208,7 +208,7 @@ def collet(name: str = "ER11") -> ColletSpec:
     `ColletSpec(...)` for one of your own."""
     key = name.strip().upper() if isinstance(name, str) else None
     if key not in COLLETS:
-        _refuse("collet", name, ", ".join(COLLETS), "ColletSpec(...) from your collet's maker")
+        refuse("collet", name, ", ".join(COLLETS), "ColletSpec(...) from your collet's maker")
     return COLLETS[key]
 
 
@@ -216,7 +216,7 @@ def collet(name: str = "ER11") -> ColletSpec:
 
 
 @dataclass(frozen=True, repr=False)
-class EndMillSpec(_BoughtIn):
+class EndMillSpec(BoughtIn):
     """An end mill: `shank` x `oal` overall, cutting `d` over `flute_l`, `flutes`, `end` "flat" or "ball"."""
 
     kind: ClassVar[str] = "end_mill"
@@ -280,7 +280,7 @@ def end_mill(name: str = "C3D_201") -> EndMillSpec:
     `EndMill(spec=EndMillSpec(...))` for one of your own."""
     key = name.strip().upper() if isinstance(name, str) else None
     if key not in END_MILLS:
-        _refuse("EndMill", name, ", ".join(END_MILLS) + " (Carbide 3D)", "EndMill(spec=EndMillSpec(...))")
+        refuse("EndMill", name, ", ".join(END_MILLS) + " (Carbide 3D)", "EndMill(spec=EndMillSpec(...))")
     return END_MILLS[key]
 
 
@@ -423,7 +423,7 @@ def stickout(cutter: EndMillSpec, holder: ColletSpec, insert: Quantity | None = 
 
 
 @dataclass(frozen=True, repr=False)
-class ToolSpec(_BoughtIn):
+class ToolSpec(BoughtIn):
     """A spindle or trim router as a bought part: `family` "spindle" or "router"; its clamp band `clamp_d` (the body
     its mount grips; `band` long where the maker draws one, the body above it `section_w` x `section_h` where that is
     not round), its body `body_l`: the clamped housing's length, from the band's lower edge up to its back end,
@@ -659,7 +659,7 @@ def spindle(name: str = "DC52_500W") -> ToolSpec:
     `Spindle(spec=ToolSpec(...))` from your spindle's drawing."""
     key = name.strip().upper() if isinstance(name, str) else None
     if key not in SPINDLES:
-        _refuse("Spindle", name, ", ".join(SPINDLES), "Spindle(spec=ToolSpec(...)) from your spindle's drawing")
+        refuse("Spindle", name, ", ".join(SPINDLES), "Spindle(spec=ToolSpec(...)) from your spindle's drawing")
     return SPINDLES[key]
 
 

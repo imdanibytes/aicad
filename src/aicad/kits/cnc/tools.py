@@ -9,7 +9,8 @@ from aicad.core.part import Part
 from aicad.core.power import Power, basis_of
 from aicad.core.units import Length, Quantity, mm, require
 from aicad.errors import caller_source
-from aicad.parts.data import PartError, _plain, check_size
+from aicad.cards import plain
+from aicad.parts.bought import PartError, check_size
 from aicad.kits.cnc.tool_data import (C3D_201, ER11, DC52_500W, EQUIVALENT_D, ColletSpec, EndMillSpec, ToolSpec,
                                    collet, end_mill, holder_fix, seat_refusal, spindle, stickout)
 
@@ -99,31 +100,31 @@ class Spindle(Part):
                             f"clamp band's lower edge down to the collet nut's face; measure yours, "
                             f"Spindle(\"{s.name}\", nose=45*mm)", source=caller_source())
         s.effective_density()  # a spec with no mass or no body (or a band with no section) is refused, naming the field
-        nose = self.nose if self.nose.value > 0 else (_plain(s.nose) if s.nose is not None else None)
+        nose = self.nose if self.nose.value > 0 else (plain(s.nose) if s.nose is not None else None)
         if nose is None:
             raise PartError(f"Spindle(\"{s.name}\") needs nose=, from its clamp band's lower edge to its collet nut's "
                             f"face: no maker publishes it (only the Kress 800's, 27.7mm); measure yours, "
                             f"Spindle(\"{s.name}\", nose=45*mm)", source=caller_source())
-        r = _plain(s.clamp_d) / 2
+        r = plain(s.clamp_d) / 2
         if s.band is not None:  # a router with a drawn collar: the band, a body above it
-            band = _plain(s.band)
+            band = plain(s.band)
             self.band = Cylinder(r, band)
-            self.body = Box(_plain(s.section_w), _plain(s.section_h), _plain(s.body_l) - band).at(
+            self.body = Box(plain(s.section_w), plain(s.section_h), plain(s.body_l) - band).at(
                 0 * mm, 0 * mm, band)
         else:
-            self.body = Cylinder(r, _plain(s.body_l))
-        d = self.nose_d if self.nose_d.value > 0 else _plain(s.nose_d)
+            self.body = Cylinder(r, plain(s.body_l))
+        d = self.nose_d if self.nose_d.value > 0 else plain(s.nose_d)
         self.nose_body = Cylinder(d / 2, nose).at(0 * mm, 0 * mm, -nose)
         self.clamp_frame = Datum.frame(normal="+z")
         self.nut_frame = Datum.frame(at=(0 * mm, 0 * mm, -nose), normal="-z")
-        self.top_frame = Datum.frame(at=(0 * mm, 0 * mm, _plain(s.body_l)), normal="+z")
-        self.lead_frame = Datum.frame(at=(0 * mm, 0 * mm, _plain(s.body_l)), normal="+z")  # W1 (typical)
+        self.top_frame = Datum.frame(at=(0 * mm, 0 * mm, plain(s.body_l)), normal="+z")
+        self.lead_frame = Datum.frame(at=(0 * mm, 0 * mm, plain(s.body_l)), normal="+z")  # W1 (typical)
         self.port("clamp", self.clamp_frame, hardware=s)
         self.port("nut", self.nut_frame)
         self.port("top", self.top_frame)
         # W3: its winding's volts and rated power where its spec gives the volts (a spec without draws nothing)
         power = None if s.volts is None else Power.into(
-            _plain(s.volts), watts=_plain(s.power_in), basis=basis_of(getattr(s.power_in, "source", None)),
+            plain(s.volts), watts=plain(s.power_in), basis=basis_of(getattr(s.power_in, "source", None)),
             source=f"{s.name}: {s.volts.value:g}V, {s.power_in.value:g}W")
         # W5: its motor's + and - (typical: no maker names them), where it draws
         from aicad.kits.wiring.device_pins import dc_pair_pins
@@ -184,9 +185,9 @@ class EndMill(Part):
             raise PartError(f"EndMill(\"{s.name}\"): its {s.shank} shank is outside the {c.name}'s "
                             f"{c.range_min} to {c.range_max}{f' ({whose})' if whose else ''}: use {holder_fix(s, c)}",
                             source=caller_source())
-        flute, oal = _plain(s.flute_l), _plain(s.oal)
-        self.flutes = Cylinder(_plain(s.d) / 2, flute)
-        self.shank = Cylinder(_plain(s.shank) / 2, oal - flute).at(0 * mm, 0 * mm, flute)
+        flute, oal = plain(s.flute_l), plain(s.oal)
+        self.flutes = Cylinder(plain(s.d) / 2, flute)
+        self.shank = Cylinder(plain(s.shank) / 2, oal - flute).at(0 * mm, 0 * mm, flute)
         self.tip_frame = Datum.frame(normal="-z")
         self.nut_frame = Datum.frame(at=(0 * mm, 0 * mm, self.stickout), normal="+z")
         self.top_frame = Datum.frame(at=(0 * mm, 0 * mm, oal), normal="+z")

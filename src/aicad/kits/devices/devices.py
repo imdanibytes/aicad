@@ -10,7 +10,7 @@ basis in its `Source`'s note (a switch's case height, a terminal's place on a fa
 Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass
 
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.catalog import M2, M3, M4
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder, Holes
@@ -21,7 +21,7 @@ from aicad.core.units import W as WATT
 from aicad.core.xyz import xyz
 from aicad.errors import caller_source
 from aicad.hole import tapped
-from aicad.parts.data import PartError, _maker_holes
+from aicad.parts.bought import PartError, maker_holes
 from aicad.kits.devices.device_catalogue import (
     BOX_TERMINALS, CASE_TOPS, DM556_OUTLINE, MW_LRS50_CURVE, MW_LRS50_HOLES, MW_LRS350_CURVE, MW_LRS350_HOLES,
     MW_LRS600_CURVE, MW_LRS600_HOLES, MW_RSP500_CURVE, MW_RSP500_HOLES, MW_SE600_CURVE, MW_SE600_HOLES, OWN_CASE,
@@ -205,7 +205,7 @@ class SwitchCase(Part):
             screw = _screw(s.fixing)
             # drilled from its back: a screw's head bears there and it runs out of the mounting face into a
             # bracket, gripping the case's width (drilled from the front, it gripped nothing)
-            self.holes = Holes(_maker_holes(screw, g.hole_d * mm, named=True),
+            self.holes = Holes(maker_holes(screw, g.hole_d * mm, named=True),
                                at=[xyz(x=x * mm, z=0 * mm) for x in g.holes]).through(self.body.back)
             self.port("mount", self.holes, face=self.body.front, **({} if screw is None else {"hardware": screw}))
             if g.post is not None:  # the D2HW's -C: a moulded post locates it, one screw holds it
@@ -504,7 +504,7 @@ class StepperDriver(Part):
                 pts = [((x - L.value / 2), (y - W.value / 2)) for x, y in DRIVER_HOLES[0]]
             else:  # your own: its spacing, centred (assumed)
                 pts = [(u * s.holes[0] / 2, v * s.holes[1] / 2) for u in (-1, 1) for v in (-1, 1)]
-            self.mount_holes = Holes(_maker_holes(M3, 3.5 * mm), at=[xyz(x=x * mm, y=y * mm) for x, y in pts]
+            self.mount_holes = Holes(maker_holes(M3, 3.5 * mm), at=[xyz(x=x * mm, y=y * mm) for x, y in pts]
                                      ).through(self.body.top)
             self.port("mount", self.mount_holes, face=self.body.bottom, hardware=M3)
         else:

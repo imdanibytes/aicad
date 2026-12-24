@@ -118,12 +118,12 @@ def test_help_cutting_numbers_are_the_cuts():
 def test_help_screws_names_each_support_units_own_screw_from_its_spec():
     """Batch 7 (T12-I1): the page said all four units take an M6; the FK10 takes an M4, the FF10 an M3. Each unit's
     hole on the page is its spec's own, as the part draws it."""
-    from aicad.parts.data import _maker_holes
+    from aicad.parts.bought import maker_holes
 
     text = " ".join(line.strip() for line in topic_text("screws").splitlines())
     for name in ("BK10", "BF10", "FK10", "FF10"):
         spec = sd.END_SUPPORTS[name]
-        made = _maker_holes(spec.screw, spec.hole_d, (spec.cbore_d, spec.cbore_h))
+        made = maker_holes(spec.screw, spec.hole_d, (spec.cbore_d, spec.cbore_h))
         assert re.search(rf"{name}( and \w+)? an {spec.screw.name} \({re.escape(str(made))}\)", text), (name, made)
         assert str(mech.EndSupport(name).record().holes.spec) == str(made)
     assert "FK10 an M4" in text and "FF10 an M3" in text

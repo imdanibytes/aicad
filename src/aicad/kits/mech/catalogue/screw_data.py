@@ -14,15 +14,15 @@ import math
 from dataclasses import dataclass, field, fields, replace
 from typing import ClassVar
 
-from aicad.cards._core import Source, sourced
+from aicad.cards import Source, sourced
 from aicad.catalog import M3, M4, M5, M6, Bolt
 from aicad.core.graph import ModelError
 from aicad.core.units import N, Quantity, g, m, mm, require, value_text
 from aicad.errors import caller_source
-from aicad.parts.data import PartError, _BoughtIn, _refuse, check_size
+from aicad.parts.bought import BoughtIn, PartError, check_size, refuse
 from aicad.core.sources import Factor
 from aicad.kits.mech.catalogue.stock_data import SCREW_CUTS, CutStock
-from aicad.parts.data import _s
+from aicad.parts.bought import each_sourced
 
 # --- sources --------------------------------------------------------------------------------------------------------
 
@@ -105,7 +105,7 @@ def _given(value) -> str:
 
 
 @dataclass(frozen=True, repr=False)
-class BallScrewSpec(_BoughtIn):
+class BallScrewSpec(BoughtIn):
     """A rolled ball screw (an SFU, TBI's DIN 69051 form-B family): `d` its outside, `lead`, `ball`; Hiwin's
     `pitch_d` (the balls' circle, Dm) and `root` (dr); its `nut` (a `BallNutSpec` name) and the support units its
     ends are machined for (`fixed`, `floating`); its nut's ratings `ca` and `c0a` (the lower published value for an
@@ -151,7 +151,7 @@ class BallScrewSpec(_BoughtIn):
         labelled typical (Decision 38, as `CableSpec`'s own values). `journal` is a setting (`ball_screw(journal=)`)."""
         import dataclasses
 
-        from aicad.cards._core import CardError, Sourced
+        from aicad.cards import CardError, Sourced
 
         given = None
         for f in fields(self):
@@ -162,7 +162,7 @@ class BallScrewSpec(_BoughtIn):
                 unit = value.to_plain()["unit"]
                 raise CardError(f"BallScrewSpec {self.name}: {f.name} {value} has no source: give it one, "
                                 f"{f.name}=sourced({value.value:g}*{unit}, Source(\"your nut's listing\", \"its table "
-                                f"or page\", \"typical\")) (from aicad.parts.data import Source, sourced), its kind "
+                                f"or page\", \"typical\")) (from aicad.cards import Source, sourced), its kind "
                                 f"standard, maker, public or typical, or give the spec source=\"...\" for every value "
                                 f"of your own: R2's checks print each value's source", code="bad-card",
                                 source=caller_source(frozenset({dataclasses.__file__})))  # replace()'s line
@@ -216,7 +216,7 @@ class BallScrewSpec(_BoughtIn):
 def _screw(name, d, lead, ball, pd, root, ratings, alt, k, play, play_src, kg_m, nut, fixed, floating):
     """`ratings` (Ca, C0a in kN) on their `Source`, `alt` the other source's (kN)."""
     (ca, c0a, src), (ca2, c0a2, src2) = ratings, alt
-    return BallScrewSpec(name, *_s((d, lead, ball), TBI_NUTS), *_s((pd, root), HIWIN_SHAFT),
+    return BallScrewSpec(name, *each_sourced((d, lead, ball), TBI_NUTS), *each_sourced((pd, root), HIWIN_SHAFT),
                          sourced(ca * 1000 * N, src), sourced(c0a * 1000 * N, src),
                          sourced(ca2 * 1000 * N, src2), sourced(c0a2 * 1000 * N, src2),
                          sourced(Quantity(k * 1000, "stiffness"), TBI_NUTS), sourced(play * mm, play_src),
@@ -243,7 +243,7 @@ def ball_screw(name: str = "SFU1204", *, fixed: str | None = None, floating: str
     source = caller_source()
     key = name.strip().upper() if isinstance(name, str) else None
     if key not in BALL_SCREWS:
-        _refuse("BallScrew", name, ", ".join(BALL_SCREWS) + " (rolled SFU, C7)",
+        refuse("BallScrew", name, ", ".join(BALL_SCREWS) + " (rolled SFU, C7)",
                 "BallScrew(spec=BallScrewSpec(...)) from your screw's drawing")
     spec = BALL_SCREWS[key]
     if fixed is None and floating == "" and journal is None:
@@ -251,18 +251,18 @@ def ball_screw(name: str = "SFU1204", *, fixed: str | None = None, floating: str
     fixed = spec.fixed if fixed is None else fixed
     floating = spec.floating if floating == "" else floating
     if not isinstance(fixed, str) or fixed not in FIXED_ENDS:  # (audit m9): a list was a TypeError
-        _refuse("BallScrew fixed end", fixed, f"fixed ends for {', '.join(FIXED_ENDS)}",
+        refuse("BallScrew fixed end", fixed, f"fixed ends for {', '.join(FIXED_ENDS)}",
                 "BallScrew(spec=BallScrewSpec(...)) from your screw's drawing")
     if floating is not None and (not isinstance(floating, str) or floating not in FLOATING_ENDS):
-        _refuse("BallScrew floating end", floating, f"floating ends for {', '.join(FLOATING_ENDS)}, or None (no "
+        refuse("BallScrew floating end", floating, f"floating ends for {', '.join(FLOATING_ENDS)}, or None (no "
                 "floating end: fixed-free)", "BallScrew(spec=BallScrewSpec(...)) from your screw's drawing")
     if abs(FIXED_ENDS[fixed].bearing.value - FIXED_ENDS[spec.fixed].bearing.value) > 1e-9:
-        _refuse(f"BallScrew {spec.name} fixed end", fixed, f"{spec.name}'s fixed ends take a "
+        refuse(f"BallScrew {spec.name} fixed end", fixed, f"{spec.name}'s fixed ends take a "
                 f"{FIXED_ENDS[spec.fixed].bearing.value:g}mm journal: "
                 f"{', '.join(k for k, v in FIXED_ENDS.items() if v.bearing == FIXED_ENDS[spec.fixed].bearing)}",
                 "BallScrew(spec=BallScrewSpec(...)) from your screw's drawing")
     if floating is not None and FLOATING_ENDS[floating].d.value >= spec.d.value:
-        _refuse(f"BallScrew {spec.name} floating end", floating, f"{spec.name}'s floating ends with a journal under "
+        refuse(f"BallScrew {spec.name} floating end", floating, f"{spec.name}'s floating ends with a journal under "
                 f"the {spec.d.value:g}mm thread: "
                 f"{', '.join(k for k, v in FLOATING_ENDS.items() if v.d.value < spec.d.value)}",
                 "BallScrew(spec=BallScrewSpec(...)) from your screw's drawing")
@@ -282,7 +282,7 @@ def ball_screw(name: str = "SFU1204", *, fixed: str | None = None, floating: str
 
 
 @dataclass(frozen=True, repr=False)
-class BallNutSpec(_BoughtIn):
+class BallNutSpec(BoughtIn):
     """A DIN 69051 form-B flange nut (TBI's SFU/SFNU): for a `screw_d` screw, its body `body_d`, a round `flange_d`
     flange `flange_t` thick with two flats `flats` apart, `length` overall; `holes` (6) x `hole_d` on a `pcd` circle,
     one each end of the axis along the flats and four at 45deg to it, for its `screw`; `mass`."""
@@ -319,7 +319,7 @@ class BallNutSpec(_BoughtIn):
 
 
 def _nut(name, values, kg, screw) -> BallNutSpec:
-    return BallNutSpec(name, *_s(values, TBI_NUTS), sourced(kg * 1000 * g, TBI_NUTS), screw=screw)
+    return BallNutSpec(name, *each_sourced(values, TBI_NUTS), sourced(kg * 1000 * g, TBI_NUTS), screw=screw)
 
 
 #                       d   D   A   B   L   W   H   X
@@ -334,7 +334,7 @@ def ball_nut(name: str = "SFU1204") -> BallNutSpec:
     """A ball nut's spec by name (case ignored), as `BallNut(name)` reads it: `ball_nut("SFU1204")`."""
     key = name.strip().upper() if isinstance(name, str) else None
     if key not in BALL_NUTS:
-        _refuse("BallNut", name, ", ".join(BALL_NUTS) + " (DIN 69051 form B, TBI)",
+        refuse("BallNut", name, ", ".join(BALL_NUTS) + " (DIN 69051 form B, TBI)",
                 "BallNut(spec=BallNutSpec(...)) from your nut's drawing")
     return BALL_NUTS[key]
 
@@ -371,17 +371,17 @@ class FloatingEnd:
 
 
 FIXED_ENDS = {
-    "BK10": FixedEnd("BK10", *_s((10, 39), THK_ENDS), "M10x1", *_s((16, 8, 15), THK_ENDS)),
-    "BK12": FixedEnd("BK12", *_s((12, 39), THK_ENDS), "M12x1", *_s((14, 10, 15), THK_ENDS)),
-    "BK15": FixedEnd("BK15", *_s((15, 40), THK_ENDS), "M15x1", *_s((12, 12, 20), THK_ENDS)),
-    "FK10": FixedEnd("FK10", *_s((10, 36), THK_ENDS), "M10x1", *_s((11, 8, 15), THK_ENDS)),
-    "FK12": FixedEnd("FK12", *_s((12, 36), THK_ENDS), "M12x1", *_s((11, 10, 15), THK_ENDS)),
-    "FK15": FixedEnd("FK15", *_s((15, 49), THK_ENDS), "M15x1", *_s((13, 12, 20), THK_ENDS)),
+    "BK10": FixedEnd("BK10", *each_sourced((10, 39), THK_ENDS), "M10x1", *each_sourced((16, 8, 15), THK_ENDS)),
+    "BK12": FixedEnd("BK12", *each_sourced((12, 39), THK_ENDS), "M12x1", *each_sourced((14, 10, 15), THK_ENDS)),
+    "BK15": FixedEnd("BK15", *each_sourced((15, 40), THK_ENDS), "M15x1", *each_sourced((12, 12, 20), THK_ENDS)),
+    "FK10": FixedEnd("FK10", *each_sourced((10, 36), THK_ENDS), "M10x1", *each_sourced((11, 8, 15), THK_ENDS)),
+    "FK12": FixedEnd("FK12", *each_sourced((12, 36), THK_ENDS), "M12x1", *each_sourced((11, 10, 15), THK_ENDS)),
+    "FK15": FixedEnd("FK15", *each_sourced((15, 49), THK_ENDS), "M15x1", *each_sourced((13, 12, 20), THK_ENDS)),
 }
 FLOATING_ENDS = {
-    "BF10": FloatingEnd("BF10", *_s((8, 10, 7.6, 0.9, 7.9), THK_ENDS)),
-    "BF12": FloatingEnd("BF12", *_s((10, 11, 9.6, 1.15, 9.15), THK_ENDS)),
-    "BF15": FloatingEnd("BF15", *_s((15, 13, 14.3, 1.15, 10.15), THK_ENDS)),
+    "BF10": FloatingEnd("BF10", *each_sourced((8, 10, 7.6, 0.9, 7.9), THK_ENDS)),
+    "BF12": FloatingEnd("BF12", *each_sourced((10, 11, 9.6, 1.15, 9.15), THK_ENDS)),
+    "BF15": FloatingEnd("BF15", *each_sourced((15, 13, 14.3, 1.15, 10.15), THK_ENDS)),
 }
 FLOATING_ENDS.update({"FF" + k[2:]: FloatingEnd("FF" + k[2:], *(getattr(v, f) for f in
                                                                  ("d", "e", "groove_d", "groove_w", "groove_at")))
@@ -392,7 +392,7 @@ FLOATING_ENDS.update({"FF" + k[2:]: FloatingEnd("FF" + k[2:], *(getattr(v, f) fo
 
 
 @dataclass(frozen=True, repr=False)
-class EndSupportSpec(_BoughtIn):
+class EndSupportSpec(BoughtIn):
     """A ball screw's support unit (THK): `style` "fixed" (BK, FK: an angular-contact pair, the axial load's) or
     "supported" (BF, FF: one deep-groove bearing, free along the axis); `shape` "block" (BK, BF: a housing `length`
     along the screw, `width` across with ears `ear_h` tall and a raised middle `body_w` wide to `height`, the bore
@@ -518,7 +518,7 @@ def end_support(name: str = "BK10") -> EndSupportSpec:
     """A ball screw end support's spec by name (case ignored), as `EndSupport(name)` reads it: `end_support("BK10")`."""
     key = name.strip().upper() if isinstance(name, str) else None
     if key not in END_SUPPORTS:
-        _refuse("EndSupport", name, ", ".join(END_SUPPORTS) + " (THK)",
+        refuse("EndSupport", name, ", ".join(END_SUPPORTS) + " (THK)",
                 "EndSupport(spec=EndSupportSpec(...)) from your unit's drawing")
     return END_SUPPORTS[key]
 

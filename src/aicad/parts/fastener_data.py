@@ -16,8 +16,8 @@ from aicad.cards._core import Source, sourced
 from aicad import fastener
 from aicad.catalog import M3, M4, M5, M6, M8, M10, M12, Bolt
 from aicad.core.units import Quantity, mm
-from aicad.parts.data import PartError, _BoughtIn, _refuse
-from aicad.parts.data import _key, _find
+from aicad.parts.bought import BoughtIn, PartError, refuse
+from aicad.parts.bought import _find, _key
 from aicad.fastener import FastenerError
 
 _DAY = "read 2026-10-28 (hardware spec §2)"
@@ -88,7 +88,7 @@ def _lengths_text(lengths) -> str:
 
 
 @dataclass(frozen=True, repr=False)
-class ShoulderBoltSpec(_BoughtIn):
+class ShoulderBoltSpec(BoughtIn):
     """A shoulder bolt (ISO 7379): its shoulder `shoulder` across (f9), then the `thread` (a catalog `Bolt`)
     `thread_length` long; a socket head `dk` across, `k` high; its stock shoulder `lengths` (mm, +0.25/0)."""
 
@@ -123,7 +123,7 @@ class ShoulderBoltSpec(_BoughtIn):
 
 
 @dataclass(frozen=True, repr=False)
-class ChicagoScrewSpec(_BoughtIn):
+class ChicagoScrewSpec(BoughtIn):
     """A Chicago screw (a binding post, a sex bolt): a barrel `barrel` across with a head `head_d` x `head_h`, tapped
     for its `thread`, and the screw with the same head; its stock post `lengths` (mm); `clamp` how much shorter than
     the stack a clamping post is (the maker's rule; a pivot's post is longer by its play); `engage` the barrel's
@@ -158,7 +158,7 @@ class ChicagoScrewSpec(_BoughtIn):
 
 
 @dataclass(frozen=True, repr=False)
-class RivetSpec(_BoughtIn):
+class RivetSpec(BoughtIn):
     """A solid round head rivet (DIN 660): shank `d`, head `dk` x `k`; `allowance` (lo, hi) its closing head's length
     past the grip as multiples of d (`RIVET_ALLOWANCE`'s 1.3 to 1.6); its stock `lengths` (mm)."""
 
@@ -188,7 +188,7 @@ class RivetSpec(_BoughtIn):
 
 
 @dataclass(frozen=True, repr=False)
-class BlindRivetSpec(_BoughtIn):
+class BlindRivetSpec(BoughtIn):
     """An open end blind rivet (ISO 15977, aluminium body, steel mandrel): body `d`, head `dk` x `k`, its hole `hole`,
     and the grip range (min, max) of each stock length, `grips` ((length, min, max), ...) mm."""
 
@@ -221,7 +221,7 @@ class BlindRivetSpec(_BoughtIn):
 
 
 @dataclass(frozen=True, repr=False)
-class SleeveSpec(_BoughtIn):
+class SleeveSpec(BoughtIn):
     """A spacer sleeve: a precision steel tube `od` x `wall` (its bore `od - 2 wall`), cut to the length a stack
     needs, for bolts up to `thread`."""
 
@@ -357,7 +357,7 @@ def any_spec(name: str):
     try:
         return fastener.screw(name)
     except FastenerError:
-        _refuse("Pivot fastener", name, "any screw aicad.fastener makes (ISO 4014 M8), shoulder bolts (ISO 7379 10 "
+        refuse("Pivot fastener", name, "any screw aicad.fastener makes (ISO 4014 M8), shoulder bolts (ISO 7379 10 "
                 "M8), Chicago screws (CHICAGO M5) and rivets (DIN 660 5, ISO 15977 4.8)",
                 "a spec of your own: Pivot(fastener=ShoulderBoltSpec(...))")
 

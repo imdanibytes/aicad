@@ -14,7 +14,7 @@ import numpy as np
 from aicad.analysis.entity_keys import PartKey
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.field_mesh import Field, FieldMesh
-from aicad.analysis.mesh_geometry import face_vectors, moved
+from aicad.kits.flow.mesh_geometry import face_vectors, moved
 from aicad.analysis.plugin import Coupled, FacetValue
 from aicad.kits.flow.case import FlowCase, FlowResult, Fluid, Inlet, Outlet, WallSide
 from aicad.kits.flow.conduct import Solid

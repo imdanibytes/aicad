@@ -5,7 +5,8 @@ from aicad.core.features import Cylinder
 from aicad.core.part import Part
 from aicad.core.units import Length, mm
 from aicad.errors import caller_source
-from aicad.parts.data import PartError, _plain, check_size
+from aicad.cards._core import plain
+from aicad.parts.bought import PartError, check_size
 from aicad.parts.pin_data import DowelPinSpec, dowel_pin
 
 
@@ -39,7 +40,7 @@ class DowelPin(Part):
         return self.spec.designation(self.length.value)
 
     def build(self):
-        self.pin = Cylinder(_plain(self.spec.d) / 2, self.length)
+        self.pin = Cylinder(plain(self.spec.d) / 2, self.length)
         self.axis_frame = Datum.frame(at=(0 * mm, 0 * mm, self.length / 2), normal="+z")
         self.port("bottom", self.pin.bottom, hardware=self.spec)
         self.port("top", self.pin.top)

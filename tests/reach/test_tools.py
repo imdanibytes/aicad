@@ -113,7 +113,7 @@ def test_a_small_set_screws_key_refusal_names_a_key_that_exists(bolt):
     key that is (1.5mm, a conservative stand-in), not hex_key(<its key>)."""
     import aicad
     from aicad.parts import key_for, set_screw
-    from aicad.parts.data import PartError
+    from aicad.parts.bought import PartError
 
     with pytest.raises(PartError) as exc:
         key_for(set_screw(getattr(aicad, bolt)))

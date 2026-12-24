@@ -7,7 +7,7 @@ bed, its bending kept in the layers).
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 
-from aicad.cards._core import Source
+from aicad.cards import Source
 
 PILKEY_SHOULDER = Source("Pilkey, Formulas for Stress, Strain, and Structural Matrices, 2nd ed. (2005), via "
                          "AMESweb's shoulder fillets in a stepped flat bar", "bending: Kt = C1 + C2(2h/D) + "

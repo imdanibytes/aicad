@@ -20,8 +20,8 @@ import pytest
 pytestmark = pytest.mark.crash
 
 ENTRY = "OCCT-050"
-GUARD = ("src/aicad/kernel/sketch.py:_check_far (a sketch past parts.data.SIZE_LIMIT is refused) and "
-         "parts.data.check_size")
+GUARD = ("src/aicad/kernel/sketch.py:_check_far (a sketch past parts.bought.SIZE_LIMIT is refused) and "
+         "parts.bought.check_size")
 
 # On macOS route fatal signals straight to _exit(signum): the child exits with the signal's number instead of opening
 # a crash report dialog.

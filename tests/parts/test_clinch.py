@@ -10,7 +10,7 @@ from aicad.library.catalogue_search import lookup
 from aicad.hole.checks import min_engagement
 from aicad.kernel.fab_bom import bom_rows
 from aicad.parts import CLINCH_NUTS, STANDOFFS, ClinchNut, Standoff, clinch, sheet_findings
-from aicad.parts.data import PartError
+from aicad.parts.bought import PartError
 from aicad.profile import Profile
 
 SHEET = Profile(process="sheet", material="steel")

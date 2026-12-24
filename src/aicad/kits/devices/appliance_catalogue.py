@@ -12,10 +12,10 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass, field
 from typing import ClassVar
 
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.core.units import is_number, value_text
 from aicad.errors import caller_source
-from aicad.parts.data import PartError
+from aicad.parts.bought import PartError
 from aicad.kits.devices.device_catalogue import _ElecSpec
 from aicad.kits.devices.mains_catalogue import _get
 from aicad.kits.wiring.device_sockets import Socket

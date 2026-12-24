@@ -1,4 +1,4 @@
-"""Property-based fuzz of the virtual-work statics (engine spec §4's E5 fuzz, `aicad.mechanism.statics`):
+"""Property-based fuzz of the virtual-work statics (engine spec §4's E5 fuzz, `aicad.kits.mech.statics`):
 
 - a statically balanced mechanism (a bar and a zero-free-length spring, k a b = m g r) has no residual at any pose
   where the spring is taut, and is read slack (no force, not taut) where it is shorter than its free length;
@@ -23,7 +23,7 @@ from aicad import build
 from aicad.core.units import N
 from aicad.kernel.mass import MassReader
 from aicad.mechanism import Coordinate
-from aicad.mechanism.statics import G, stencil, turn_rate
+from aicad.kits.mech.statics import G, stencil, turn_rate
 from aicad.profile import Profile
 from aicad.structure.holds import Load
 

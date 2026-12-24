@@ -1,5 +1,5 @@
 """OCCT-050's guards (batch 10, fuzz B21): OpenCascade segfaults making a face on a small circle 1e200mm out
-(`tests/occt/test_occt_050.py`). The kernel refuses any sketch past `parts.data.SIZE_LIMIT` (a kilometre) before
+(`tests/occt/test_occt_050.py`). The kernel refuses any sketch past `parts.bought.SIZE_LIMIT` (a kilometre) before
 OpenCascade sees it, and the bought parts refuse their lengths past it at the user's line."""
 import math
 
@@ -10,7 +10,7 @@ from aicad.core.units import UnitError
 from aicad.kits.mech import BallScrew
 from aicad.parts import PartError
 from aicad.kits.cnc import DragChain, Extrusion
-from aicad.parts.data import SIZE_LIMIT
+from aicad.parts.bought import SIZE_LIMIT
 
 
 def _disc_at(x: float):

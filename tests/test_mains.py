@@ -218,7 +218,7 @@ def test_cable_pe_refusals():
 
 def test_part_refusals():
     from aicad.kits.devices import IecInlet
-    from aicad.parts.data import PartError
+    from aicad.parts.bought import PartError
 
     with pytest.raises(PartError, match="over its own"):
         IecInlet(fuse="LF218_T10A", spec=__import__("dataclasses").replace(

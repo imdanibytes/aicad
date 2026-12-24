@@ -7,3 +7,9 @@ name = "grow_weld"
 page = "aicad.kits.weld.tube_rules:grow_text"
 summary = "a grown weldment: refused for now (grow-process), and what to grow instead"
 resource = "a grown weldment: refused for now (grow-process), and what to grow instead (the text of aicad help grow_weld)"
+
+[[topic]]
+name = "weld_frames"
+page = "aicad.kits.weld.weld_frame:frames_text"
+summary = "welded tube frames: weld.frame_checks, their strength, fatigue and stiffness"
+resource = "welded tube frames: weld.frame_checks, their strength, fatigue and stiffness (the text of aicad help weld_frames)"

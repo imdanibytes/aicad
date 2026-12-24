@@ -18,7 +18,7 @@ from aicad.fastener import washer as washer_spec
 from aicad.fastener.stud import parse_stud
 from aicad.parts.nut_data import NutSpec, StudSpec, WasherSpec
 from aicad.parts import grip_rules as gr
-from aicad.parts.data import PartError, check_size
+from aicad.parts.bought import PartError, check_size
 
 # a cross recess's diameter m by its size (ISO 4757 type H), mm: typical, the recess gauges' (no table read)
 CROSS_M = {0: 1.9, 1: 3.1, 2: 4.9, 3: 6.9, 4: 9.4}

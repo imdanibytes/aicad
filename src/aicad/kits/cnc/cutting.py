@@ -12,7 +12,7 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 from dataclasses import dataclass
 
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.core.graph import ModelError
 from aicad.core.units import Quantity, force_text, require, value_text
 from aicad.core.units import rpm as RPM

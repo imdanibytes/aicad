@@ -9,7 +9,7 @@ names none is refused. Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 from dataclasses import dataclass
 
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.checks import Declaration, Measured, declares, short_name
 from aicad.core.part import Part, PartPattern, export_target
 from aicad.core.units import Quantity, is_number, mm, value_text

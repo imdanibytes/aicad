@@ -88,7 +88,7 @@ def _bearing_spec(part):
 
 def _pin_spec(part):
     """A catalogue part's own class on its round (a dowel pin's m6 or h8: `DowelPinSpec.fit`), None for none."""
-    from aicad.parts.pin_data import DowelPinSpec
+    from aicad.parts import DowelPinSpec
 
     spec = optional(part, "spec")
     return spec if isinstance(spec, DowelPinSpec) else None
@@ -96,7 +96,7 @@ def _pin_spec(part):
 
 def _seal_spec(part):
     """A lip seal's spec (`aicad.parts.LipSeal`, hardware spec §5), else None."""
-    from aicad.parts.gearbox_data import LipSealSpec
+    from aicad.parts import LipSealSpec
 
     spec = optional(part, "spec")
     return spec if isinstance(spec, LipSealSpec) else None

@@ -1,5 +1,5 @@
 """A welded frame's stiffness and strength (the bicycle's finding 4): the weld kit's tubes read as a space frame
-(`aicad.structure.space_frame`) and loaded, `weld.frame_checks(self, holds=, cases=)`.
+(`aicad.kits.weld.space_frame`) and loaded, `weld.frame_checks(self, holds=, cases=)`.
 
 **The model** (`tube_frame`). Each tube of the assembly's weld joints is a run of round beams along its centreline,
 its straight legs and a chord across each bend, split at every point a joint, a load or a hold reaches it; its
@@ -45,7 +45,7 @@ import dataclasses
 import itertools
 import math
 
-from aicad.cards._core import Source, sourced
+from aicad.cards import Source, sourced
 from aicad.core.declaration import moved as _moved_to
 from aicad.core.part import Assembly, Part
 from aicad.core.units import Quantity, deg, mm, require, value_text
@@ -320,7 +320,7 @@ def tube_frame(assembly: Assembly, points=(), source=None) -> TubeFrame:
     """`assembly`'s weld joints as a `TubeFrame`, with stations at `points` ((point, on) pairs: a load's or hold's,
     on a tube, a welded part or None for the nearest tube)."""
     from aicad.kits import weld
-    from aicad.structure.space_frame import SpaceFrame
+    from aicad.kits.weld.space_frame import SpaceFrame
 
     joints = weld.joints_of(assembly)
     if not joints:
@@ -587,7 +587,7 @@ def frame_checks(assembly: Assembly, *, holds, cases: dict, fatigue=(), stiffnes
 
     held = {}
     for k, h in enumerate(holds):
-        from aicad.structure.space_frame import dofs_of
+        from aicad.kits.weld.space_frame import dofs_of
 
         try:
             dofs = dofs_of(h.fix)
@@ -704,7 +704,7 @@ def frame_checks(assembly: Assembly, *, holds, cases: dict, fatigue=(), stiffnes
 
 
 def stress_range_of(a, b, m, end, offset):
-    from aicad.structure.space_frame import stress_range
+    from aicad.kits.weld.space_frame import stress_range
 
     return stress_range(a, b, m, end, offset)
 
@@ -859,3 +859,17 @@ def _frequency_check(fr: Frequency, sol, source):
     return check_of(f"frame {fr.case}: first vertical frequency", hz >= floor, Quantity(hz, "frequency"),
                     f">= {floor:g}Hz", f"{hz:.3g}Hz is under {floor:g}Hz: a deeper or stiffer frame, or a comfort "
                     f"check (EN 1990 A2.4.3.2)", note)
+
+
+def frames_text() -> str:
+    """`aicad help weld_frames`."""
+    return "\n".join((
+        "Welded tube frames: weld.frame_checks",
+        "",
+        "  A frame of round tubes welded rigidly, a space frame of Timoshenko beams on the solver holds_ok uses: each",
+        "  tube's stresses read at its ends, a branch's at its weld's toe (the run's radius in).",
+        "  weld.frame_checks(self, holds=[weld.Hold(...)], cases={name: [weld.FrameLoad(...)]},",
+        "  fatigue=[weld.Cycles((a, b), n)], stiffness=[weld.Stiffness(case, at=)]): each case's tubes against yield,",
+        "  each stress range against a fillet weld's FAT 71 (EN 1993-1-9, slope 3) at a welded end and the tube's S-N",
+        "  line elsewhere, a point's stiffness; weld.pedalling(bb, axle) is ISO 4210-6's pedalling test (the bicycle).",
+        "  Nominal stresses: no joint's flexibility or hot-spot factor."))

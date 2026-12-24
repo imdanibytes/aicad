@@ -13,8 +13,8 @@ from typing import ClassVar
 
 from aicad.cards._core import Source, sourced
 from aicad.core.units import Quantity, mm
-from aicad.parts.data import _BoughtIn, _refuse
-from aicad.parts.data import _key
+from aicad.parts.bought import BoughtIn, refuse
+from aicad.parts.bought import _key
 
 _DAY = "read 2026-10-28 (hardware spec §3)"
 
@@ -55,7 +55,7 @@ def _s(v: float, src: Source):
 
 
 @dataclass(frozen=True, repr=False)
-class DowelPinSpec(_BoughtIn):
+class DowelPinSpec(BoughtIn):
     """A parallel (dowel) pin: `standard` ("ISO 8734", hardened, type A; "ISO 2338", unhardened), its diameter `d` to
     ISO 286 class `fit` (m6; ISO 2338's h8 too), each end's chamfer `c`, its stock `lengths` (mm)."""
 
@@ -144,7 +144,7 @@ def dowel_pin(name: str = "ISO 8734 6") -> DowelPinSpec:
     if key is not None and key not in found and key.startswith("ISO 2338") and len(key.split()) == 3:
         key += " M6"  # "ISO 2338 6": the m6 pin
     if key not in found:
-        _refuse("DowelPin", name, "ISO 8734 1 to 20 (hardened, m6), ISO 2338 1 to 20 m6 or h8 (as 'ISO 2338 6 h8')",
+        refuse("DowelPin", name, "ISO 8734 1 to 20 (hardened, m6), ISO 2338 1 to 20 m6 or h8 (as 'ISO 2338 6 h8')",
                 "DowelPin(spec=DowelPinSpec(...))")
     return found[key]
 

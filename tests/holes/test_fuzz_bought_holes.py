@@ -38,7 +38,7 @@ from aicad.kits.cnc import Board, Bracket, Extrusion, TNut, board_data
 from aicad.kits.cnc import frame_data
 from aicad.kits.mech.catalogue import data
 from aicad.parts import Foot, foot_data
-from aicad.parts.data import HEAD_MARGIN
+from aicad.parts.bought import HEAD_MARGIN
 from aicad.kits.cnc.frame_data import NUT_FREE, TAP_DEPTH
 
 TOL = 1e-6  # the kernel's FIT_TOL: a fit at its limit to within float noise passes

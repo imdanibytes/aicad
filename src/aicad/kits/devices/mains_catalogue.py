@@ -9,12 +9,12 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass, field
 from typing import ClassVar
 
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.core.pins import Pin
 from aicad.core.units import is_number, value_text
 from aicad.errors import caller_source
-from aicad.parts.data import PartError, _refuse
-from aicad.parts.data import pin_source
+from aicad.parts.bought import PartError, refuse
+from aicad.parts.bought import pin_source
 from aicad.kits.devices.device_catalogue import _ElecSpec
 from aicad.kits.wiring.device_sockets import Socket
 
@@ -300,7 +300,7 @@ def button_pins(spec: "ButtonSpec") -> tuple:
 def _get(table: dict, kind: str, name, example: str):
     key = name.strip().upper() if isinstance(name, str) else None
     if key not in table:
-        _refuse(kind, name, ", ".join(table) + f" (aicad catalog {kind.lower()})", example)
+        refuse(kind, name, ", ".join(table) + f" (aicad catalog {kind.lower()})", example)
     return table[key]
 
 

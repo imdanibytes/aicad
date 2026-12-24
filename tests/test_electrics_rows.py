@@ -9,7 +9,7 @@ from aicad.library.catalogue_search import lookup
 from aicad.cli import main
 from aicad.cards._core import Source
 from aicad.core.units import V, mm
-from aicad.parts.data import PartError
+from aicad.parts.bought import PartError
 from aicad.kits.devices.device_catalogue import (
     CONTROLLERS,
     DRIVERS,

@@ -1,7 +1,6 @@
 """Frame strength for printed machines (E1): loads and supports (`Load`, `Support`), the load-path check `holds`,
 the printed materials' allowables (`data`), section properties (`sections`) and the frame solver (`frame`); R1: a
-machine's weight over its rated feet, `feet_ok`; a space frame of round tubes (`space_frame`: the weld kit's
-`weld.frame_checks`); E6: the deflection at any point under a stated load, `stiffness_ok` (`cnc.tip_ok` its
+machine's weight over its rated feet, `feet_ok`; E6: the deflection at any point under a stated load, `stiffness_ok` (`cnc.tip_ok` its
 machine-tool case). The kernel measures them (`aicad.structure.kernel.structure_measured`,
 `aicad.structure.kernel.feet_measured`). `aicad help structure` explains it all.
 

@@ -18,7 +18,8 @@ from aicad.kits.cnc import Board, Bracket, board_data
 from aicad.kits.cnc import frame_data
 from aicad.kits.mech.catalogue import data
 from aicad.parts import Foot, foot_data
-from aicad.parts.data import _maker_holes, _plain, _screw_hardware
+from aicad.cards import plain
+from aicad.parts.bought import maker_holes, screw_hardware
 
 
 def test_a_stated_hole_keeps_its_screw_and_says_it_is_the_makers():
@@ -163,19 +164,19 @@ def test_any_screw_thinner_than_a_stated_hole_passes_and_a_thicker_one_is_named(
 
 
 def test_the_maker_hole_helper_states_the_hole_for_the_specs_screw_or_stays_bare():
-    """`_maker_holes(screw, d, cbore)`: the stated hole for a spec's screw (its Sourced numbers read plain), a bare
+    """`maker_holes(screw, d, cbore)`: the stated hole for a spec's screw (its Sourced numbers read plain), a bare
     diameter when the spec names no screw."""
     s = foot_data.KEYSTONE_FEET["720"]
-    stated = _maker_holes(s.screw, s.hole_d, (s.cb_d, s.cb_depth))
-    assert stated.fit == "stated" and stated.item is M3 and stated.bore_d == _plain(s.hole_d)
-    assert stated.seat == "counterbore" and stated.seat_length == _plain(s.cb_depth)
-    assert str(_maker_holes(M4, 5 * mm)) == "hole.clearance(M4, d=5*mm)"
-    bare = _maker_holes(None, s.hole_d, (s.cb_d, s.cb_depth))
+    stated = maker_holes(s.screw, s.hole_d, (s.cb_d, s.cb_depth))
+    assert stated.fit == "stated" and stated.item is M3 and stated.bore_d == plain(s.hole_d)
+    assert stated.seat == "counterbore" and stated.seat_length == plain(s.cb_depth)
+    assert str(maker_holes(M4, 5 * mm)) == "hole.clearance(M4, d=5*mm)"
+    bare = maker_holes(None, s.hole_d, (s.cb_d, s.cb_depth))
     assert not hasattr(bare, "fit") and bare.value == pytest.approx(s.hole_d.value)
 
 
 def test_the_hardware_helper_is_the_port_kwargs_for_a_screw():
-    assert _screw_hardware(M4) == {"hardware": M4} and _screw_hardware(None) == {}
+    assert screw_hardware(M4) == {"hardware": M4} and screw_hardware(None) == {}
 
 
 def _no_screw_foot():
@@ -383,8 +384,8 @@ def test_the_your_own_lines_for_a_board_and_a_foot_show_the_screw(capsys, query,
     (EndSupport, screw_data.FK10, "holes", "screws"),
 ])
 def test_a_spec_naming_no_screw_draws_bare_holes_at_every_site(part, spec, holes, port):
-    """R1 review T1-I2: every bought part draws its holes through `_maker_holes` and its port through
-    `_screw_hardware`: a spec of your own with no `screw` gets a bare hole and a port with no hardware, whichever
+    """R1 review T1-I2: every bought part draws its holes through `maker_holes` and its port through
+    `screw_hardware`: a spec of your own with no `screw` gets a bare hole and a port with no hardware, whichever
     part it is; screw_fits and reach then name the spec's field (the one test of the helpers' use at each site)."""
     built = part(spec=dataclasses.replace(spec, screw=None)).record()
     made = getattr(built, holes)
@@ -420,7 +421,7 @@ def test_a_housed_bearing_and_a_shaft_support_screw_down_onto_a_tapped_plate(mak
     foot's, the base plate's), both pass."""
     class Mounted(Assembly):
         def build(self):
-            self.plate = _tapped_plate(screw, _plain(pitch))
+            self.plate = _tapped_plate(screw, plain(pitch))
             self.block = make()
 
         def checks(self):
@@ -439,7 +440,7 @@ def test_a_kp08s_screw_length_is_said_to_run_its_envelope_not_its_foot(length):
     Its pass and its failure's stock length say the length is the envelope's; a KFL08 (its flange drawn) says not."""
     class Mounted(Assembly):
         def build(self):
-            self.plate = _tapped_plate(M4, _plain(data.KP08.hole_pitch))
+            self.plate = _tapped_plate(M4, plain(data.KP08.hole_pitch))
             self.block = PillowBlock("KP08")
 
         def checks(self):
@@ -451,7 +452,7 @@ def test_a_kp08s_screw_length_is_said_to_run_its_envelope_not_its_foot(length):
 
     class Flanged(Mounted):
         def build(self):
-            self.plate = _tapped_plate(M4, _plain(data.KFL08.hole_pitch))
+            self.plate = _tapped_plate(M4, plain(data.KFL08.hole_pitch))
             self.block = PillowBlock("KFL08")
 
     [c] = build(Flanged()).checks

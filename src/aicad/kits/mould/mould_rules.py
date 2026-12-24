@@ -5,7 +5,7 @@ the project's `[mould]` section is where they go.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from aicad import materials as registry
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.core.grow_types import GrowRules
 from aicad.kits.formed.mould import mould_of
 from aicad.kits.mould.mould_materials import ELASTOMER

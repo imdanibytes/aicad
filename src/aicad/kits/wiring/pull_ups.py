@@ -19,7 +19,7 @@ imported reads the same figure.
 Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass
 
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.core.part import port_origin
 from aicad.core.part_fields import optional
 from aicad.core.units import Quantity

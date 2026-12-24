@@ -28,7 +28,7 @@ from aicad.analysis.field_mesh import Field
 from aicad.analysis.kernel.part_mesh import part_mesh
 from aicad.analysis.march import Stage, march
 from aicad.analysis.program import Program, ProgramError
-from aicad.analysis.mesh_geometry import cell_shapes, face_centres, face_vectors
+from aicad.kits.flow.mesh_geometry import cell_shapes, face_centres, face_vectors
 from aicad.core.graph import ModelError
 from aicad.kits import flow, fluid
 from aicad.kits.flow import coupled

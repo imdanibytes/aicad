@@ -448,7 +448,7 @@ def pilot(screw: Bolt, kind: str, material: str | None = None, wall: Quantity | 
         if not wall.value > 0:
             raise HoleError(f"hole.pilot wall is the nominal wall the boss stands on, more than 0mm, got {wall}",
                             source=source)
-    from aicad.parts.data import PartError
+    from aicad.parts.bought import PartError
     from aicad.parts.plastic_screw_data import EJOT_PT, IRWIN_PT, PlasticScrew, boss
 
     forming_table = kind == "forming" and (material is not None or isinstance(bolt, PlasticScrew))
@@ -491,7 +491,7 @@ def clinch(item) -> HoleSpec:
     least distance from the hole's centreline to an edge or a bend, a sheet too hard. Press the fastener in as a part
     (`ClinchNut`, `Standoff`): a screw is driven into its thread, which the fab pack finds as into a tap."""
     from aicad.parts.clinch_data import ClinchSpec, clinch as find
-    from aicad.parts.data import PartError
+    from aicad.parts.bought import PartError
 
     source = caller_source()
     try:

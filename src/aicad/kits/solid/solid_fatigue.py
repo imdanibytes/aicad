@@ -8,7 +8,7 @@ from itertools import combinations
 
 import numpy as np
 
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.analysis.elements import von_mises
 
 VDI_2230 = Source("VDI 2230 part 1", "the fatigue amplitude of a screw rolled before it is hardened, on its stress area: "

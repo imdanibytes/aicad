@@ -12,7 +12,7 @@ from scipy.spatial import cKDTree
 
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.field_mesh import FieldMesh
-from aicad.analysis.mesh_geometry import cell_shapes
+from aicad.kits.flow.mesh_geometry import cell_shapes
 from aicad.kits.flow.transfer import MeshFollower
 
 

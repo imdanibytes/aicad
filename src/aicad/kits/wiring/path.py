@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.core.sources import Factor
 
 TURN_TOL = 1e-9   # rad: a planar word's turn this close to 180deg (or to 0) is taken as it

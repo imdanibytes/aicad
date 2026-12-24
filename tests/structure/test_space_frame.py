@@ -1,11 +1,11 @@
-"""A space frame of round tubes (`aicad.structure.space_frame`, the bicycle's finding 4): a cantilever tube against
+"""A space frame of round tubes (`aicad.kits.weld.space_frame`, the bicycle's finding 4): a cantilever tube against
 PL³/3EI, a two-member L-frame against its hand solution, the fibres' stresses, and the forces read in from an end."""
 import math
 
 import numpy as np
 import pytest
 
-from aicad.structure.space_frame import SpaceFrame, TubeSection, dofs_of, stress_range
+from aicad.kits.weld.space_frame import SpaceFrame, TubeSection, dofs_of, stress_range
 
 E, G = 190000.0, 190000.0 / 2.58
 D, T = 28.575, 0.889  # 1-1/8 x .035in

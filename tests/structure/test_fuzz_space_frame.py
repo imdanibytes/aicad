@@ -1,4 +1,4 @@
-"""Property-based fuzz of the space frame of tubes (`aicad.structure.space_frame`) and the weld kit's frame checks
+"""Property-based fuzz of the space frame of tubes (`aicad.kits.weld.space_frame`) and the weld kit's frame checks
 (`weld.frame_checks`): over random frames of tubes and random loads,
 
 - the reactions and the loads add to nothing, forces and moments about the origin (equilibrium);
@@ -17,7 +17,7 @@ from hypothesis import strategies as st
 from aicad import Assembly, N, mm
 from aicad.kits import weld
 from aicad.profile import Profile, using
-from aicad.structure.space_frame import SpaceFrame
+from aicad.kits.weld.space_frame import SpaceFrame
 
 E, G = 190000.0, 190000.0 / 2.58
 coords = st.floats(-400, 400)

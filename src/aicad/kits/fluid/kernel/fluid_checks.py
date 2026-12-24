@@ -834,8 +834,8 @@ def _thread_on(built: Built, face):
     """`(spec, external)` of the thread a face of `built`'s placed body belongs to (a `Thread`'s core, flank or
     lead-in, a tapped `Holes` feature's wall; never a thread's end face), else None."""
     from aicad.core.features import Holes
-    from aicad.thread.feature import Thread
-    from aicad.thread.spec import thread_of
+    from aicad.thread import Thread
+    from aicad.thread import thread_of
 
     for tag in built.body.table.faces.get(FaceKey(face), ()):
         feature = tag.feature

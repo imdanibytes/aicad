@@ -9,7 +9,7 @@ Each panel part's origin is the panel's outer face at its hole's (or cut-out's) 
 placed onto a panel with `.at(...)` turned so +z faces out, its body behind the panel along -z.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.catalog import M3, M5, PanelPart
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder, Extrude, Holes
@@ -21,8 +21,8 @@ from aicad.core.units import A, Length, Quantity, V, mm
 from aicad.core.xyz import xyz
 from aicad.errors import caller_source
 from aicad.hole import clearance
-from aicad.parts.data import PartError
-from aicad.parts.data import pin_source
+from aicad.parts.bought import PartError
+from aicad.parts.bought import pin_source
 from aicad.kits.devices.mains_catalogue import (
     COIL_LIMITS,
     EN_60715,

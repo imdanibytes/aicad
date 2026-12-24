@@ -4,7 +4,7 @@ a `PressureGauge`. Each is a bought part (`process = "none"`), its body a simple
 ports where water and wires meet it: `inlet`/`outlet`/`port` frames on its fluid connections (their thread in the
 row), and for the electrical ones `line` (a load's `Power.into` at its row's volts and watts, or a switch's
 pass-through `line` to `load`, rated its contact's amps, as `MainsButton`'s). Pure Python."""
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder
 from aicad.core.part import Part
@@ -12,7 +12,7 @@ from aicad.core.pins import Pin
 from aicad.core.power import Power
 from aicad.core.units import A, V, W, mm
 from aicad.errors import caller_source
-from aicad.parts.data import PartError, pin_source
+from aicad.parts.bought import PartError, pin_source
 from aicad.kits.devices.appliance_catalogue import (
     APPLIANCE_SOCKETS, TAB_63, GaugeSpec, HeaterSpec, PressurestatSpec, PumpSpec, ThermostatSpec, ValveSpec, gauge,
     heater, pressurestat, pump, thermostat, valve,

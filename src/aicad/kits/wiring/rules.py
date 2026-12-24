@@ -4,7 +4,7 @@ maker's guaranteed life, and the catalogue chain or cable that passes. Pure Pyth
 import math
 from dataclasses import dataclass
 
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.core.sources import Factor
 
 IGUS_FILL = Source("igus e-chain wiki, filling rule", "round electrical cables: at least 10% clearance all round, "

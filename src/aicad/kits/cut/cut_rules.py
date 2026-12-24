@@ -6,7 +6,7 @@ The figures are the common job-shop ones (a fibre laser of 3 to 6kW, an abrasive
 105A), written from memory of the cutting guides and machine makers' charts, not read for this: each Source says so.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.core.grow_types import GrowRules
 from aicad.errors import AicadError
 from aicad.process import strengths_of

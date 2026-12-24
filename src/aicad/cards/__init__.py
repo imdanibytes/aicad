@@ -9,14 +9,14 @@ from importlib.util import find_spec
 
 from aicad.cards._core import (CARD_MODULES, CARDS, ROLE_KINDS, SOURCE_KINDS, Card, CardError, Convention, Measure,
                                Outcome, Role, Rule, Source, Sourced, Spec, at_least, at_most, broken_modules,
-                               card_index, equal, find_cards, get_card, register_card, rule, sourced, within)
+                               card_index, equal, find_cards, get_card, plain, register_card, rule, sourced, within)
 from aicad.cards._describe import Helper, card_data, card_entry, spec_call, spec_class, spec_groups, spec_helpers
 
 __all__ = [
     "CARDS", "CARD_MODULES", "ROLE_KINDS", "SOURCE_KINDS", "Card", "CardError", "Convention", "Helper", "Measure",
     "Outcome", "Role", "Rule", "Source", "Sourced", "Spec", "at_least", "at_most", "broken_modules", "card_data",
-    "card_entry", "card_index", "equal", "find_cards", "get_card", "register_card", "rule", "sourced", "spec_call",
-    "spec_class", "spec_groups", "spec_helpers", "within",
+    "card_entry", "card_index", "equal", "find_cards", "get_card", "plain", "register_card", "rule", "sourced",
+    "spec_call", "spec_class", "spec_groups", "spec_helpers", "within",
 ]
 
 

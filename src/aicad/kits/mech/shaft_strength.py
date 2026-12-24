@@ -23,7 +23,7 @@ bearing, the deflection and slope at each gear. The twist: T / GJ integrated bet
 import math
 from dataclasses import dataclass, field
 
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.kits.mech.spec import GearError
 
 _FROM_MEMORY = ("from memory of the standard: the cloud network blocks DIN's and Beuth's sites and no open source "

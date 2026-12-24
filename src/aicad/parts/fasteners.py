@@ -14,7 +14,8 @@ from aicad.core.units import Length, Quantity, SignedLength, mm, value_text
 from aicad.core.graph import ModelError
 from aicad.errors import caller_source
 from aicad.parts import grip_rules as gr
-from aicad.parts.data import PartError, _plain, check_size
+from aicad.cards._core import plain
+from aicad.parts.bought import PartError, check_size
 from aicad import fastener
 from aicad.catalog import Bolt
 from aicad.fastener import FastenerError
@@ -45,9 +46,9 @@ class ShoulderBolt(_Fastener):
 
     def build(self):
         s = self.spec
-        self.socket_head = Cylinder(_plain(s.dk) / 2, _plain(s.k)).at(0 * mm, 0 * mm, -_plain(s.k))
-        self.shoulder = Cylinder(_plain(s.shoulder) / 2, self.length).at(0 * mm, 0 * mm, 0 * mm)
-        self.thread = Cylinder(s.thread.d / 2, _plain(s.thread_length)).at(0 * mm, 0 * mm, self.length)
+        self.socket_head = Cylinder(plain(s.dk) / 2, plain(s.k)).at(0 * mm, 0 * mm, -plain(s.k))
+        self.shoulder = Cylinder(plain(s.shoulder) / 2, self.length).at(0 * mm, 0 * mm, 0 * mm)
+        self.thread = Cylinder(s.thread.d / 2, plain(s.thread_length)).at(0 * mm, 0 * mm, self.length)
         self.ports_on_axis()
         self.seat_frame = Datum.frame(at=(0 * mm, 0 * mm, self.length), normal="+z")
         self.port("seat", self.seat_frame)
@@ -75,10 +76,10 @@ class ChicagoScrew(_Fastener):
 
     def build(self):
         s = self.spec
-        h = _plain(s.head_h)
-        self.barrel_head = Cylinder(_plain(s.head_d) / 2, h).at(0 * mm, 0 * mm, -h)
-        self.post = Cylinder(_plain(s.barrel) / 2, self.length).at(0 * mm, 0 * mm, 0 * mm)
-        self.screw_head = Cylinder(_plain(s.head_d) / 2, h).at(0 * mm, 0 * mm, self.length)
+        h = plain(s.head_h)
+        self.barrel_head = Cylinder(plain(s.head_d) / 2, h).at(0 * mm, 0 * mm, -h)
+        self.post = Cylinder(plain(s.barrel) / 2, self.length).at(0 * mm, 0 * mm, 0 * mm)
+        self.screw_head = Cylinder(plain(s.head_d) / 2, h).at(0 * mm, 0 * mm, self.length)
         self.ports_on_axis()
 
 
@@ -95,8 +96,8 @@ class SolidRivet(_Fastener):
 
     def build(self):
         s = self.spec
-        self.rivet_head = Cylinder(_plain(s.dk) / 2, _plain(s.k)).at(0 * mm, 0 * mm, -_plain(s.k))
-        self.shank = Cylinder(_plain(s.d) / 2, self.length).at(0 * mm, 0 * mm, 0 * mm)
+        self.rivet_head = Cylinder(plain(s.dk) / 2, plain(s.k)).at(0 * mm, 0 * mm, -plain(s.k))
+        self.shank = Cylinder(plain(s.d) / 2, self.length).at(0 * mm, 0 * mm, 0 * mm)
         self.ports_on_axis()
 
 
@@ -114,8 +115,8 @@ class BlindRivet(_Fastener):
 
     def build(self):
         s = self.spec
-        self.rivet_head = Cylinder(_plain(s.dk) / 2, _plain(s.k)).at(0 * mm, 0 * mm, -_plain(s.k))
-        self.body = Cylinder(_plain(s.d) / 2, self.length).at(0 * mm, 0 * mm, 0 * mm)
+        self.rivet_head = Cylinder(plain(s.dk) / 2, plain(s.k)).at(0 * mm, 0 * mm, -plain(s.k))
+        self.body = Cylinder(plain(s.d) / 2, self.length).at(0 * mm, 0 * mm, 0 * mm)
         self.ports_on_axis()
 
 
@@ -142,7 +143,7 @@ class Sleeve(_Hardware):
 
     def build(self):
         s = self.spec
-        self.tube = Cylinder(_plain(s.od) / 2, self.length)
+        self.tube = Cylinder(plain(s.od) / 2, self.length)
         self.bore = Holes(s.bore * mm).through(self.tube.top)
         self.port("bottom", self.tube.bottom, hardware=s)
         self.port("top", self.tube.top)

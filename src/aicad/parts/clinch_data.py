@@ -16,7 +16,7 @@ from typing import ClassVar
 from aicad.cards._core import Source, sourced
 from aicad.catalog import M3, M4, M5, Bolt
 from aicad.core.units import Quantity, mm
-from aicad.parts.data import _BoughtIn, _refuse
+from aicad.parts.bought import BoughtIn, refuse
 
 _DAY = "read 2026-10-28 (hardware spec §5)"
 
@@ -67,7 +67,7 @@ def _s(v: float, src: Source):
 
 
 @dataclass(frozen=True, repr=False)
-class ClinchSpec(_BoughtIn):
+class ClinchSpec(BoughtIn):
     """A PEM self-clinching fastener: `type` ("CLS", "CLSS", "SO", "BSO", "TSO"), the `bolt` its thread takes (a
     catalog `Bolt`), the sheet's `hole` (+0.08/0), the least sheet `min_sheet` it clinches in, the least distance
     `edge` from the hole's centreline to the sheet's edge, its clinching shank `shank_d` (C) across and `shank` (A)
@@ -218,7 +218,7 @@ def clinch(name) -> ClinchSpec:
     key = _key(name)
     found = {_key(k): v for k, v in CLINCH.items()}
     if key not in found:
-        _refuse("PEM clinch hardware", name, f"the nuts {', '.join(CLINCH_NUTS)} and the standoffs SO-M3-<L>, "
+        refuse("PEM clinch hardware", name, f"the nuts {', '.join(CLINCH_NUTS)} and the standoffs SO-M3-<L>, "
                 "BSO-M3-<L>, TSO-M3-<L> (and M4, M5) at PEM's lengths", "ClinchNut(spec=ClinchSpec(...))")
     return found[key]
 

@@ -113,7 +113,8 @@ def _boss_sink(node, profile) -> list[Diagnostic]:
     from aicad.core.features import Holes
     from aicad.diagnostics import INFO
     from aicad.hole.kernel.hole_checks import Rays, _outline, _radial_wall, _through_depth, hole_axes
-    from aicad.parts.plastic_screw_data import SINK, SINK_SHARE, sinks
+    from aicad.parts import SINK_SHARE, sinks
+    from aicad.parts.plastic_screw_data import SINK
     from aicad.process import print_direction_of, process_of
     from aicad.refs.tags import Tag
 

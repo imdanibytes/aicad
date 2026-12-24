@@ -27,7 +27,7 @@ gives still says it is unread, as aicad's rule for unread values asks."""
 import math
 from dataclasses import dataclass, field
 
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.core.datums import Datum
 from aicad.core.features import Extrude
 from aicad.core.part import Part

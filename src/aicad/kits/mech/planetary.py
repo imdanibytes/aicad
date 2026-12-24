@@ -30,7 +30,7 @@ import math
 from dataclasses import dataclass
 
 from aicad.checks import declares
-from aicad.core.pattern import Pose
+from aicad.core.placement import Pose
 from aicad.core.units import Quantity, deg, is_number, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.mesh import CONTACT_MIN, KHK_DIFFERENCE, KHK_RING_TEETH, Mesh

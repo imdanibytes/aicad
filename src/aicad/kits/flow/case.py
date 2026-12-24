@@ -14,7 +14,7 @@ from scipy.spatial import cKDTree
 
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.field_mesh import Field, FieldMesh
-from aicad.analysis.mesh_geometry import cell_shapes, total
+from aicad.kits.flow.mesh_geometry import cell_shapes, total
 
 
 @dataclass(frozen=True)

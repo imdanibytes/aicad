@@ -7,7 +7,7 @@ model with a length, a count and a source, read from the connection graph and ne
   (`hole.checks.derived_length`), a `screw_fits` that covers it winning; one `ScrewRow` per joint and size.
 - `mount_screws`: each screwed clip's screw, as its mount says (`MountedBody.screws`), beside its `MountHole`. Clip
   screws stay out of the graph (the plan's Decision 6).
-- `supplied_rows`: what a bought part comes with (`_BoughtIn.supplied()`: a coupler's clamp screws, a foot's stud).
+- `supplied_rows`: what a bought part comes with (`BoughtIn.supplied()`: a coupler's clamp screws, a foot's stud).
 - `fasteners`: the rows merged by (standard, size, length, head), with the nuts and inserts they go into and a zero
   washers row."""
 from dataclasses import dataclass, field
@@ -466,7 +466,7 @@ def mount_screws(root) -> list[ScrewRow]:
 
 
 def supplied_rows(root) -> list:
-    """`(path, Supplied)` for what each bought part below `root` comes with (`_BoughtIn.supplied()`), in tree order."""
+    """`(path, Supplied)` for what each bought part below `root` comes with (`BoughtIn.supplied()`), in tree order."""
     out = []
     for node in _walk(root):
         spec = optional(node.part, "spec")

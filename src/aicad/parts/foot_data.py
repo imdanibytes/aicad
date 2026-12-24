@@ -10,7 +10,7 @@ from typing import ClassVar
 from aicad.cards._core import Source, sourced
 from aicad.catalog import M2_5, M3, M4, M5, M6, M8, Bolt
 from aicad.core.units import Quantity, kg, mm
-from aicad.parts.data import _BoughtIn, _refuse, _s
+from aicad.parts.bought import BoughtIn, each_sourced, refuse
 
 
 # --- sources -----------------------------------------------------------------------------------------------------------
@@ -43,7 +43,7 @@ BUMPON_UNRATED = Source("3M Bumpon product pages", "hardness and size; 'high loa
 
 
 @dataclass(frozen=True, repr=False)
-class FootSpec(_BoughtIn):
+class FootSpec(BoughtIn):
     """A bumper foot: `family` "dome", "cylinder" or "square" (a 3M Bumpon, self-adhesive: `d` across, `h` tall),
     "screw" (a Keystone recessed bumper: a `d` x `h` cylinder, a `cb_d` x `cb_depth` counterbore from its bottom for
     the head, a `hole_d` hole for its `screw`), "hemisphere" (a Sorbothane hemisphere, self-adhesive) or "stud" (a
@@ -81,12 +81,12 @@ class FootSpec(_BoughtIn):
     def supplied(self) -> tuple:
         """F1: a stud mount's threaded stud, part of it (its `screw`'s thread, into the part it holds); a screw foot's
         screw is bought apart and is not listed."""
-        from aicad.parts.data import Supplied, _spec_source
+        from aicad.parts.bought import Supplied, spec_source
 
         if self.family != "stud" or self.screw is None:
             return ()
         return (Supplied(f"{self.screw.name} stud, part of the {self.name}", 1,
-                         "its threaded stud, part of the mount", _spec_source(self, self.d)),)
+                         "its threaded stud, part of the mount", spec_source(self, self.d)),)
 
     def span(self) -> str:
         """`"6.35kg to 13.6kg"` or `"up to 54.6kg"`: its load window per foot, without its source (`feet_ok`'s
@@ -129,13 +129,13 @@ _BUMPON = {"SJ5382": ("dome", 6.4, 1.9), "SJ5302": ("dome", 7.9, 2.2), "SJ5306":
            "SJ5532": ("cylinder", 47.8, 16.8), "SJ5007": ("square", 10.4, 2.5), "SJ5008": ("square", 12.7, 3.0),
            "SJ5018": ("square", 12.7, 5.8), "SJ5023": ("square", 20.6, 7.6), "SJ5514": ("square", 20.6, 13.2),
            "SJ5705": ("square", 32.4, 6.4)}
-BUMPONS = {name: FootSpec(name, family, *_s((d, h), BUMPON)) for name, (family, d, h) in _BUMPON.items()}
+BUMPONS = {name: FootSpec(name, family, *each_sourced((d, h), BUMPON)) for name, (family, d, h) in _BUMPON.items()}
 _KEYSTONE = {"720": (12.7, 6.4, 6.4, 4.7, 3.2, M3), "721": (15.9, 7.9, 6.4, 4.7, 3.2, M3),
              "722": (18.2, 11.1, 6.4, 5.5, 3.2, M3), "723": (23.8, 9.5, 9.5, 5.5, 4.7, M4),
              "724": (17.4, 6.4, 8.7, 3.2, 3.9, M3), "725": (22.2, 7.9, 10.3, 4.7, 4.7, M4),
              "726": (27.0, 11.1, 11.9, 5.9, 5.1, M5), "727": (14.3, 9.5, 5.5, 4.7, 2.9, M2_5),
              "728": (19.1, 11.1, 6.7, 6.4, 3.8, M3), "729": (23.8, 15.9, 9.1, 8.3, 4.4, M4)}
-KEYSTONE_FEET = {n: FootSpec(n, "screw", *_s(v[:5], KEYSTONE), screw=v[5]) for n, v in _KEYSTONE.items()}
+KEYSTONE_FEET = {n: FootSpec(n, "screw", *each_sourced(v[:5], KEYSTONE), screw=v[5]) for n, v in _KEYSTONE.items()}
 # R1: rated feet. Sorbothane's hemispheres (diameter in inches, height half of it) at 50 and 70 duro, lb per foot
 _SORBOTHANE = {(1.5, 50): (7, 14), (1.75, 50): (12, 19), (2.0, 50): (17, 24), (2.25, 50): (31, 42),
                (2.5, 50): (45, 60), (1.5, 70): (14, 30), (1.75, 70): (15, 27), (2.0, 70): (25, 38),
@@ -151,9 +151,9 @@ def _sorbothane(d_in: float, duro: int, lo_lb: float, hi_lb: float) -> FootSpec:
 
 
 SORBOTHANE_FEET = {f.name: f for f in (_sorbothane(d, duro, lo, hi) for (d, duro), (lo, hi) in _SORBOTHANE.items())}
-NEWPORT_M_SA2_FT_70 = FootSpec("NEWPORT_M_SA2_FT_70", "stud", *_s((38.1, 25.4), NEWPORT_FOOT), screw=M6,
+NEWPORT_M_SA2_FT_70 = FootSpec("NEWPORT_M_SA2_FT_70", "stud", *each_sourced((38.1, 25.4), NEWPORT_FOOT), screw=M6,
                                load_min=sourced(8 * kg, NEWPORT_FOOT), load_max=sourced(12 * kg, NEWPORT_FOOT))
-RS_PRO_1264314 = FootSpec("RS_PRO_1264314", "stud", *_s((30, 30), RS_PRO_MOUNT), screw=M8,
+RS_PRO_1264314 = FootSpec("RS_PRO_1264314", "stud", *each_sourced((30, 30), RS_PRO_MOUNT), screw=M8,
                           load_max=sourced(54.56 * kg, RS_PRO_MOUNT))
 RATED_FEET = {**SORBOTHANE_FEET, NEWPORT_M_SA2_FT_70.name: NEWPORT_M_SA2_FT_70, RS_PRO_1264314.name: RS_PRO_1264314}
 globals().update(SORBOTHANE_FEET)  # SORBOTHANE_150_70 ... importable by name
@@ -168,7 +168,7 @@ def foot(name: str = "SJ5003") -> FootSpec:
     key = (name.strip().upper().replace("-", "_").replace(" ", "_").removeprefix("KEYSTONE").strip("_ ")
            if isinstance(name, str) else None)
     if key not in FEET:
-        _refuse("Foot", name, f"3M Bumpons {', '.join(BUMPONS)}, Keystone feet {', '.join(KEYSTONE_FEET)} and "
+        refuse("Foot", name, f"3M Bumpons {', '.join(BUMPONS)}, Keystone feet {', '.join(KEYSTONE_FEET)} and "
                 f"rated feet {', '.join(RATED_FEET)}", "Foot(spec=FootSpec(...))")
     return FEET[key]
 

@@ -16,13 +16,13 @@ import math
 from dataclasses import dataclass, field
 from typing import ClassVar
 
-from aicad.cards._core import Source, Sourced, sourced
+from aicad.cards import Source, Sourced, sourced
 from aicad.catalog import M3, M4, Bolt
 from aicad import fastener
 from aicad.core.sources import Factor
 from aicad.core.units import N, Hz, Quantity, deg, g, m, mm, require, rpm, s, value_text
 from aicad.errors import caller_source
-from aicad.parts.data import _BoughtIn, _refuse, _s, _span
+from aicad.parts.bought import BoughtIn, each_sourced, ranged, refuse
 
 CM2 = (10 * mm) ** 2  # an inertia's g·cm²
 
@@ -175,7 +175,7 @@ def _pd(teeth: int) -> Sourced:
 
 
 @dataclass(frozen=True, repr=False)
-class PulleySpec(_BoughtIn):
+class PulleySpec(BoughtIn):
     """A GT2 pulley (a driving sprocket): `teeth`, for a `belt` wide belt, a `bore`; its pitch diameter `pd` and tooth
     tips `od`; along its axis a hub (`hub_d` x `hub_l`, its two `grub` set screws `grub_z` from the hub's end, 90deg
     apart), a flange (`flange_d` x `flange_t`), the toothed `face`, a flange."""
@@ -228,10 +228,10 @@ class PulleySpec(_BoughtIn):
 
 def _pulley(teeth, belt, hub_d, hub_l, flange, grub, grub_z) -> PulleySpec:
     od = {16: 9.68, 20: 12.22}[teeth]
-    flange_d = _span(flange, *{16: (13, 14), 20: (16, 18)}[teeth], NOP_PULLEYS)
+    flange_d = ranged(flange, *{16: (13, 14), 20: (16, 18)}[teeth], NOP_PULLEYS)
     return PulleySpec(f"GT2_{teeth}T_{belt}", teeth, sourced(belt * mm, GT2_PROFILE), sourced(5 * mm, NOP_PULLEYS),
                       _pd(teeth), sourced(od * mm, MISUMI), sourced((belt + 1.0) * mm, MISUMI), flange_d,
-                      sourced(1.0 * mm, MISUMI), *_s((hub_d, hub_l), NOP_PULLEYS), sourced(grub_z * mm, NOP_PULLEYS),
+                      sourced(1.0 * mm, MISUMI), *each_sourced((hub_d, hub_l), NOP_PULLEYS), sourced(grub_z * mm, NOP_PULLEYS),
                       grub)
 
 
@@ -302,14 +302,14 @@ def pulley(teeth: int = 20, bore: Quantity = 5 * mm, belt: Quantity = 6 * mm) ->
     same = [p for (t, w, _), p in PULLEYS.items() if ok and t == teeth and abs(w - b) < 1e-6]
     if not same:
         have = sorted({t for t, w, _ in PULLEYS if abs(w - b) < 1e-6}) or sorted({t for t, _, _ in PULLEYS})
-        _refuse("Pulley", f"{teeth}T for a {b:g}mm belt", f"GT2 pulleys of {', '.join(map(str, have))} teeth for "
+        refuse("Pulley", f"{teeth}T for a {b:g}mm belt", f"GT2 pulleys of {', '.join(map(str, have))} teeth for "
                 "6 and 9mm belts", f"gt2_pulley({teeth}, belt={b:g}*mm, bore=...) made to the profile")
     found = next((p for p in same if abs(p.bore.value - d) < 1e-3), None)
     if found is None:
         bores = ", ".join(f"{p.bore.value:g}" for p in same)
         why = (" (no maker offers a 16T or 20T with an 8mm bore: the wall under its teeth would be 1.4mm; 8mm bores "
                "start at 24-28T)") if teeth in (16, 20) and abs(d - 8) < 1e-9 else ""
-        _refuse("Pulley bore", bore, f"{bores}mm bores for {teeth}T{why}",
+        refuse("Pulley bore", bore, f"{bores}mm bores for {teeth}T{why}",
                 f"gt2_pulley({teeth}, belt={b:g}*mm, bore={d:g}*mm), bored to suit")
     return found
 
@@ -332,10 +332,10 @@ def gt2_pulley(teeth: int, *, bore: Quantity, belt: Quantity = 6 * mm, flanged: 
     process and material."""
     source = caller_source()
     if not (isinstance(teeth, int) and not isinstance(teeth, bool) and teeth >= 10):
-        _refuse("gt2_pulley", teeth, "10 teeth or more", "Pulley(spec=PulleySpec(...))")
+        refuse("gt2_pulley", teeth, "10 teeth or more", "Pulley(spec=PulleySpec(...))")
     b = require(belt, "length", "gt2_pulley belt", source).value
     if not any(abs(b - w) < 1e-9 for w in (6, 9)):
-        _refuse("gt2_pulley belt", belt, "6 and 9mm GT2 belts", "Pulley(spec=PulleySpec(...))")
+        refuse("gt2_pulley belt", belt, "6 and 9mm GT2 belts", "Pulley(spec=PulleySpec(...))")
     d = require(bore, "length", "gt2_pulley bore", source).value
     pd = _pd(teeth)
     od = pd.value - 2 * 0.254
@@ -343,9 +343,9 @@ def gt2_pulley(teeth: int, *, bore: Quantity, belt: Quantity = 6 * mm, flanged: 
     hl = 8.0 if hub_l is None else require(hub_l, "length", "gt2_pulley hub_l", source).value
     ft = 1.5 if flange_t is None else require(flange_t, "length", "gt2_pulley flange_t", source).value
     if not 0 < d < od - 2 * 1.0:
-        _refuse("gt2_pulley bore", bore, f"a bore under the tips' Ø{od:.2f}mm less a 1mm wall", "a larger pulley")
+        refuse("gt2_pulley bore", bore, f"a bore under the tips' Ø{od:.2f}mm less a 1mm wall", "a larger pulley")
     if hl < 0 or (hl > 0 and hd <= d):
-        _refuse("gt2_pulley hub", f"Ø{hd:g} x {hl:g}mm", "a hub wider than its bore (hub_l=0*mm for none)",
+        refuse("gt2_pulley hub", f"Ø{hd:g} x {hl:g}mm", "a hub wider than its bore (hub_l=0*mm for none)",
                 "a hub of your drawing")
     def made(v):
         return sourced(v * mm, PULLEY_MADE)
@@ -358,7 +358,7 @@ def gt2_pulley(teeth: int, *, bore: Quantity, belt: Quantity = 6 * mm, flanged: 
 
 
 @dataclass(frozen=True, repr=False)
-class IdlerSpec(_BoughtIn):
+class IdlerSpec(BoughtIn):
     """A GT2 idler on its own bearing: `teeth` (None: smooth), for a `belt` wide belt, a `bore`; its tooth tips (or
     its rim) `od`; the `face` between two flanges `flange_d` x `flange_t`."""
 
@@ -425,18 +425,18 @@ def idler(teeth: int | None = 20, bore: Quantity | None = None, belt: Quantity =
     source = caller_source()
     b = round(require(belt, "length", "Idler belt", source).value, 6)
     if teeth is None and b == 9:
-        _refuse("Idler", f"smooth for a {b:g}mm belt", "no smooth idler for a 9mm belt (none is sourced): toothed 16T "
+        refuse("Idler", f"smooth for a {b:g}mm belt", "no smooth idler for a 9mm belt (none is sourced): toothed 16T "
                 "and 20T, or a stack of F695 bearings, mech.IdlerStack([...])", "Idler(spec=IdlerSpec(...))")
     found = next((i for i in IDLERS if i.teeth == teeth and round(i.belt.value, 6) == b and
                   (teeth is not None or i is IDLER_20_SMOOTH)), None)
     if found is None:
-        _refuse("Idler", f"{teeth}T for a {b:g}mm belt", "GT2 idlers 16T and 20T toothed, and smooth (the 20T size), "
+        refuse("Idler", f"{teeth}T for a {b:g}mm belt", "GT2 idlers 16T and 20T toothed, and smooth (the 20T size), "
                 "for 6mm belts; 16T and 20T toothed for 9mm", "Idler(spec=IdlerSpec(...))")
     if bore is None:
         return found
     d = require(bore, "length", "Idler bore", source).value
     if not any(abs(d - x) < 1e-9 for x in found.bores):
-        _refuse(f"Idler({teeth}) bore", bore, f"bores of {', '.join(f'{x:g}' for x in found.bores)}mm",
+        refuse(f"Idler({teeth}) bore", bore, f"bores of {', '.join(f'{x:g}' for x in found.bores)}mm",
                 "Idler(spec=IdlerSpec(...))")
     return found if abs(d - found.bore.value) < 1e-9 else dataclasses.replace(
         found, bore=sourced(d * mm, found.bore.source))
@@ -448,7 +448,7 @@ _LB = 4.44822  # N per pound-force
 
 
 @dataclass(frozen=True, repr=False)
-class BeltSpec(_BoughtIn):
+class BeltSpec(BoughtIn):
     """A GT2 belt (2mm pitch) `width` wide: its `thickness` from tooth tips to back, `tooth_h`, the pitch line
     `pitch_offset` from the tooth base (so `pitch_height` over the tips); its stiffness `ea` (tension for unit
     strain), `mass_per_m` (and the conflicting `mass_per_m_alt`); Gates' static tension per span, minimum `t_min` and
@@ -513,7 +513,7 @@ class BeltSpec(_BoughtIn):
 def _belt(width, ea_lb, mass, mass_src, alt, t_min_lb, t_lb, rated_lb, breaking_lb) -> BeltSpec:
     rated = tuple((n, sourced(lb * _LB * N, GATES_T6)) for n, lb in rated_lb)
     return BeltSpec(f"GT2_{width}", sourced(width * mm, GT2_PROFILE), sourced(2 * mm, GT2_PROFILE),
-                    *_s((1.38, 0.75, 0.254), NOP_BELTS), sourced(ea_lb * _LB / 0.001 * N, GATES_T6),
+                    *each_sourced((1.38, 0.75, 0.254), NOP_BELTS), sourced(ea_lb * _LB / 0.001 * N, GATES_T6),
                     sourced(mass * g / m, mass_src), sourced(alt * g / m, MASS_ALT),
                     sourced(t_min_lb * _LB * N, GATES_T7), sourced(t_lb * _LB * N, GATES_T8),
                     sourced(111 * width / 25.4 * N, SDP), sourced(breaking_lb * _LB * N, GATES_T6), rated=rated)
@@ -530,7 +530,7 @@ def gt2_belt(width: Quantity = 6 * mm) -> BeltSpec:
     w = round(require(width, "length", "gt2_belt width", caller_source()).value, 6)
     found = {6: GT2_6, 9: GT2_9}.get(w)
     if found is None:
-        _refuse("GT2 belt", width, "6 and 9mm belts", "mech.Belt(..., width=6*mm)")
+        refuse("GT2 belt", width, "6 and 9mm belts", "mech.Belt(..., width=6*mm)")
     return found
 
 
@@ -581,12 +581,12 @@ def htd8m_belt(width: Quantity = 25 * mm) -> BeltSpec:
     breaking), Elatech's mass (0.007kg/m a mm of width) and least sprocket and idlers, and the closed lengths sold."""
     w = round(require(width, "length", "htd8m_belt width", caller_source()).value, 6)
     if w not in H8M_WIDTHS:
-        _refuse("HTD 8M belt", width, f"{', '.join(map(str, H8M_WIDTHS))}mm belts (Misumi H8M)",
+        refuse("HTD 8M belt", width, f"{', '.join(map(str, H8M_WIDTHS))}mm belts (Misumi H8M)",
                 "mech.Belt(..., width=25*mm, profile=\"HTD 8M\")")
     k = w * _PER_INCH
     working = sourced(792 * k * N, SDP_HTD)
     return BeltSpec(f"HTD8M_{w:g}", sourced(w * mm, MISUMI_H8M), sourced(8 * mm, HTD_PROFILE),
-                    *_s((6.0, 3.38, H8M_PLD), MISUMI_H8M), sourced(70000 * _LB * k * N, SDP_HTD),
+                    *each_sourced((6.0, 3.38, H8M_PLD), MISUMI_H8M), sourced(70000 * _LB * k * N, SDP_HTD),
                     sourced(7.0 * w * g / m, ELATECH_H8M), sourced(7.0 * w * g / m, ELATECH_H8M),
                     sourced(200 * w / 25 * N, HTD_TENSION), sourced(400 * w / 25 * N, HTD_TENSION), working,
                     sourced(24000 * k * N, SDP_HTD), rated=((18, working),), profile="HTD 8M", min_grooves=18,
@@ -604,7 +604,7 @@ def belt_spec(profile: str = "GT2", width: Quantity = 6 * mm) -> BeltSpec:
         return gt2_belt(width)
     if profile == "HTD 8M":
         return htd8m_belt(width)
-    _refuse("belt profile", profile, "\"GT2\" and \"HTD 8M\" belts", "mech.Belt(..., profile=\"GT2\")")
+    refuse("belt profile", profile, "\"GT2\" and \"HTD 8M\" belts", "mech.Belt(..., profile=\"GT2\")")
 
 
 def htd8m_pulley(teeth: int, *, belt: Quantity = 25 * mm, bore: Quantity = 20 * mm, face: Quantity | None = None,
@@ -616,7 +616,7 @@ def htd8m_pulley(teeth: int, *, belt: Quantity = 25 * mm, bore: Quantity = 20 * 
     draws the rest: a part of your own subclasses `mech.Pulley` with this spec (`Pulley(spec=...)`)."""
     source = caller_source()
     if not (isinstance(teeth, int) and not isinstance(teeth, bool) and teeth >= 18):
-        _refuse("HTD 8M sprocket", teeth, "18 teeth or more (Elatech's z_min)", "Pulley(spec=PulleySpec(...))")
+        refuse("HTD 8M sprocket", teeth, "18 teeth or more (Elatech's z_min)", "Pulley(spec=PulleySpec(...))")
     b = require(belt, "length", "htd8m_pulley belt", source)
     htd8m_belt(b)
     pd = teeth * 8 / math.pi
@@ -720,7 +720,7 @@ def stock_lengths(width: Quantity = 6 * mm) -> tuple[int, ...]:
 
 
 @dataclass(frozen=True, repr=False)
-class ServoSpec(_BoughtIn):
+class ServoSpec(BoughtIn):
     """A micro servo: its body `body_l` x `body_w` x `case_h` (the case's top over its base), the output shaft
     `shaft_from_end` from one end on the centre line, its top `shaft_h` over the base; tabs `tabs_l` across, `tab_t`
     thick, their underside `tab_under` over the base, two `hole_d` holes `hole_pitch` apart; a `spline_teeth`
@@ -766,15 +766,15 @@ SG90_POWER = Source("TowerPro SG90's supply and stall current", "4.8 to 6V; runn
                          "operating point and no stall current; 4.8 to 6V, 100 to 250mA running and 650mA stalled are the resellers' common listing "
                          "(Components101, Adafruit's, recalled and not read this session); the row's run_amps is the "
                          "top of the running range, 0.25A, and its stall_amps the 0.65A")
-SG90 = ServoSpec("SG90", *_s((22.7, 12.2, 27, 30.3, 32.3), TOWERPRO_SG90), _span(17, 15.9, 17, TOWERPRO_SG90),
-                 *_s((2.5, 2.0, 27.1, 5.9), MCAD), sourced(4.8 * mm, POLOLU),
+SG90 = ServoSpec("SG90", *each_sourced((22.7, 12.2, 27, 30.3, 32.3), TOWERPRO_SG90), ranged(17, 15.9, 17, TOWERPRO_SG90),
+                 *each_sourced((2.5, 2.0, 27.1, 5.9), MCAD), sourced(4.8 * mm, POLOLU),
                  sourced(0.177 * N * m, TOWERPRO_SG90), sourced(0.1 * s, TOWERPRO_SG90),
-                 sourced(9 * g, TOWERPRO_SG90), *_s((0, 150), SG90_RANGE, deg),
+                 sourced(9 * g, TOWERPRO_SG90), *each_sourced((0, 150), SG90_RANGE, deg),
                  volts=(4.8, 6.0), stall_amps=0.65, run_amps=0.25, power_source=SG90_POWER)
-MG90S = ServoSpec("MG90S", *_s((22.8, 12.4, 28.4, 32.5, 32.1, 18.5), TOWERPRO_MG90S),
-                  *_s((2.5, 2.0, 27.1, 5.9), MG90S_ASSUMED), sourced(4.8 * mm, MG90S_SPLINE),
+MG90S = ServoSpec("MG90S", *each_sourced((22.8, 12.4, 28.4, 32.5, 32.1, 18.5), TOWERPRO_MG90S),
+                  *each_sourced((2.5, 2.0, 27.1, 5.9), MG90S_ASSUMED), sourced(4.8 * mm, MG90S_SPLINE),
                   sourced(0.177 * N * m, TOWERPRO_MG90S), sourced(0.1 * s, TOWERPRO_MG90S),
-                  sourced(13.4 * g, TOWERPRO_MG90S), *_s((0, 150), RANGE_TYPICAL, deg))
+                  sourced(13.4 * g, TOWERPRO_MG90S), *each_sourced((0, 150), RANGE_TYPICAL, deg))
 # standard-size servos (#31): DSServo's 20 to 35kg·cm class, its ratings from its sheets at 5V; DSServo's drawings
 # are images and its STEP model could not be fetched, so the case's mounting is the standard case's, typical
 _KGCM = 0.0980665  # N·m per kgf·cm
@@ -809,10 +809,10 @@ def _standard(name, height, stall, speed, volts, stall_amps, sheet):
     """A standard-size servo: its sheet's height (to the spline's top), torque, speed and supply over the standard
     case."""
     c = STANDARD_CASE
-    return ServoSpec(name, *_s((40, 20), sheet), sourced((height - 3.6) * mm, c), sourced(height * mm, sheet),
+    return ServoSpec(name, *each_sourced((40, 20), sheet), sourced((height - 3.6) * mm, c), sourced(height * mm, sheet),
                      sourced(53.4 * mm, c), sourced(27 * mm, c, tolerance=(25 * mm, 28.5 * mm)),
-                     *_s((2.5, 3.2, 48.4, 10, 5.9), c), sourced(stall * _KGCM * N * m, sheet),
-                     sourced(speed * s, sheet), sourced(60 * g, sheet), *_s((0, 180), sheet, deg),
+                     *each_sourced((2.5, 3.2, 48.4, 10, 5.9), c), sourced(stall * _KGCM * N * m, sheet),
+                     sourced(speed * s, sheet), sourced(60 * g, sheet), *each_sourced((0, 180), sheet, deg),
                      spline_teeth=25, volts=volts, stall_amps=stall_amps, power_source=sheet,
                      hole_across=sourced(10.2 * mm, c), screw="M3")
 
@@ -827,12 +827,12 @@ def servo(name: str = "SG90") -> ServoSpec:
     """A hobby servo's spec by model (case ignored), as `Servo(name)` reads it: `servo("SG90")`."""
     found = SERVOS.get(name.strip().upper()) if isinstance(name, str) else None
     if found is None:
-        _refuse("Servo", name, ", ".join(SERVOS), "Servo(spec=ServoSpec(...)) from your servo's drawing")
+        refuse("Servo", name, ", ".join(SERVOS), "Servo(spec=ServoSpec(...)) from your servo's drawing")
     return found
 
 
 @dataclass(frozen=True, repr=False)
-class HornSpec(_BoughtIn):
+class HornSpec(BoughtIn):
     """A micro servo's horn: `style` "single", "double" or "cross" (its arms at 0, 0/180, 0/90/180/270deg), each
     `arm` from the axis to its end, `width` wide and `thickness` thick, on a `hub_d` x `hub_h` hub. Assumed sizes."""
 
@@ -859,13 +859,13 @@ class HornSpec(_BoughtIn):
         return f'ServoHorn("SG90", style="{self.style}")'
 
 
-HORNS = {style: HornSpec(style, *_s((12, 4.2, 1.5, 7, 4), HORN_ASSUMED)) for style in ("single", "double", "cross")}
+HORNS = {style: HornSpec(style, *each_sourced((12, 4.2, 1.5, 7, 4), HORN_ASSUMED)) for style in ("single", "double", "cross")}
 
 
 def horn(style: str = "single") -> HornSpec:
     """A servo horn's spec by style (single, double or cross), as `ServoHorn(style)` reads it."""
     if style not in HORNS:
-        _refuse("ServoHorn style", style, "single, double, cross", "ServoHorn(spec=HornSpec(...))")
+        refuse("ServoHorn style", style, "single, double, cross", "ServoHorn(spec=HornSpec(...))")
     return HORNS[style]
 
 
@@ -1116,7 +1116,7 @@ def nema23_model(name: str) -> Nema23Model:
     """A NEMA 23 stepper's model by name (case ignored), as `Nema(23, model=...)` reads it."""
     found = NEMA23_MODELS.get(name.strip().upper()) if isinstance(name, str) else None
     if found is None:
-        _refuse("Nema(23) model", name, "NEMA 23 models " + ", ".join(NEMA23_MODELS),
+        refuse("Nema(23) model", name, "NEMA 23 models " + ", ".join(NEMA23_MODELS),
                 "Nema(23, torque=1.26*N*m, inertia=260*g*cm**2) from your datasheet (it then takes the lower of "
                 "Novanta's two curves: give drives(..., supply=))")
     return found

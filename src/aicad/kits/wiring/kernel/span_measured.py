@@ -18,7 +18,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from aicad.checks import FAIL, PASS
-from aicad.core.part import Port, _free, port_origin
+from aicad.core.part import Port, free_name, port_origin
 from aicad.kits.wiring.kernel import clip_clear as cc
 from aicad.kits.wiring.kernel.shared import _obstacles, _span_text, _stop_motions, _store, _worst, seats, span_meets
 from aicad.kernel.units import node_below, rel
@@ -886,7 +886,7 @@ def _names(cable, members, view, offers, taken: set) -> list:
             k += 1
             name = f"{stem}_c{k}"
             sentinel = object()
-            if name not in taken and _free(o.holder, name, sentinel) and _free(o.holder, f"{name}_mount", sentinel):
+            if name not in taken and free_name(o.holder, name, sentinel) and free_name(o.holder, f"{name}_mount", sentinel):
                 break
         taken.add(name)
         out.append(name)

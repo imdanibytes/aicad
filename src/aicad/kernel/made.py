@@ -28,7 +28,7 @@ from aicad.kernel.cnc_brep import normal_uv
 from aicad.kernel.faces import FaceKey, faces_of, plane_normal, point_inside, volume
 from aicad.kernel.nondestructive import BooleanFailed, nd_close, nd_fuse
 from aicad.kernel.occt_errors import OCCT_ERRORS
-from aicad.kernel.op_guards import TOOL_NOISE, _require_sound, _shape_or_raise
+from aicad.kernel.op_guards import TOOL_NOISE, _require_sound, shape_or_raise
 from aicad.kernel.tagged import KernelOpError
 from aicad.process import allowance_of
 from aicad.steps import drilled_holes, steps_of
@@ -204,7 +204,7 @@ def _with_layers(shape, layers: list):
 
 
 def _joined(op):
-    return _shape_or_raise(op, "stock", "OpenCascade could not add a face's stock", build=False, kind="fuse")
+    return shape_or_raise(op, "stock", "OpenCascade could not add a face's stock", build=False, kind="fuse")
 
 
 def _layer(face, stock: float):
@@ -216,7 +216,7 @@ def _layer(face, stock: float):
     op = BRepOffset_MakeOffset()  # of a copy: it rewrites the face it is given (OCCT-1010)
     op.Initialize(BRepBuilderAPI_Copy(face).Shape(), stock, ON, BRepOffset_Skin, False, False, GeomAbs_Intersection, True, False)
     op.MakeOffsetShape()
-    return _shape_or_raise(op, "stock", "OpenCascade could not thicken a face", build=False)
+    return shape_or_raise(op, "stock", "OpenCascade could not thicken a face", build=False)
 
 
 def _grown_shut(face, stock: float) -> bool:

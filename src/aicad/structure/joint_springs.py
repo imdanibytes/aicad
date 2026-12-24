@@ -209,7 +209,7 @@ def bracket(size: float, count: int = 1, *, in_torsion: bool = False, series: in
     its share of the corner's row (the row over `count`): the corner's in plane is the brackets' sum, in parallel, at
     every end. Its out of plane and torsion stay the placeholder's 0.25x of it, pinned to 1x (a coupon loads its
     plane only). Its kind is its weakest row's (`springs.KINDS`), so always `placeholder`, whatever its in-plane row
-    is: its out of plane and torsion are (those rows calibratable by a dial, `kernel.tip_calibrate`)."""
+    is: its out of plane and torsion are (those rows calibratable by a dial, `kits.cnc.kernel.tip_calibrate`)."""
     series = series_of(size, series)
     c, lo, hi, _ = BRACKET_ROWS[series]
     if count >= 2:

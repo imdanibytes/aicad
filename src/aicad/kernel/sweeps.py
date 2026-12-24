@@ -57,7 +57,7 @@ from aicad.kernel.faces import (
 from aicad.kernel.frames import cap_frame, face_frame  # noqa: F401  (cap_frame: sweeps' public name for it)
 from aicad.kernel.history import shapes_of
 from aicad.kernel.ops import CONE_MIN_DR, _primitive_cone, _prism
-from aicad.kernel.op_guards import _kernel_errors, _require_positive, _shape_or_raise
+from aicad.kernel.op_guards import _kernel_errors, _require_positive, shape_or_raise
 from aicad.kernel.sketch import (  # noqa: F401  (closing_depth, check_sections: sweeps' public names for them)
     SketchFace, check_sections, closing_depth, sketch_face,
 )
@@ -166,11 +166,11 @@ def tapered_prism(
             if not op.AddDone():
                 raise KernelOpError(feature, f"{head}: {roles[FaceKey(face)]} cannot be tapered "
                                              f"({op.Status().name})")
-        drafted = _shape_or_raise(op, feature, head, check=False)
+        drafted = shape_or_raise(op, feature, head, check=False)
         tilted = {FaceKey(image) for face in sides for image in _faces(op.Generated(face)) + _faces(op.Modified(face))}
         shape, image_of = _repaired(drafted, tilted)
         if shape is None:  # not repairable: the usual invalid-solid refusal
-            _shape_or_raise(op, feature, head, build=False)
+            shape_or_raise(op, feature, head, build=False)
         names = _Names(feature, head, "tapered prism")
         for face in faces_of(prism):
             tag = roles[FaceKey(face)]
@@ -370,7 +370,7 @@ def twisted_prism(feature: Hashable, sf: SketchFace, depth: float, twist: float,
         if herringbone:
             return _herringbone(feature, sf, depth, twist, index, head)
         op = _twist_sweep(feature, sf, depth, twist, head, direction)
-        shape = _shape_or_raise(op, feature, head, build=False)
+        shape = shape_or_raise(op, feature, head, build=False)
         names = _Names(feature, head, "twisted extrude")
         names.name(op.FirstShape(), Tag(feature, "start", index=index))
         names.name(op.LastShape(), Tag(feature, "end", index=index))
@@ -558,7 +558,7 @@ def revolve(
     with _kernel_errors(feature, head):
         try:
             op = BRepPrimAPI_MakeRevol(sf.face, line, 2 * math.pi if angle == 360 else math.radians(angle))
-            shape = _shape_or_raise(op, feature, head)
+            shape = shape_or_raise(op, feature, head)
         except Exception as err:
             # an edge a hair off the axis can fail the sweep itself, even raising inside MakeRevol (the M2b
             # say so
@@ -753,9 +753,9 @@ def loft(feature: Hashable, sections: list[SketchFace], ruled: bool, *, keyed: b
         built = _aligned_circles(sections)
         wires, keys = _section_wires(feature, head, built, keyed)
         op = _thru(wires, ruled, keyed)
-        shape = _shape_or_raise(op, feature, head, build=False, check=False)
+        shape = shape_or_raise(op, feature, head, build=False, check=False)
         _require_uncrossed(feature, head, shape, wires, ruled, keyed, built, keys)
-        _shape_or_raise(op, feature, head, build=False)  # one valid solid of positive volume
+        shape_or_raise(op, feature, head, build=False)  # one valid solid of positive volume
         names = _Names(feature, head, "loft")
         names.name(op.FirstShape(), Tag(feature, "start"))
         names.name(op.LastShape(), Tag(feature, "end"))
@@ -1318,7 +1318,7 @@ def sweep(feature: Hashable, spine_wire: TopoDS_Wire, sections: list[tuple[float
                 raise KernelOpError(feature, f"{head}: the swept profile does not close into a solid")
         if len(pieces) == 1:
             op = pieces[0][0]
-            shape = _shape_or_raise(op, feature, head, build=False)
+            shape = shape_or_raise(op, feature, head, build=False)
 
             def image(face):
                 return face

@@ -32,7 +32,7 @@ from aicad.core.vec import dot as _dot
 from aicad.steps import steps_of
 from aicad.traits import capable
 from aicad.hole.kernel.drill_entry import entries
-from aicad.hole.kernel.hole_edge import _count
+from aicad.hole.kernel.hole_edge import hole_count
 from aicad.kernel.cnc_brep import first_sample as _at
 
 FEATURE_CODES = ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-hole-entry")
@@ -145,7 +145,7 @@ def feature_findings(node, profile, only=None) -> list[Diagnostic]:
                           f"{rules.HOLE_DEPTH.value:g} x is the end mill's figure), where the research warns past "
                           f"{rules.HOLE_DEPTH.value:g} x" if level == "info" else "")
                 out.append(_diag(level, "cnc-hole-depth", part,
-                                 f"{h.path}: {_count(worse, n)} drilled {depth:.1f}mm deep ({how}) at {at}, "
+                                 f"{h.path}: {hole_count(worse, n)} drilled {depth:.1f}mm deep ({how}) at {at}, "
                                  f"{ratio:.1f} x its diameter ({rules.HUBS.title}: {rules.HOLE_DEPTH.value:g} x "
                                  f"recommended, {rules.HOLE_DEPTH_TYPICAL.value:g} x typical, "
                                  f"{rules.HOLE_DEPTH_MAX.value:g} x feasible){selfish}; fix: a shallower hole, a "
@@ -190,7 +190,7 @@ def feature_findings(node, profile, only=None) -> list[Diagnostic]:
             ends = "drilled to its thread's end" if relief <= 1e-6 else f"{relief:.2f}mm unthreaded below its thread"
             deeper = thread + need
             out.append(_diag(level, "cnc-tap-depth", part,
-                             f"{h.path}: {_count(len(short), n)} blind {thread_name}, {ends} ({total:.1f}mm drilled, "
+                             f"{h.path}: {hole_count(len(short), n)} blind {thread_name}, {ends} ({total:.1f}mm drilled, "
                              f"{thread:.1f}mm of thread): {rules.HUBS_COST.title} asks {need:g}mm (0.5·D) below the "
                              f"thread{selfish}; fix: drill {deeper:g}mm deep for the {thread:g}mm thread, "
                              f"Holes(hole.tapped({size_name(spec.item)}, thread_length={thread:g}*mm), "
@@ -232,7 +232,7 @@ def _entries(rays, part, h, name, d, read, mouths, source, faces) -> list[Diagno
     if leaning:
         w = max(leaning, key=lambda w: w.tilt)
         out.append(_diag("error", "cnc-hole-entry", part,
-                         f"{h.path}: {_count(len(leaning), len(read))} starts in a face leaning {w.tilt:.1f}deg from "
+                         f"{h.path}: {hole_count(len(leaning), len(read))} starts in a face leaning {w.tilt:.1f}deg from "
                          f"square to it: past {rules.ENTRY_TILT:g}deg the drill skates off and bends "
                          f"({rules.ZONDA_ENTRY.title}); fix: cut a flat for it to start on first (a pocket square to "
                          f"the hole, wider than Ø{d:g}mm), or drill it square to the face; or allow('cnc-hole-entry', "
@@ -242,7 +242,7 @@ def _entries(rays, part, h, name, d, read, mouths, source, faces) -> list[Diagno
         w = min(blocked, key=lambda w: w.room)
         behind = f"has {w.room:.1f}mm free behind its mouth" if w.room > 0 else "never opens to the outside"
         out.append(_diag("error", "cnc-hole-entry", part,
-                         f"{h.path}: {_count(len(blocked), len(read))} {behind}, and the shortest standard Ø{d:g}mm "
+                         f"{h.path}: {hole_count(len(blocked), len(read))} {behind}, and the shortest standard Ø{d:g}mm "
                          f"drill is {need:g}mm long before its chuck ({rules.STUB_DRILLS.title}); fix: make room for "
                          f"it, drill through from the other side, or open the wall in its way; or "
                          f"allow('cnc-hole-entry', on={name}, reason=\"a right-angle head\")", source, faces,

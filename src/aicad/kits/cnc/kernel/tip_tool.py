@@ -15,20 +15,20 @@ import numpy as np
 from aicad.checks import Input
 from aicad.core.part import port_origin
 from aicad.core.part_fields import optional
-from aicad.kits.mech.kernel import tip_calibrate as tc
+from aicad.kits.cnc.kernel import tip_calibrate as tc
 from aicad.structure import springs as sp
 from aicad.kits.cnc import tip_data as td
 from aicad.kits.cnc import tool_springs as ts
 from aicad.structure.frame import Tie
 from aicad.structure.kernel.plate_measured import PlateAttachment
-from aicad.structure.kernel.stiffness_loops import LoopError, PointEnd, PoseSpring, Term, _kind
-from aicad.structure.kernel.stiffness_report import _dir, _k
+from aicad.structure.kernel.stiffness_loops import LoopError, PointEnd, PoseSpring, Term, loop_kind
+from aicad.structure.kernel.stiffness_report import placed_load, n_um_short
 from aicad.traits import has
 
 
 def tool_kind(part) -> str:
     """What a loop part is on a tip's loop: "tool" (an end mill) beside the generic kinds (`stiffness_loops._kind`)."""
-    kind = _kind(part)
+    kind = loop_kind(part)
     return "tool" if kind not in ("skip", "carriage", "rail") and has(part, "cutter") else kind
 
 
@@ -121,7 +121,7 @@ class ToolEnd(PointEnd):
         return is_tool, holder
 
     def springs(self, frame, at, tip_u: str, holder: str, tip_point, axis, terms: dict, omitted: list) -> tuple:
-        from aicad.kernel.frame_model import _frame_of
+        from aicad.kernel.frame_model import axes_across
 
         is_tool, at_nut, nose_band, spindle = self.is_tool, self.at_nut, self.nose_band, self.spindle
         # the tool end: the spindle's side at the tip (through its nose's spring when stated) and the tip's node
@@ -129,13 +129,13 @@ class ToolEnd(PointEnd):
         tip = frame.node(tip_point) if is_tool or (at_nut and nose_band is not None) else side
         tool_springs, nn = [], None
         if at_nut and nose_band is not None:  # the nose between the body and the collet's nut, the tip
-            tool_springs.append(_nose_spring(side, tip, _frame_of(axis), nose_band, f"{holder}'s nose", spindle,
+            tool_springs.append(_nose_spring(side, tip, axes_across(axis), nose_band, f"{holder}'s nose", spindle,
                                              self.stickout, terms))
         elif at_nut:
             omitted.append((f"{holder}'s nose", "no stiffness given: Spindle(..., stiffness=)"))
         if is_tool and self.nut_point is not None:
             ns, nn = at(holder, self.nut_point), frame.node(self.nut_point)
-            tool_springs.append(_nose_spring(ns, nn, _frame_of(axis), nose_band, f"{holder}'s nose", spindle,
+            tool_springs.append(_nose_spring(ns, nn, axes_across(axis), nose_band, f"{holder}'s nose", spindle,
                                              self.stickout, terms))
             side = frame.node(tip_point)
             frame.ties.append(Tie(nn, side, arm=True, tag=("arm", "nose")))
@@ -148,7 +148,7 @@ class ToolEnd(PointEnd):
             tool = self.tool
             cutter = ts.cutter(tool.spec, float(tool.stickout.value))
             terms[tip_u] = None
-            tool_springs.append(PoseSpring(side, tip, _frame_of(axis), None, tip_u,
+            tool_springs.append(PoseSpring(side, tip, axes_across(axis), None, tip_u,
                                            extra={"own": cutter, "bind": "cutter",
                                                   "short": ts.cutter_short(tool.spec, float(tool.stickout.value))}))
         return tip, (tip, side) + ((nn,) if self.nut_point is not None else ()), tool_springs
@@ -191,7 +191,7 @@ class ToolEnd(PointEnd):
         if not loop.is_tool or not decl.peak:
             return ""
         along, across = decl.peak
-        factor = along if abs(float(_dir(node, decl, c) @ np.asarray(loop.axis, float))) >= 0.5 else across
+        factor = along if abs(float(placed_load(node, decl, c) @ np.asarray(loop.axis, float))) >= 0.5 else across
         return f", the cutter at its cut's {factor * f:.3g}N peak" if factor > 1 else ""
 
     def breakeven(self, loop, what: str, why: str, d, f: float, margin: float, holds: str) -> str | None:
@@ -201,7 +201,7 @@ class ToolEnd(PointEnd):
                 return f"{what} (radial: it does not move the tip along the tool)"
             if margin <= 0:
                 return f"{what} (no stiffness would: the rest already uses the allowance)"
-            return f"{what} ({holds} only if it is over {_k(f / margin)}: Spindle(..., stiffness=))"
+            return f"{what} ({holds} only if it is over {n_um_short(f / margin)}: Spindle(..., stiffness=))"
         return super().breakeven(loop, what, why, d, f, margin, holds)
 
     def calibrate(self, node, loop, decl) -> tuple[dict, tuple | None]:

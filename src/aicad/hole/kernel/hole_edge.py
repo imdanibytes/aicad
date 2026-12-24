@@ -556,7 +556,7 @@ def _resolved(spec, process: str, profile):
 
 def _made(node, profile) -> list[Diagnostic]:
     from aicad.core.features import Holes
-    from aicad.hole.kernel.hole_checks import _outline, hole_axes
+    from aicad.hole.kernel.hole_checks import outline_of, hole_axes
     from aicad.hole.kernel.holes import HoleOutline
     from aicad.process import print_direction_of, turn_axis_of
 
@@ -589,7 +589,7 @@ def _made(node, profile) -> list[Diagnostic]:
         n = len(axes)
         for a in axes:
             plate = fastener and not (turn is not None and _coaxial(a, turn))  # EN 1993-1-8's edge rule applies
-            outline = HoleOutline(h.r) if resolved is None else _outline(a, h, resolved, direction)
+            outline = HoleOutline(h.r) if resolved is None else outline_of(a, h, resolved, direction)
             if resolved is not None and resolved.thread is not None:  # a modelled thread: read from past its roots
                 t = resolved.thread
                 outline = HoleOutline(max(t.crest_r, t.root_r) + abs(t.clearance) + OFF)
@@ -647,7 +647,7 @@ def _made(node, profile) -> list[Diagnostic]:
             (wall, what, a, point, r), _, _ = min(group, key=lambda g: g[0][0])
             own = _unique(f for g in group for f in g[1])
             where = _unique(f for g in group for f in g[2])
-            count = _count(len({id(g[0][2]) for g in group}), n)
+            count = hole_count(len({id(g[0][2]) for g in group}), n)
             name = mine.target(a)
             into = f"through {places.name(where)}" if where else "of the body's edge"
             allow = f"allow('{CODE}', on={name}{places.with_text(where)}, reason=...)"
@@ -665,7 +665,7 @@ def _made(node, profile) -> list[Diagnostic]:
         for group in thins.values():
             (reach, wall, a, point), _ = min(group, key=lambda g: g[0][0])
             own = _unique(f for g in group for f in g[1])
-            count = _count(len({id(g[0][2]) for g in group}), n)
+            count = hole_count(len({id(g[0][2]) for g in group}), n)
             need = EDGE_D * nominal
             out.append(diag("info", CODE, part,
                              f"{a.name(h)}: {count} ({size}) {_verb(count, 'has its', 'have their')} centre "
@@ -893,7 +893,7 @@ def _coaxial(a, axis: tuple) -> bool:
     return math.dist(a.point, tuple(along * x for x in axis)) <= 1e-4
 
 
-def _count(k: int, n: int) -> str:
+def hole_count(k: int, n: int) -> str:
     return "its hole" if n == 1 else f"{k} of its {n} holes" if k != n else f"its {n} holes"
 
 

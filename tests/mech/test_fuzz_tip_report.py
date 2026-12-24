@@ -5,7 +5,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from aicad.structure.kernel.stiffness_loops import PoseSpring
-from aicad.structure.kernel.stiffness_report import _contributions
+from aicad.structure.kernel.stiffness_report import contributions
 from aicad.structure.frame_linear import Linear
 from tests.structure.test_fuzz_springs import _frame
 
@@ -18,5 +18,5 @@ def test_the_terms_parts_add_up_to_the_tips_motion(ks, turn, f):
     springs = [PoseSpring(s.i, s.j, s.frame, None, f"joint {k}") for k, s in enumerate(frame.springs)]
     beam_term = {b: f"beam {b}" for b in range(len(frame.beams))}
     sol = Linear(frame, fixed).solve([{nodes[-1]: np.array([0, 0, f, 0, 0, 0])}])
-    parts = _contributions(sol, 0, f, beam_term, springs)
+    parts = contributions(sol, 0, f, beam_term, springs)
     assert abs(sum(parts.values()) / sol.u[0][nodes[-1]][2] - 1) < 1e-5

@@ -259,7 +259,7 @@ def _own_name(holder: "Part", target: object) -> str:
     return next((k for k, v in vars(holder).items() if v is target and not k.startswith("_")), "motion")
 
 
-def _free(holder: "Part", name: str, target: object) -> bool:
+def free_name(holder: "Part", name: str, target: object) -> bool:
     """Whether `holder` can export `target` as `name`: no param, feature, child, other port, class attribute (a
     `train()` method: `self.x.train` would find it) or attribute holding something else has the name."""
     return (name not in holder._param_specs and not hasattr(type(holder), name) and name not in holder._children
@@ -270,19 +270,19 @@ def _free(holder: "Part", name: str, target: object) -> bool:
 def export_name(holder: "Part", target: object) -> str:
     """The name `holder` exports `target` under, the one every refusal names (A1): a part's or a pattern's own name;
     a motion's kind's (`port_name`: a Slide's "travel", as `aicad help addressing` teaches) while `holder` has
-    nothing else by that name (`_free`: a `travel` param), else the attribute holding it (`self.lift`)."""
+    nothing else by that name (`free_name`: a `travel` param), else the attribute holding it (`self.lift`)."""
     own = _own_name(holder, target)
     name = None if isinstance(target, (Part, PartPattern)) else getattr(type(target), "port_name", None)
-    return name if name is not None and _free(holder, name, target) else own
+    return name if name is not None and free_name(holder, name, target) else own
 
 
 def _fresh(level: "Part", below: str, target: object) -> str:
     """The name `level` forwards its child's export `below` (`inner.travel`) under: the export's own name while
-    `level` has nothing else by it (`_free`), else the child's name before it (`inner_travel`), numbered if that is
+    `level` has nothing else by it (`free_name`), else the child's name before it (`inner_travel`), numbered if that is
     taken too (fuzz B13: the advice named a port the level already had, another motion)."""
     child, name = below.split(".")[0].split("[")[0], below.split(".")[-1]
     candidates = [name, f"{child}_{name}"] + [f"{child}_{name}{n}" for n in range(2, 100)]
-    return next((c for c in candidates if _free(level, c, target)), candidates[-1])
+    return next((c for c in candidates if free_name(level, c, target)), candidates[-1])
 
 
 def _export_steps(top: "Part", target: object) -> list | None:

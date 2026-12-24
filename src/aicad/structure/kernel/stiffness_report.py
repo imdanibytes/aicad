@@ -4,7 +4,7 @@ cross compliance, the target with its inputs (beside the reference figures, wher
 tip's routers); the terms ranked by their share of the work at the centre (the top five printed, every one in the
 record); what is omitted, each with its break-even; play, apart; the kinds counted; the outer bounds; the accuracy
 line, printed, not multiplied in (R3 spec §5: a direction a dial calibrated, `tip_ok(measured=)`, reads its joints on
-the fit's interval and the calibration's line in its place, `kernel.tip_calibrate`); the first mode as a band (R3 spec
+the fit's interval and the calibration's line in its place, `kits.cnc.kernel.tip_calibrate`); the first mode as a band (R3 spec
 §3: the lumped model's own between Dunkerley's and Rayleigh's bounds, `structure.modes`). The verdict: "fails even at
 the stiff end" fails; "passes even at the soft end" passes; "straddles" passes with `stiffness-straddles`, naming the
 smallest set of terms whose stiff ends settle it (the rest at their soft ends, at every pose), each with its fix and
@@ -23,7 +23,7 @@ import numpy as np
 
 from aicad.checks import FAIL, PASS, Input
 from aicad.structure.kernel.stiffness_measured import (
-    LoopRefused, _um, along_words, band_of, free_at, loop_readings, settled, solve_pose,
+    LoopRefused, um_text, along_words, band_of, free_at, loop_readings, settled, solve_pose,
 )
 from aicad.structure.kernel.stiffness_loops import end_of, solved
 from aicad.structure.stiffness import GENERIC
@@ -38,12 +38,12 @@ TOP = 5  # terms printed; the record carries all
 ORDER = ("stiffness-straddles", "decompresses", "slips", "preload-exceeded", "play-exceeds", "low-first-mode")
 
 
-def _k(n_mm: float) -> str:
+def n_um_short(n_mm: float) -> str:
     """A stiffness (N/mm) in N/µm, two figures past the point at most."""
     return f"{n_mm / 1000:.2g} N/µm"
 
 
-def _contributions(sol, c: int, f: float, beam_term: dict, springs: list, plates=()) -> dict:
+def contributions(sol, c: int, f: float, beam_term: dict, springs: list, plates=()) -> dict:
     """Each term's part of the tip's motion along direction `c` (mm): 2E/F, its strain energy's share of the work
     (R3: each plate superelement's, `plates` its terms' keys in `frame.supers`' order, `Loop.plates`)."""
     out: dict = {}
@@ -63,7 +63,7 @@ def _along(node, decl, loop, sol, c: int, k: int) -> float:
     if not solved(sol, c):
         return math.inf
     d = sol.u[c][loop.tip][:3] - sol.u[c][loop.work_nodes[k]][:3]
-    return float(d @ _dir(node, decl, c))
+    return float(d @ placed_load(node, decl, c))
 
 
 TERM_NOISE = 1e-9  # a term's share of the work under this is the solve's rounding: it ranks as 0 (tolerance)
@@ -166,23 +166,23 @@ def _decides(settle: tuple, allowed: float, loop, node=None, decl=None) -> str:
     each = "; ".join(f"{key}: {fix(key)[0]}; test: {fix(key)[1]}" for key in group)
     if settled and len(group) == 1:
         line = (f"  decides: {group[0]} (at its stiff end it settles the straddle alone, the soft end then "
-                f"{_um(soft)}: {fix(group[0])[0]}; test: {fix(group[0])[1]})")
+                f"{um_text(soft)}: {fix(group[0])[0]}; test: {fix(group[0])[1]})")
     elif settled:
         fewer = "no one of them alone does" if len(group) == 2 else \
             f"no single term does, nor a pair of the {POOL} that move it most"
         line = (f"  decides: {names} together (at their stiff ends they settle the straddle, the soft end then "
-                f"{_um(soft)}; {fewer}): {each}")
+                f"{um_text(soft)}; {fewer}): {each}")
     else:
-        still = _um(soft) if soft < math.inf else "a mechanism"
+        still = um_text(soft) if soft < math.inf else "a mechanism"
         line = (f"  decides: no set of up to three settles it (no single term, nor a pair or three of the {POOL} that "
                 f"move it most): "
                 f"with {names or 'every term'} at their stiff ends the soft end is still {still}, over the "
-                f"{_um(allowed)} allowed; test the loop itself, {voice.dial} under a known load (it says where in "
+                f"{um_text(allowed)} allowed; test the loop itself, {voice.dial} under a known load (it says where in "
                 f"its band {voice.whole} sits)" + (f"; {each}" if each else ""))
     return line
 
 
-def _dir(node, decl, c: int) -> np.ndarray:
+def placed_load(node, decl, c: int) -> np.ndarray:
     from aicad.kernel.evaluate import placed_direction
 
     return np.asarray(placed_direction(node, decl.loads[c][1]), float)
@@ -324,7 +324,7 @@ def _first_mode(node, decl, loop, c: int, f: float, profile, k: int, memo: dict)
         if not masses:
             memo[k] = None
         else:
-            dirs = [_dir(node, decl, cc) for cc in range(len(decl.loads))]
+            dirs = [placed_load(node, decl, cc) for cc in range(len(decl.loads))]
             shapes = [{loop.tip: np.r_[ff * d, 0, 0, 0], loop.work_nodes[k]: np.r_[-ff * d, 0, 0, 0]}
                       for d, (_, _, ff) in zip(dirs, decl.loads)]
             ground, words = _ground(node, decl, loop, k)
@@ -349,7 +349,7 @@ def _first_mode(node, decl, loop, c: int, f: float, profile, k: int, memo: dict)
     Q = _carried(masses, U)  # the masses' motions under every load
     H = U[:, ground, :].reshape(len(sol.u), -1).T  # the held dofs' motions under every load
     u = sol.u[c]
-    work = f * float((u[loop.tip][:3] - u[loop.work_nodes[k]][:3]) @ _dir(node, decl, c))
+    work = f * float((u[loop.tip][:3] - u[loop.work_nodes[k]][:3]) @ placed_load(node, decl, c))
     F, work, q = modes.held(Q[:, first:last], Q[:, last:], H[:, last:], work, Q[:, c], H[:, c])
     try:
         return "band", modes.band(F, modes.mass_matrix(masses), work, q)
@@ -361,7 +361,7 @@ def _breakeven(loop, node, decl, c: int, f: float, margin: float, holds: str) ->
     """Each omitted spring's break-even: the stiffness it needs for the verdict to hold (`holds`: "passes" its soft
     end, "the stiff end holds" a straddle's), from the margin left (mm)."""
     out = []
-    d = _dir(node, decl, c)
+    d = placed_load(node, decl, c)
     end = end_of(decl)
     for what, why in loop.omitted:
         words = end.breakeven(loop, what, why, d, f, margin, holds)
@@ -380,9 +380,9 @@ def _breakeven(loop, node, decl, c: int, f: float, margin: float, holds: str) ->
     return out
 
 
-def _play(loop, node, decl, c: int) -> tuple[float, list]:
+def play_along(loop, node, decl, c: int) -> tuple[float, list]:
     """Play along direction `c`, apart (mm): each drive's nut's along its axis, each guide group's across its rails."""
-    d = _dir(node, decl, c)
+    d = placed_load(node, decl, c)
     total, words = 0.0, []
     for dr in loop.drives:
         axis = np.asarray(loop.drive_axes[dr.screw])
@@ -391,13 +391,13 @@ def _play(loop, node, decl, c: int) -> tuple[float, list]:
             most = dr.train.play
             play = most.value * share
             total += play
-            words.append(f"{dr.screw}'s nut ≤ {_um(play)} ({most.source.title if hasattr(most, 'source') else 'its catalogue'})")
+            words.append(f"{dr.screw}'s nut ≤ {um_text(play)} ({most.source.title if hasattr(most, 'source') else 'its catalogue'})")
     for key, (preload, rows) in loop.guide_rows.items():
         across = math.sqrt(max(0.0, 1 - float(np.asarray(rows[0]) @ d) ** 2))
         clearance = td.GUIDE_PLAY.get(preload, 0.0) * across
         if clearance > 0:
             total += clearance
-            words.append(f"{key} ≤ {_um(clearance)} (Hiwin {preload}'s clearance)")
+            words.append(f"{key} ≤ {um_text(clearance)} (Hiwin {preload}'s clearance)")
     return total, words
 
 
@@ -409,7 +409,7 @@ def _free(loop, readings, c: int, end: str) -> str:
 
 def report(node, decl, loop, readings, profile, calibrated=None):
     """The check's result (the module's docstring). R3 (spec §5): `calibrated` a direction's `(loop, Fit)` where a
-    dial calibrated it (`kernel.tip_calibrate`): that direction reads that loop (its joints on the fit's interval) and
+    dial calibrated it (`kits.cnc.kernel.tip_calibrate`): that direction reads that loop (its joints on the fit's interval) and
     its calibration's line in the accuracy line's place; `readings` hold each direction's own."""
     from aicad.kernel.measure import check_result
 
@@ -451,21 +451,21 @@ def report(node, decl, loop, readings, profile, calibrated=None):
         mid = solve_pose(node, loop, decl, k)
         lo_sol = solve_pose(node, loop, decl, k, lambda key: "stiff")
         hi_sol = solve_pose(node, loop, decl, k, lambda key: "soft")
-        parts_mid = _contributions(mid, c, f, beam_term, springs, plates) if solved(mid, c) else {}
-        parts_lo = _contributions(lo_sol, c, f, beam_term, springs, plates) if solved(lo_sol, c) else {}
-        parts_hi = _contributions(hi_sol, c, f, beam_term, springs, plates) if solved(hi_sol, c) else {}
+        parts_mid = contributions(mid, c, f, beam_term, springs, plates) if solved(mid, c) else {}
+        parts_lo = contributions(lo_sol, c, f, beam_term, springs, plates) if solved(lo_sol, c) else {}
+        parts_hi = contributions(hi_sol, c, f, beam_term, springs, plates) if solved(hi_sol, c) else {}
         d_soft = soft[0] if soft is not None else math.inf
         verdict = ("fails even at the stiff end" if stiff[0] > allowed else
                    "passes even at the soft end" if d_soft <= allowed else "straddles")
         verdicts.append(verdict)
         u = mid.u[c][loop.tip][:3] - mid.u[c][loop.work_nodes[k]][:3] if solved(mid, c) else np.zeros(3)
-        along = float(u @ _dir(node, decl, c))
-        cross = float(np.linalg.norm(u - along * _dir(node, decl, c)))
-        soft_words = _um(d_soft) if d_soft < math.inf else _free(loop, readings, c, "soft")
+        along = float(u @ placed_load(node, decl, c))
+        cross = float(np.linalg.norm(u - along * placed_load(node, decl, c)))
+        soft_words = um_text(d_soft) if d_soft < math.inf else _free(loop, readings, c, "soft")
         head = (f"{verdict}: {way} at {pose}: {f / d_soft / 1000 if d_soft else 0:.2g}–"
-                f"{f / stiff[0] / 1000:.2g} N/µm ({_um(stiff[0])}–{soft_words}"
+                f"{f / stiff[0] / 1000:.2g} N/µm ({um_text(stiff[0])}–{soft_words}"
                 f" at {f:.3g}N{end.peak_words(node, decl, loop, c, f)}, centre "
-                f"{_um(centre[0]) if centre else _free(loop, readings, c, 'centre')}) against "
+                f"{um_text(centre[0]) if centre else _free(loop, readings, c, 'centre')}) against "
                 f"{target / 1000:.2g} N/µm "
                 f"({stated})")
         lines = [head]
@@ -478,40 +478,40 @@ def report(node, decl, loop, readings, profile, calibrated=None):
             term = loop.terms.get(key)
             words = term.model if term is not None else key
             # at a soft end that is a mechanism no term has a share to read (it read 0µm for every term)
-            band = (f"{_um(parts_lo.get(key, 0.0))}–"
-                    f"{_um(parts_hi.get(key, 0.0)) if solved(hi_sol, c) else 'a mechanism'}")
+            band = (f"{um_text(parts_lo.get(key, 0.0))}–"
+                    f"{um_text(parts_hi.get(key, 0.0)) if solved(hi_sol, c) else 'a mechanism'}")
             kind = term.kind if term is not None else "derived"
             inputs.append(Input(f"{way}: {key}", f"{band}, {v / total:.0%} ({kind}): {words}", "derived"))
             if i < TOP:
                 short = term.short if term is not None and term.short else words
                 lines.append(f"  {i + 1}. {short} ({kind})  {band}  {v / total:.0%}")
         if cross > 0.1 * abs(along) and along:
-            lines.append(f"  cross: {_um(cross)} across it at the centre ({cross / abs(along):.0%})")
+            lines.append(f"  cross: {um_text(cross)} across it at the centre ({cross / abs(along):.0%})")
         margin = allowed - (stiff[0] if verdict == "straddles" else d_soft)
         holds = "the stiff end holds" if verdict == "straddles" else "passes"
         if verdict != "fails even at the stiff end":
             omitted = _breakeven(loop, node, decl, c, f, margin, holds)
             if omitted:
                 lines.append("  omitted: " + "; ".join(omitted))
-        play, play_words = _play(loop, node, decl, c)
+        play, play_words = play_along(loop, node, decl, c)
         if play_words:
             lines.append(f"  play, apart: {'; '.join(play_words)}")
         if play > allowed:
-            warns.append(("play-exceeds", f"{way} play alone, {_um(play)}, is over the {_um(allowed)} "
+            warns.append(("play-exceeds", f"{way} play alone, {um_text(play)}, is over the {um_text(allowed)} "
                                           f"allowed: {voice.play_fix}"))
         if verdict == "straddles":  # the set that settles it (T7 I6)
             lines.append(_decides(_settles(node, decl, loop, c, allowed, k, memo), allowed, loop, node, decl))
-            warns.append(("stiffness-straddles", f"{way} the band straddles {_um(allowed)}"))
+            warns.append(("stiffness-straddles", f"{way} the band straddles {um_text(allowed)}"))
         elif verdict.startswith("fails"):
             top = ranked[0][0] if ranked else "the loop"
             fix = _fix(node, decl, loop, top)[0]
             held = [key for key, pm in loop.plates if pm.rigid and parts_lo.get(key, 0.0) > 0]
-            fails.append(f"{way} even the stiff end moves {_um(stiff[0])}, over {_um(allowed)}: the top term "
+            fails.append(f"{way} even the stiff end moves {um_text(stiff[0])}, over {um_text(allowed)}: the top term "
                          f"is {top}: {fix}" + ("; its stiff end takes its plates rigid at their screw centres (a "
                                                "clamped washer may be stiffer)" if held else ""))
         rigid, pinned = band_of(readings, c, "rigid"), band_of(readings, c, "pinned")
-        bounds = (f"outer bounds {_k(f / pinned[0]) if pinned else _free(loop, readings, c, 'pinned')} (pinned) to "
-                  f"{_k(f / rigid[0]) if rigid else _free(loop, readings, c, 'rigid')} (rigid)")
+        bounds = (f"outer bounds {n_um_short(f / pinned[0]) if pinned else _free(loop, readings, c, 'pinned')} (pinned) to "
+                  f"{n_um_short(f / rigid[0]) if rigid else _free(loop, readings, c, 'rigid')} (rigid)")
         kinds: dict = {}
         for t in loop.terms.values():
             kinds[t.kind] = kinds.get(t.kind, 0) + 1

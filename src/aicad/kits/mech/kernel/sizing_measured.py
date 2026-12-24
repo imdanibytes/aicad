@@ -1260,7 +1260,7 @@ def _supports(node: Built, rod) -> tuple[float, int] | None:
     children's bores it passes through (its diameter's `hole.bore`, coaxial within 0.2mm and 0.25deg) and how many it
     passes through, or None with fewer than two."""
     from aicad.core.features import Holes
-    from aicad.hole.kernel.hole_checks import _world, child_depth, hole_axes
+    from aicad.hole.kernel.hole_checks import hole_as_placed, child_depth, hole_axes
 
     bottom, top = port_frame(node, rod.bottom), port_frame(node, rod.top)
     o = bottom.origin
@@ -1276,7 +1276,7 @@ def _supports(node: Built, rod) -> tuple[float, int] | None:
             if spec is None or spec.purpose != "bore" or abs(spec.bore_d.value - rod.spec.d.value) > 0.5:
                 continue
             for a in hole_axes(child, holes):
-                mouth, into, _ = _world(child, a)
+                mouth, into, _ = hole_as_placed(child, a)
                 cos = abs(sum(x * y for x, y in zip(into, axis)))
                 d = tuple(p - q for p, q in zip(mouth, o))
                 along = sum(x * y for x, y in zip(d, axis))
@@ -1431,7 +1431,7 @@ def _engineering(node, decl, call, kind: str):
     from aicad.kernel.measure import named_child, check_exported, home_of, reported_at
     from aicad.kits.mech.slide import LeadScrewPair, Slide
     from aicad.mechanism.moving import Exported
-    from aicad.structure.holds import Load
+    from aicad.structure import Load
 
     named = getattr(decl, {"drives": "motor", "sag": "rod", "lifts": "servo"}[kind])
     # the motion it measures: drives' slide; sag's load slide, lifts' follower, when the load is one

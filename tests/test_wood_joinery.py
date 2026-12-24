@@ -240,9 +240,9 @@ def test_a_drawbored_tenon_takes_a_peg_through_offset_holes():
     assert not [d for d in result.diagnostics if d.code == "parts-overlap"]
     # its place: a third of the tenon's length (13.3mm) is under 1.5 diameters (15mm), so 15mm in from the leg's face;
     # the tenon's hole 1.5mm nearer the shoulder
-    from aicad.kernel.boolean import _bounds
+    from aicad.kernel.boolean import bounds_of
 
-    lo, hi = _bounds(peg.body.shape)
+    lo, hi = bounds_of(peg.body.shape)
     assert (lo[0] + hi[0]) / 2 == pytest.approx(34 - 15, abs=1e-6)
     assert (lo[1], hi[1]) == pytest.approx((-34, 34), abs=1e-6)
 

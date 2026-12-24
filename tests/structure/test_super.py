@@ -244,7 +244,7 @@ def test_the_blas_guard_caps_the_threads_and_never_raises_them():
     def blas():
         return [i["num_threads"] for i in threadpool_info() if i["user_api"] == "blas"]
 
-    assert fr.BLAS_THREADS == max(1, fr._cores() // 2)
+    assert fr.BLAS_THREADS == max(1, fr.usable_cores() // 2)
     for outer in (1, 2, 4, None):
         with threadpool_limits(outer, user_api="blas") if outer else threadpool_limits(None):
             before = blas()

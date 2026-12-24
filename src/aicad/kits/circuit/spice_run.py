@@ -22,7 +22,7 @@ import numpy as np
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.program import Program, ProgramError, ProgramRun, Settled
 from aicad.kits.circuit.components import wave_at, wave_mean
-from aicad.structure.frame import _cores
+from aicad.structure.frame import usable_cores
 
 NGSPICE = Program(
     "ngspice", "ngspice", says=r"ngspice-(\d+)", tried=("42",),
@@ -378,7 +378,7 @@ class Solving:
             if self.over is not None:
                 return _started(self.run, cases[k], label, self.over, self.read, self.scale)
             return _settled(self.run, cases[k], label, begun)
-        with ThreadPoolExecutor(min(len(cases), _cores())) as pool:
+        with ThreadPoolExecutor(min(len(cases), usable_cores())) as pool:
             return list(pool.map(one, range(len(cases))))
 
 

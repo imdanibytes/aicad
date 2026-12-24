@@ -39,7 +39,7 @@ from aicad.core.graph import EncapsulationError
 from aicad.core.relations import below
 from aicad.core.units import Bound, deg, mm
 from aicad.kernel.faces import FaceKey, faces_of
-from aicad.hole.kernel.hole_checks import HoleOutcome, _move, _off_axis, _shown, _world, hole_axes
+from aicad.hole.kernel.hole_checks import HoleOutcome, _move, _off_axis, _shown, hole_as_placed, hole_axes
 from aicad.kernel.common import compound
 from aicad.kernel.measure import local_text, face_at
 from aicad.kernel.measure.distance import solution_pairs
@@ -273,7 +273,7 @@ def measure_threads_mate(node, decl) -> HoleOutcome:
     s_form = form_for(screw, external=True)
     frame = s_built.drilled[(screw, None)]
     sp, sd = s_built.to_world(frame.origin), _direction(s_built, frame.n)
-    hp, hd, ha = min((_world(n_built, a) for a in hole_axes(n_built, nut)), key=lambda w: _off_axis(sp, sd, w[0]))
+    hp, hd, ha = min((hole_as_placed(n_built, a) for a in hole_axes(n_built, nut)), key=lambda w: _off_axis(sp, sd, w[0]))
     cos = sum(a * b for a, b in zip(sd, hd))
     if abs(cos) < PARALLEL:
         return HoleOutcome(FAIL, f"{t.label}: the nut's hole {ha.name(nut)} is "

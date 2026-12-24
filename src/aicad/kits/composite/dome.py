@@ -21,7 +21,7 @@ Pure Python: never imports OCP or aicad.kernel."""
 import math
 from dataclasses import dataclass
 
-from aicad.core.layup import _catmull_rom
+from aicad.core.layup import catmull_rom
 from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.composite.materials import CompositeError
@@ -97,7 +97,7 @@ class Dome:
             if r2 >= r1 or z2 <= z1:
                 raise CompositeError(f"Dome.through: the meridian turns back near ({r1:.4g}, {z1:.4g})mm; a dome's r "
                                      "falls and its z rises from the equator to the opening", source=source)
-        return cls("through", R, r0, tuple(_catmull_rom(pts, max(2, 600 // (len(pts) - 1)))))
+        return cls("through", R, r0, tuple(catmull_rom(pts, max(2, 600 // (len(pts) - 1)))))
 
     @property
     def depth(self) -> float:

@@ -1,5 +1,5 @@
 """R3 Task 8 (spec §5): `tip_ok(..., measured=)`. A dial test of the built machine fits the joint terms' stiffness by
-one factor s (`kernel.tip_calibrate`), less what is given, every other term at its centre, and the check then reads
+one factor s (`kits.cnc.kernel.tip_calibrate`), less what is given, every other term at its centre, and the check then reads
 the rows the dial loads on s's interval (from the dial's resolution), the rest on their bands.
 
 - A small loop (a two-2040 corner on one bracket, its legs in T-nuts) whose joints are scaled by a known s, its dial
@@ -28,7 +28,7 @@ import pytest
 from aicad import M5, Assembly, N, build, deg, joint, mm, screw_fits
 from aicad.core.graph import ModelError
 from aicad.structure.kernel import stiffness_measured as tip
-from aicad.kits.mech.kernel import tip_calibrate as tc
+from aicad.kits.cnc.kernel import tip_calibrate as tc
 from aicad.kits import cnc
 from aicad.kits.cnc import Bracket, Extrusion, TNut
 from aicad.kits.cnc import frame_data as fd
@@ -132,13 +132,13 @@ def all_given():
 def model(captured, axis: str, s: float) -> float:
     """The tip's motion (mm) along `axis` at the check's load with the loop's joints scaled by `s`, every other term at
     its centre, the kernel's own solve: the machine whose dial is read."""
-    from aicad.structure.kernel.stiffness_report import _dir
+    from aicad.structure.kernel.stiffness_report import placed_load
 
     node, loop, decl = captured
     c = "xyz".index(axis)
     sol = tip.solve_pose(node, tc.scaled(loop, tc.joint_keys(loop), s), decl, 0, own=True)
     u = sol.u[c][loop.tip][:3] - sol.u[c][loop.work_nodes[0]][:3]
-    return float(u @ _dir(node, decl, c))
+    return float(u @ placed_load(node, decl, c))
 
 
 def dial(axis, moved, resolution, at=None):

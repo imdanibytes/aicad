@@ -35,7 +35,7 @@ from aicad.errors import caller_source
 Point = tuple[float, float]
 
 
-def _catmull_rom(points: list[Point], steps: int) -> list[Point]:
+def catmull_rom(points: list[Point], steps: int) -> list[Point]:
     """`points` and `steps - 1` points between each pair on a centripetal Catmull-Rom spline (alpha 1/2), its ends
     extended by a point each, on the parabola through the end's three points (so an end bends as its neighbours do;
     a straight reflection flattened a 50mm quarter circle's ends by 0.1mm)."""
@@ -165,7 +165,7 @@ class Layup:
                              source=source)
         self.steps = steps
         self.lines = lines
-        self.points = _catmull_rom(pts, steps)
+        self.points = catmull_rom(pts, steps)
         self.normals = _normals(self.points, source)
         self.lengths = _arc_lengths(self.points)
         self.layers = tuple(out)

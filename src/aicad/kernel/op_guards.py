@@ -72,7 +72,7 @@ def trial_tools():
         boxes[key] = (*boxes.get(key, ()), *mine)
 
 
-def _shape_or_raise(op, feature: Hashable, message: str, build: bool = True, check: bool = True, kind: str | None = None):
+def shape_or_raise(op, feature: Hashable, message: str, build: bool = True, check: bool = True, kind: str | None = None):
     """Optionally run `op.Build()`, then fetch `op.Shape()`, translating a raw
     OCCT failure (not-done flag, exception, or — with `check` — an invalid
     result shape, which OCCT can return while reporting success) into
@@ -529,7 +529,7 @@ def cut(target: TaggedShape, tool: TaggedShape, feature: Hashable, *, sound=None
     with _kernel_errors(feature, "boolean cut failed"):
         pave = intersected(target.shape, tool.shape)
         op = nd_cut(target.shape, tool.shape, pave=pave)
-        shape = _shape_or_raise(op, feature, "boolean cut failed", build=False, kind="cut")
+        shape = shape_or_raise(op, feature, "boolean cut failed", build=False, kind="cut")
         with _explained("cut had no effect", ("no-effect",), explain.explain_no_effect,
                         target.shape, tool.shape, "cut"):
             guard = sound or partial(_require_sound, pave=pave, taken=op.taken(tool.shape))

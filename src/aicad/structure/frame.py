@@ -231,7 +231,7 @@ _POOL_MODULES = 0  # `sys.modules`' size when `_POOL` was made
 # with BLAS's own threads, 38.2/16.6 at 2, 43.7/19.3 at 1; two builds at once 261/251 (each) with BLAS's own threads,
 # its per-row triangular solves oversubscribing the cores (482s of `solve`), 40.9/14.9 at 2, 43.1/16.6 at 1. Half the
 # cores keeps two builds at once within 1.3x of one alone, and costs one alone the least of the bounded settings
-def _cores() -> int:
+def usable_cores() -> int:
     """The cores this process may run on: `os.process_cpu_count` (3.13), else its affinity, else the machine's."""
     if hasattr(os, "process_cpu_count"):
         return os.process_cpu_count() or 1
@@ -240,7 +240,7 @@ def _cores() -> int:
     return os.cpu_count() or 1
 
 
-BLAS_THREADS = max(1, _cores() // 2)
+BLAS_THREADS = max(1, usable_cores() // 2)
 
 
 def _bounded_blas():

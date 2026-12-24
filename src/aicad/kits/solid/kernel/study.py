@@ -13,7 +13,7 @@ from aicad.kits.solid.solid_fatigue import used
 from aicad.analysis.kernel.mesher import in_parallel, side_by_side
 from aicad.kits.solid.peaks import highest, hot, settled, unread
 from aicad.kits.solid.solid_statics import one_thread, per_tet, thermal_strain
-from aicad.structure.frame import _cores
+from aicad.structure.frame import usable_cores
 
 TIGHT = "tightened"
 SWING = "through "  # a sim's name after it: the share of its endless strength each body uses in it, not a stress
@@ -74,7 +74,7 @@ def _solved(ask, points) -> Study:
         return own, start if case.name == TIGHT else loaded(own, case.loads, start, heat)
 
     cases = (*((SolidCase(TIGHT),) if bolted else ()), *ask["cases"])
-    with ThreadPoolExecutor(max_workers=min(_cores(), len(cases))) as pool:  # a sparse product lets the others run
+    with ThreadPoolExecutor(max_workers=min(usable_cores(), len(cases))) as pool:  # a sparse product lets the others run
         solved = list(pool.map(settled_in, cases))
     for case, (own, state) in zip(cases, solved):
         out.states[case.name] = state

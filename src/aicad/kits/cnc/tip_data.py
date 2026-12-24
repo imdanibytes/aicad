@@ -1,13 +1,25 @@
 """R2 (spec §4 "What it reports"): `tip_ok`'s reference figures, each with its source: the accuracy evidence printed
 beside every band (not multiplied into it), the routers' reference stiffness classes, and each kind of term's fix and
 test, a tool's own beside a structure's (what a straddle's deciding term suggests). The figures any stiffness check
-reads (the first mode's flag, the guides' play, the dial's range) are `aicad.structure.stiffness_data`'s, named here
+reads (the first mode's flag, the guides' play) are `aicad.structure.stiffness_data`'s, named here
 too. Pure."""
 from aicad.cards import Source
-from aicad.structure.stiffness_data import (CALIBRATION, FIRST_MODE_FLAG, GUIDE_PLAY, HIWIN_PLAY,  # noqa: F401
-                                          KIRSANOV, LASPAS, MAJDA, MODE_OMITS, REPORT, ROSJORDET)
+from aicad.structure.stiffness_data import FIRST_MODE_FLAG, GUIDE_PLAY, HIWIN_PLAY, MODE_OMITS  # noqa: F401
 from aicad.structure.stiffness import FIXES as STRUCTURE_FIXES
 
+REPORT = "docs/sources/reports/Router stiffness and machining rules.md"
+ROSJORDET = Source("Røsjordet & Hovland, MIC 40(1) (2019) 11-25", "an untuned lumped model 11% off with its load "
+                   "case matched, about 2x too soft when not", "public",
+                   url="https://www.mic-journal.no/PDF/2019/MIC-2019-1-2.pdf")
+LASPAS = Source("Laspas, KTH thesis 2023 (citing Ito)", "joints carry up to 65-70% of a machine tool's compliance",
+                "public", url="https://www.diva-portal.org/smash/get/diva2:1813084/FULLTEXT01.pdf")
+MAJDA = Source("Majda et al., euspen 2026", "2 N/µm for long-overhang machines, 30 N/µm for stiff machine tools",
+               "public", url="https://www.euspen.eu/knowledge-base/ICE26207.pdf")
+KIRSANOV = Source("Kirsanov et al. (spbstu)", "Rayleigh's quotient on the static shape: an upper bound on the first "
+                  "mode", "public", url="https://engstroy.spbstu.ru/article/2022.111.14/")
+# R3 spec §5: `tip_ok(measured=)`'s joint factor outside this is "the model misses a term" (calibration-out-of-range;
+# the research puts 60 to 70% of a machine's compliance in its joints, so a dial scales them, and only them)
+CALIBRATION = (0.3, 3.0)
 LIAMN = Source("LiamN on the Carbide 3D forum", "a Shapeoko XXL X-beam: 0.027mm calculated, about 0.05mm measured at 50N",
                "typical", url="https://community.carbide3d.com/t/backlash-deflection-and-vibration/28669",
                note="one hobby check, against a 0.03mm noise floor")

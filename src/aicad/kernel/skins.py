@@ -36,7 +36,7 @@ from scipy.interpolate import make_interp_spline
 from aicad.kernel.common import bspline_surface, xyz_array
 from aicad.kernel.embedded import require_apart
 from aicad.kernel.faces import FaceKey, faces_of
-from aicad.kernel.op_guards import _kernel_errors, _shape_or_raise
+from aicad.kernel.op_guards import _kernel_errors, shape_or_raise
 from aicad.kernel.sweeps import _Names
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag
@@ -118,7 +118,7 @@ def skin(feature: Hashable, rings: tuple, inner: tuple | None = None, open: str 
         op, at = _thru(feature, head, rings, "")
         caps = _caps(op, rings)
         if inner is None:
-            shape = _shape_or_raise(op, feature, head, build=False)  # one valid solid of positive volume
+            shape = shape_or_raise(op, feature, head, build=False)  # one valid solid of positive volume
             require_apart(shape, feature, head)
             names = _Names(feature, head, "skin")
             for face, role in zip(caps, ("start", "end")):
@@ -170,7 +170,7 @@ def _run_of(feature, head: str, rings: tuple, first: int, last: int) -> TaggedSh
         sewing.Add(face)
     sewing.Perform()
     shape = ShapeFix_Solid().SolidFromShell(_shell_of(sewing.SewedShape()))
-    _shape_or_raise(_Done(shape), feature, head, build=False)
+    shape_or_raise(_Done(shape), feature, head, build=False)
     require_apart(shape, feature, head)
     names = _Names(feature, head, "skin")
     for face, role in roles:
@@ -192,7 +192,7 @@ def _hollow(feature, head, outer, outer_at, outer_caps, rings, inner, open) -> T
         fix = ShapeFix_Solid(maker.Solid())
         fix.Perform()
         shape = fix.Solid()
-        _shape_or_raise(_Done(shape), feature, head, build=False)
+        shape_or_raise(_Done(shape), feature, head, build=False)
         names = _Names(feature, head, "skin")
         outer_faces = faces_of(outer.Shape())
         for face in faces_of(shape):
@@ -244,7 +244,7 @@ def _hollow(feature, head, outer, outer_at, outer_caps, rings, inner, open) -> T
     fix = ShapeFix_Solid(solid)
     fix.Perform()
     shape = fix.Solid()
-    _shape_or_raise(_Done(shape), feature, head, build=False)
+    shape_or_raise(_Done(shape), feature, head, build=False)
     names = _Names(feature, head, "skin")
     for face, role in roles:
         names.name(_image(feature, sewing, face, shape), Tag(feature, role))
@@ -262,7 +262,7 @@ def _image(feature, sewing, face, shape):
 
 
 class _Done:
-    """A made shape, as `_shape_or_raise` takes a builder."""
+    """A made shape, as `shape_or_raise` takes a builder."""
 
     def __init__(self, shape):
         self._shape = shape

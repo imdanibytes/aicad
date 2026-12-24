@@ -2,11 +2,12 @@
 slot with ridges the belt's teeth drop between. Pure Python: never imports OCP or `aicad.kernel`."""
 from aicad.core.units import Quantity, mm, require, value_text
 from aicad.errors import caller_source
-from aicad.hole.make import TEETH_ON, length_text
+from aicad.hole.make import length_text
 from aicad.hole import HoleError, HoleSpec, Segment
 from aicad.hole.spec import mm_text
 from aicad.kits.mech.catalogue.drive_data import CLAMP_PRINTED, CLAMP_TEETH, POLYTECH, gt2_belt
 
+TEETH_ON = {"u": ("+v", "-v"), "v": ("+u", "-u")}  # the wall the ridges stand on, by the way the slot runs
 CLAMP_DEPTH = 0.5 * mm  # assumed: how far a belt clamp's slot runs past the belt's width (G2b)
 CLAMP_PLAIN = 16 * mm  # a plain slot's default length: eight teeth (G2b; Polytech's six at least)
 

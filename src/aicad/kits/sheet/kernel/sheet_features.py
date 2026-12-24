@@ -29,8 +29,8 @@ from aicad.kernel.faces import FaceKey, area, centroid, faces_of, is_planar, pla
 from aicad.kernel.evaluate import Frame
 from aicad.kernel.frames import face_frame
 from aicad.kernel.nondestructive import nd_common, nd_cut, nd_fuse
-from aicad.kernel.ops import _tagged_tool, fuse
-from aicad.kernel.op_guards import _shape_or_raise, cut
+from aicad.kernel.ops import tagged_tool, fuse
+from aicad.kernel.op_guards import shape_or_raise, cut
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag, TagTable
 from aicad.kernel.common import np_unit as _unit
@@ -171,7 +171,7 @@ def flange(body: TaggedShape, edge, toward, feature) -> TaggedShape:
         if reliefs:
             from aicad.kernel.ops import compound
 
-            tool = _tagged_tool(compound([TaggedShape(s, TagTable({})) for s in reliefs]).shape,
+            tool = tagged_tool(compound([TaggedShape(s, TagTable({})) for s in reliefs]).shape,
                                 Tag(feature, "relief"))
             body = cut(body, tool, feature)
     return fuse(body, new, feature)
@@ -471,9 +471,9 @@ def louvres(body: TaggedShape, frame: Frame, feature) -> TaggedShape:
                             -length / 2 + t, length / 2 - t))
     from aicad.kernel.ops import compound
 
-    tool = _tagged_tool(compound([TaggedShape(s, TagTable({})) for s in slots]).shape, Tag(feature, "slot"))
+    tool = tagged_tool(compound([TaggedShape(s, TagTable({})) for s in slots]).shape, Tag(feature, "slot"))
     body = cut(body, tool, feature)
-    new = [_tagged_tool(s, Tag(feature, "hood")) for s in hoods]
+    new = [tagged_tool(s, Tag(feature, "hood")) for s in hoods]
     return fuse(body, new if len(new) > 1 else new[0], feature)
 
 
@@ -602,8 +602,8 @@ def corner(body: TaggedShape, feature) -> TaggedShape:
                                      f"{_xyz(shared[1])}); give gap= more")
     tag = Tag(feature, "faces")
     if feature.relief is not None:
-        body = cut(body, _tagged_tool(_corner_relief(body, feature), Tag(feature, "relief")), feature)
-    return fuse(body, [_tagged_tool(run_a, tag), _tagged_tool(run_b, tag)], feature)
+        body = cut(body, tagged_tool(_corner_relief(body, feature), Tag(feature, "relief")), feature)
+    return fuse(body, [tagged_tool(run_a, tag), tagged_tool(run_b, tag)], feature)
 
 
 def _corner_line_point(n1, p1, n2, p2) -> np.ndarray:
@@ -705,7 +705,7 @@ def _rect_frustum(base, u, v, n, size1, size2, r: float, h: float, feature):
             wire.Add((BRepBuilderAPI_MakeEdge(at(p), at(q)) if mid is None else
                       BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(at(p), at(mid), at(q)).Value())).Edge())
         loft.AddWire(wire.Wire())
-    return _shape_or_raise(loft, feature, "the emboss's rectangular boss could not be built")
+    return shape_or_raise(loft, feature, "the emboss's rectangular boss could not be built")
 
 
 def embosses(body: TaggedShape, frame: Frame, feature) -> TaggedShape:
@@ -759,7 +759,7 @@ def embosses(body: TaggedShape, frame: Frame, feature) -> TaggedShape:
             faces[FaceKey(face)] = frozenset({tag})
         out.append(TaggedShape(shape, TagTable(faces)))
     body = fuse(body, out if len(out) > 1 else out[0], feature)
-    tool = _tagged_tool(compound([TaggedShape(x, TagTable({})) for x in inners]).shape, Tag(feature, "wall"))
+    tool = tagged_tool(compound([TaggedShape(x, TagTable({})) for x in inners]).shape, Tag(feature, "wall"))
     return cut(body, tool, feature)
 
 
@@ -790,9 +790,9 @@ def extruded_holes(body: TaggedShape, frame: Frame, feature) -> TaggedShape:
         low = o - (t + 0.1) * n
         bores.append(BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*map(float, low)), gp_Dir(*map(float, n))),
                                               feature.d / 2, feature.height + t + 0.2).Shape())
-    new = [_tagged_tool(x, Tag(feature, "collar")) for x in tubes]
+    new = [tagged_tool(x, Tag(feature, "collar")) for x in tubes]
     body = fuse(body, new if len(new) > 1 else new[0], feature)
-    tool = _tagged_tool(compound([TaggedShape(x, TagTable({})) for x in bores]).shape, Tag(feature, "wall"))
+    tool = tagged_tool(compound([TaggedShape(x, TagTable({})) for x in bores]).shape, Tag(feature, "wall"))
     return cut(body, tool, feature)
 
 
@@ -816,7 +816,7 @@ def pierce(body: TaggedShape, frame: Frame, feature) -> TaggedShape:
         low = o - (t + 0.1) * n
         holes.append(BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*map(float, low)), gp_Dir(*map(float, n))), d0 / 2,
                                               t + 0.2).Shape())
-    tool = _tagged_tool(compound([TaggedShape(x, TagTable({})) for x in holes]).shape, Tag(feature, "wall"))
+    tool = tagged_tool(compound([TaggedShape(x, TagTable({})) for x in holes]).shape, Tag(feature, "wall"))
     return cut(body, tool, feature)
 
 

@@ -262,7 +262,7 @@ def drives_ok(motor, load, *, accel, speed, safety=None, via=None, closed_loop=F
                        f"{friction}", source)
     supply = _supply_volts(supply, source)
     if force is not None:
-        from aicad.structure.holds import Load
+        from aicad.structure import Load
 
         if not isinstance(force, Load) and not (isinstance(force, Quantity) and force.dim == "force"):
             raise _bad(f"drives force is an external force on the slide: a force (force=50*N, all of it along the "

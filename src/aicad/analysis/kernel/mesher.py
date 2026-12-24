@@ -24,7 +24,7 @@ from scipy.spatial import cKDTree
 from aicad.kernel.faces import area, faces_of, volume
 from aicad.kernel.triangulate import face_triangles
 from aicad.analysis.elements import EDGES, TET4, NotSolved, Sizing, TetMesh, gradients, shape_slopes
-from aicad.structure.frame import _cores
+from aicad.structure.frame import usable_cores
 
 CHILD = Path(__file__).parent.parent / "netgen_child.py"
 TIMEOUT = 600  # s, one body
@@ -264,7 +264,7 @@ def side_by_side(meshes: list) -> TetMesh:
 
 def in_parallel(makers: list) -> list:
     """What each of `makers` (a body's mesh each, made in Netgen's own process) gives, at once."""
-    with ThreadPoolExecutor(max_workers=max(1, min(_cores(), len(makers)))) as pool:
+    with ThreadPoolExecutor(max_workers=max(1, min(usable_cores(), len(makers)))) as pool:
         return list(pool.map(lambda make: make(), makers))
 
 

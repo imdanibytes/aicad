@@ -11,7 +11,7 @@ from pathlib import Path
 from aicad.kits.cnc import tip as _tip
 from aicad.kits.cnc import tip_data as _td
 from aicad.kits.cnc import tool_springs as _ts
-from aicad.structure.stiffness_help import WIDTH, _wrapped  # noqa: F401  (the page's width, its wrapping)
+from aicad.structure.stiffness_help import WIDTH, wrapped_lines  # noqa: F401  (the page's width, its wrapping)
 
 TIP_EXAMPLE = ("yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=20 * N, within=0.1 * mm, by=[x, y, z], "
                "name=\"wood\")")
@@ -115,7 +115,7 @@ def tip_text() -> str:
 
     fixes = [f"    {cls}: {fix}; test: {test}" for cls, (fix, test) in FIXES.items()]
     sample = [f"    {line}" for line in SAMPLE]
-    return "\n".join(_wrapped([
+    return "\n".join(wrapped_lines([
         "aicad tip: a machine tool's tip under its cut, cnc.tip_ok (the CNC kit: aicad.kits.cnc.tip_ok)",
         "",
         "tip_ok is structure.stiffness_ok at a machine's tool tip: it holds the cutter's tip against the work under a",

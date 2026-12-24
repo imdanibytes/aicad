@@ -45,7 +45,7 @@ from aicad.core.vec import dot as _dot
 from aicad.core.vec import sub as _sub
 from aicad.core.vec import unit as _unit
 from aicad.errors import AicadError
-from aicad.hole.kernel.hole_checks import Rays, _world, hole_axes
+from aicad.hole.kernel.hole_checks import Rays, hole_as_placed, hole_axes
 from aicad.hole.kernel.hole_checks import _off_axis as _off
 from aicad.kernel.connections import _overlaps
 from aicad.kernel.measure import declared_of
@@ -385,7 +385,7 @@ class _Finder:
                     continue
                 given = _given(h)
                 for ax in axes:
-                    point, direction, _ = _world(node, ax)
+                    point, direction, _ = hole_as_placed(node, ax)
                     end = h if ax.index is None else FeatureInstance(h, ax.index)
                     out.setdefault(_key(spec), []).append(_End(
                         node, end, spec, point, _unit(direction), 0.0, given,

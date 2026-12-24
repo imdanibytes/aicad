@@ -50,7 +50,7 @@ from OCP.TopLoc import TopLoc_Location
 
 from aicad.kits.wood import wood_rules as rules
 from aicad.checks import FAIL, PASS, CheckResult
-from aicad.kernel.boolean import _bounds, _make_box, meeting_result
+from aicad.kernel.boolean import bounds_of, box_solid, meeting_result
 from aicad.kernel.faces import faces_of, volume
 from aicad.kernel.nondestructive import nd_common, shared_volume
 from aicad.kits.wood.kernel.wood_lints import describe
@@ -144,7 +144,7 @@ def run_joint(node, decl, call) -> CheckResult:
             tenon = _tenon(b, rel, (lo, hi)) if decl.cut_back or decl.others else None
             cut = decl.cut_back and tenon is not None
             if cut:  # wood.tenons_meet cut its end: read it as cut, at its longest
-                t_lo, t_hi = _bounds(tenon)
+                t_lo, t_hi = bounds_of(tenon)
                 length = t_hi[ins] - t_lo[ins]
             clashes, clear = _tenons_meeting(node, decl, tenon, a)
             problems += clashes
@@ -226,7 +226,7 @@ def _tenon(built, rel, box):
     """A rail's tenon as built (after every cut of the assembly), in its leg's axes: the rail's body moved by `rel`
     (its place in the leg's axes), within the meeting's box; None when nothing is there."""
     shape = built.local_body.shape.Moved(TopLoc_Location(rel))
-    out = nd_common(shape, _make_box(*box)).Shape()
+    out = nd_common(shape, box_solid(*box)).Shape()
     return out if faces_of(out) and volume(out) > TOL else None
 
 
@@ -344,7 +344,7 @@ def _flats(shape, axis: int, lo: float, hi: float) -> list:
     """The places along `axis` strictly inside `(lo, hi)` of `shape`'s flat faces square to it (a groove's walls)."""
     out = set()
     for face in faces_of(shape):
-        flo, fhi = _bounds(face)
+        flo, fhi = bounds_of(face)
         if fhi[axis] - flo[axis] < 1e-6 and lo + 1e-6 < flo[axis] < hi - 1e-6:
             out.add(round(flo[axis], 6))
     return sorted(out)
@@ -479,15 +479,15 @@ def run_movement(node, decl, call) -> CheckResult:
     season = rules.season(profile)
     shrink, swell = season.strains(rules.coefficient(sp, d["sawn"], "width"))
     t_shrink, t_swell = season.strains(rules.coefficient(sp, d["sawn"], "thickness"))
-    blo, bhi = _bounds(board.body.shape)
+    blo, bhi = bounds_of(board.body.shape)
     if decl.fixed_at is not None:
-        flo, fhi = _bounds(named_child(node, decl.fixed_at, decl).body.shape)
+        flo, fhi = bounds_of(named_child(node, decl.fixed_at, decl).body.shape)
         fixed = (flo[k] + fhi[k]) / 2
     else:
         fixed = (blo[k] + bhi[k]) / 2
     holders = [hb for p in decl.held_by for hb in _bodies(named_child(node, p, decl))]
     carried = [cb for p in decl.moves_with for cb in _bodies(named_child(node, p, decl))]
-    boxes = {id(h): _bounds(h.body.shape) for _, h in holders + carried}
+    boxes = {id(h): bounds_of(h.body.shape) for _, h in holders + carried}
     glued = _glued_boxes(node, decl)
 
     # in its thickness the board is fixed at the face it rests on (a holder beyond that face meeting it), else its
@@ -554,12 +554,12 @@ def run_movement(node, decl, call) -> CheckResult:
         hl = hlines[id(h)]
         zlo, zhi = [v - reach for v in hlo], [v + reach for v in hhi]
         pieces = []  # (label, piece shape, axis, {way: [moves]}, far): the board's slices in the zone, the carried parts
-        part_in = nd_common(board.body.shape, _make_box(zlo, zhi)).Shape()
+        part_in = nd_common(board.body.shape, box_solid(zlo, zhi)).Shape()
         part_in = part_in if faces_of(part_in) else None
         for a in axes:
             if all(blines[a][w].still and hl[a][w].still for w, _ in SEASONS) or part_in is None:
                 continue
-            plo, phi = _bounds(part_in)
+            plo, phi = bounds_of(part_in)
             if a == k:  # across its width, each slice as far as its end that moves further (as round one)
                 spans = _slices(plo[k], phi[k], fixed)
             else:  # in its thickness and along its grain, thin slices cut at the holder's walls (`_ends`)
@@ -567,7 +567,7 @@ def run_movement(node, decl, call) -> CheckResult:
             for lo_a, hi_a in spans:
                 lo, hi = list(zlo), list(zhi)
                 lo[a], hi[a] = lo_a, hi_a
-                cut = nd_common(part_in, _make_box(lo, hi)).Shape()
+                cut = nd_common(part_in, box_solid(lo, hi)).Shape()
                 if not faces_of(cut):
                     continue
                 ends = {}
@@ -589,14 +589,14 @@ def run_movement(node, decl, call) -> CheckResult:
                     ends = {w: [cl[k][w].at(mid) - hl[k][w].at(mid)] for w, _ in SEASONS}
                     pieces.append((cname, c.body.shape, k, ends, abs(mid - fixed)))
                     continue
-                c_in = nd_common(c.body.shape, _make_box(zlo, zhi)).Shape()
+                c_in = nd_common(c.body.shape, box_solid(zlo, zhi)).Shape()
                 if not faces_of(c_in):
                     continue
-                ilo, ihi = _bounds(c_in)
+                ilo, ihi = bounds_of(c_in)
                 for lo_a, hi_a in _fine(ilo[a], ihi[a], _flats(h.body.shape, a, ilo[a], ihi[a])):
                     lo, hi = list(zlo), list(zhi)
                     lo[a], hi[a] = lo_a, hi_a
-                    cut = nd_common(c_in, _make_box(lo, hi)).Shape()
+                    cut = nd_common(c_in, box_solid(lo, hi)).Shape()
                     if not faces_of(cut):
                         continue
                     ends = {w: _ends(*[cl[a][w].at(x) - hl[a][w].at(x) for x in (lo_a, hi_a)]) for w, _ in SEASONS}
@@ -611,7 +611,7 @@ def run_movement(node, decl, call) -> CheckResult:
                                 - max(clo[a] + cl[a][w].at(clo[a]), hlo[a] + hl[a][w].at(hlo[a])))
                         bites.append((cname, hname, left, w))
         for label, piece, a, ends, far in pieces:
-            plo, phi = _bounds(piece)
+            plo, phi = bounds_of(piece)
             base = None
             for w, _ in SEASONS:
                 for by in ends[w]:

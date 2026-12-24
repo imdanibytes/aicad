@@ -9,7 +9,7 @@ from aicad.checks import RigidSweep, short_name
 from aicad.core.units import mm
 from aicad.kernel.measure.base import TOUCH_EPS
 from aicad.kernel.measure.distance import pairs_between
-from aicad.kernel.measure.sweep_bands import _within
+from aicad.kernel.measure.sweep_bands import unit_within
 
 
 @dataclass(frozen=True)
@@ -126,8 +126,8 @@ def nearest(samples: list, disputed: dict, trays: dict) -> Sample | None:
 
 def _entered(decl: RigidSweep, s: Sample) -> tuple | None:
     """The `(cutter, part, depth)` of `decl.allow` (R1) a sample's pair is, else None."""
-    return next(((c, p, depth) for c, p, depth in decl.allow if (_within(s.a, c) and _within(s.b, p))
-                 or (_within(s.b, c) and _within(s.a, p))), None)
+    return next(((c, p, depth) for c, p, depth in decl.allow if (unit_within(s.a, c) and unit_within(s.b, p))
+                 or (unit_within(s.b, c) and unit_within(s.a, p))), None)
 
 
 def _closest_text(decl: RigidSweep, near: Sample, d: float) -> str:

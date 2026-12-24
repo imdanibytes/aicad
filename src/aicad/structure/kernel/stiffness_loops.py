@@ -35,7 +35,7 @@ SLID = (0.0, REF_FORCE, REF_FORCE, 0.0, REF_MOMENT, REF_MOMENT)  # a sliding joi
 SPREAD = 0.01  # R3: a plate's two couplings differing by over this (`PlateMember.spread`) make its term uncertain
 
 
-def _kind(part) -> str:
+def loop_kind(part) -> str:
     """What a loop part is: "carriage", "rail", "drive" (a drive train's), "block" (a bought block: rigid), "skip"
     (never on the loop) or "member". A check's end may know more kinds (`PointEnd.kind`: `tip_ok`'s "tool")."""
     if capable(part, "wiring") or is_line(part) or has(part, "clip", "belt", "cable-carrier", "foot"):
@@ -110,7 +110,7 @@ def _holder_of(g, unit: str, kinds: dict) -> str | None:
     return None
 
 
-def loop_graph(node, g, kind=_kind) -> tuple[dict, dict, list, list]:
+def loop_graph(node, g, kind=loop_kind) -> tuple[dict, dict, list, list]:
     """`(adjacency, kinds, drives, guides)`: the loop's graph over the parts that may be on it, each edge a link
     (spec §4 "What is a link"), a drive between its holders, a guide between a rail's holder and its carriage's."""
     from aicad.kernel.connections import SLOT_HOLD
@@ -382,8 +382,8 @@ class PointEnd:
         self.decl, self.voice = decl, decl.voice
 
     def kind(self, part) -> str:
-        """What a part is on the loop (`_kind`)."""
-        return _kind(part)
+        """What a part is on the loop (`loop_kind`)."""
+        return loop_kind(part)
 
     def place(self, node, tip_u: str, adj: dict, loop, role: dict, tip_point, axis, add) -> tuple[bool, str]:
         """`(is_tool, holder)`: the point's attach points added (`add(unit, point, source)`), and the part that carries
@@ -608,7 +608,7 @@ def _shape(node, decl, profile) -> Loop:
     (None, its term's place kept, so the terms rank in the same order)."""
     from aicad.core.part import port_origin
     from aicad.kernel.connections import graph
-    from aicad.kernel.frame_model import _edge, _frame_of, _group, _joint
+    from aicad.kernel.frame_model import _edge, axes_across, _group, _joint
     from aicad.kernel.members import build_member, member_axis, member_modulus, section_reduction
     from aicad.process import mechanical_of
 
@@ -913,7 +913,7 @@ def _shape(node, decl, profile) -> Loop:
         for t, held, placed in slid:
             ia = at(held, t.point)
             ib = at(placed, np.asarray(t.point, float) + shift[(held, k)] - shift[(placed, k)])
-            springs.append(PoseSpring(ia, ib, _frame_of(t.axis), sliding, f"{t.a}–{t.b} sliding",
+            springs.append(PoseSpring(ia, ib, axes_across(t.axis), sliding, f"{t.a}–{t.b} sliding",
                                       extra={"slide": t}))
         for (hc, hr), blocks in groups_of.items():
             key = f"{hc} on {hr}'s rails"

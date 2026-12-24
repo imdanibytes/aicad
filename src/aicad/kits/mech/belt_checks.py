@@ -15,7 +15,7 @@ from aicad.core.units import require, value_text
 from aicad.errors import caller_source
 from aicad.checks import declares
 from aicad.structure import loading
-from aicad.structure.holds import Holds
+from aicad.structure import Holds
 
 RULES = ("teeth", "wrap", "smallest", "idlers", "faces", "clamps", "spans", "length", "tensioner", "tension", "frame")
 

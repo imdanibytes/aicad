@@ -41,7 +41,7 @@ from aicad.kernel.faces import (
 from aicad.kernel.frames import Frame
 from aicad.kernel.history import propagate, shapes_of
 from aicad.kernel.nondestructive import section_of
-from aicad.kernel.op_guards import _kernel_errors, _shape_or_raise
+from aicad.kernel.op_guards import _kernel_errors, shape_or_raise
 from aicad.kernel.ruled_draft import _require_drafted, ruled_along, ruled_draft
 from aicad.kernel.tagged import KernelOpError, TaggedShape, drop_tilted_frames
 from aicad.refs.faceset import FaceSet
@@ -126,7 +126,7 @@ def split_faces(target: TaggedShape, faces: list[tuple[str, FaceSet]], plane: Fr
                 raise KernelOpError(feature, f"{head}: the plane crosses {label}, but its section gave no edge")
             for edge in edges:
                 op.Add(edge, key.face)
-        shape = _shape_or_raise(op, feature, head)
+        shape = shape_or_raise(op, feature, head)
         before = volume(target.shape)
         if abs(volume(shape) - before) > 1e-9 * max(before, 1.0):
             raise KernelOpError(feature, f"{head}: the split changed the body's volume")

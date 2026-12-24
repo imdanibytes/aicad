@@ -6,7 +6,7 @@ from aicad.kernel import faces, op_guards, ops
 from aicad.kernel.faces import edges_of_keys, exact_volume, faces_of, is_planar, middle, volume
 from aicad.kernel.ops import cylinder, fuse
 from aicad.kernel.blend_ops import fillet
-from aicad.kernel.op_guards import _shape_or_raise, box, cut
+from aicad.kernel.op_guards import shape_or_raise, box, cut
 from aicad.kernel.tagged import KernelOpError
 from aicad.refs.tags import Tag, between
 
@@ -27,14 +27,14 @@ class FakeOp:
 
 def test_shape_or_raise_skips_build_when_asked():
     op = FakeOp()
-    assert _shape_or_raise(op, "f", "msg", build=False, check=False) == "shape"
+    assert shape_or_raise(op, "f", "msg", build=False, check=False) == "shape"
     assert op.builds == 0
 
 
 def test_shape_or_raise_builds_by_default_and_checks_done():
     op = FakeOp(done=False)
     with pytest.raises(KernelOpError, match="f: msg"):
-        _shape_or_raise(op, "f", "msg")
+        shape_or_raise(op, "f", "msg")
     assert op.builds == 1
 
 
@@ -68,7 +68,7 @@ def test_feature_identity_may_be_any_hashable():
 def test_shape_or_raise_rejects_invalid_result(monkeypatch):
     monkeypatch.setattr(op_guards, "is_valid", lambda shape: False)
     with pytest.raises(KernelOpError, match="f: msg: result is not a valid solid"):
-        _shape_or_raise(FakeOp(), "f", "msg")
+        shape_or_raise(FakeOp(), "f", "msg")
 
 
 def test_cut_that_misses_raises_no_effect():
@@ -92,7 +92,7 @@ def test_shape_or_raise_rejects_inside_out_solid(monkeypatch):
     # read again exactly (OCCT-150), it is still inside out
     monkeypatch.setattr(faces, "exact_volume", lambda shape: -433.0)
     with pytest.raises(KernelOpError, match="f: msg: result is not a valid solid"):
-        _shape_or_raise(FakeOp(), "f", "msg")
+        shape_or_raise(FakeOp(), "f", "msg")
 
 
 # --- M2b Task 2, fix rounds 2-3: the boolean guards measure tool-sized shapes only -------------------

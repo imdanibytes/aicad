@@ -16,7 +16,7 @@ is read at the peak (its spring divided by peak/load, exact for the series sprin
 
 R3 (spec §5): `measured=` a dial test of the built machine, `cnc.Dial(along="x", moved=0.06*mm, force=50*N,
 resolution=0.01*mm, at=None)` or a list, one a direction: the joint terms' stiffness is fitted by one factor so the
-band's centre reads the dial at its pose (`kernel.tip_calibrate`), and the check reads the joints on that factor's
+band's centre reads the dial at its pose (`kits.cnc.kernel.tip_calibrate`), and the check reads the joints on that factor's
 interval, every other term on its own band.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
@@ -28,7 +28,8 @@ from aicad.core.units import Quantity, force_text, require, value_text
 from aicad.errors import caller_source
 from aicad.core.graph import bad_check_args as _bad
 from aicad.kits.cnc import tip_data as td
-from aicad.structure.stiffness import StiffnessOk, Voice, arguments, loads_of, poses_of, targets
+from aicad.structure import StiffnessOk
+from aicad.structure.stiffness import Voice, arguments, loads_of, poses_of, targets
 
 # the research's derived targets, k = F/δ (spec §4 "Inputs"): what a missing target is pointed at
 TARGETS = ("wood ±0.1mm at 25N is 0.25 N/µm (within=0.1*mm with load=25*N)",

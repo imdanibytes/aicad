@@ -34,7 +34,7 @@ from aicad.checks import Declaration, Input, Measured, moved
 from aicad.core.graph import ModelError
 from aicad.core.units import Quantity, value_text
 from aicad.errors import caller_source
-from aicad.structure.stiffness import StiffnessOk
+from aicad.structure import StiffnessOk
 
 _KERNEL = "aicad.kits.vibration.kernel.modes_reader"
 KIND = "structure"

@@ -729,9 +729,6 @@ def panel(part: PanelPart) -> HoleSpec:
                     call=f"hole.panel({who})")
 
 
-TEETH_ON = {"u": ("+v", "-v"), "v": ("+u", "-u")}
-
-
 def clamp_axes(spec: HoleSpec, u, v) -> tuple[tuple, tuple, int]:
     """`(a, c, side)` of a belt clamp drilled on a face with axes `u`, `v` (3-vectors): `a` along the slot, `c` across
     it (a x c = n), `side` the ridged wall's (+1: at +c, -1: at -c). The kernel's tool and the belt's exits

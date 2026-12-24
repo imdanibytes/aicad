@@ -109,9 +109,9 @@ def wanted() -> int:
 
 
 def cores() -> int:
-    from aicad.structure.frame import _cores
+    from aicad.structure.frame import usable_cores
 
-    return _cores()
+    return usable_cores()
 
 
 def minimum(env: str = MIN_ENV, default: float = MIN_PARALLEL) -> float:

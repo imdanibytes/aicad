@@ -33,7 +33,7 @@ from .sweep_bounds import SWEPT_MARGIN, _face_boxes, boxed_gap, strung_gap, leas
 from .sweep_bounds import axis_frame as _axis_frame, band_spine_gap as _spine_gap, planar_frame as _planar_frame
 from aicad import flexible
 from aicad.kernel.flexible_body import BandBroken, strung
-from .sweep_bands import band_scale, Bands, allowed_pair, _pair_units, _within
+from .sweep_bands import band_scale, Bands, allowed_pair, _pair_units, unit_within
 from . import triangles
 from .sweep_hints import as_built_hint, sweep_rides_hint
 from .sweep_steps import Sample, _closest_text, _entered, bearing, fails, nearest, reading
@@ -976,7 +976,7 @@ def _rests(node: Built, decl: RigidSweep, bands: Bands, x: Built, y: Built, step
     return None
 
 
-def _built_at(node: Built, path: str) -> Built | None:
+def built_at(node: Built, path: str) -> Built | None:
     """The unit below `node` at the full `path` (a sample's names), else None."""
     return next((b for b in _walk(node) if b.part.path == path), None)
 
@@ -1005,21 +1005,21 @@ def _rolled_hint(node: Built, decl: RigidSweep, bad) -> str:
     return ""
 
 
-_RESOLVED = object()  # `_rigid_of`: a band the sweep re-solves, which moves rigidly with nothing
+_RESOLVED = object()  # `rigid_of`: a band the sweep re-solves, which moves rigidly with nothing
 
 
-def _rigid_of(bands: Bands, moves: dict, key: str):
-    """The rigid transform a step's `moves` give the unit at `key` (None: where it is built), for `_same_rigid`; but
+def rigid_of(bands: Bands, moves: dict, key: str):
+    """The rigid transform a step's `moves` give the unit at `key` (None: where it is built), for `same_rigid`; but
     `_RESOLVED` for a band the sweep re-solves (a cable or belt in `bands.belts`), whose None in `moves` says it has
     no transform, not that it stays where it is built (the fix 5-6 re-review's I1: a cable touching a
     still bracket's box was read as moving with it, proved once as built and never swept)."""
     return _RESOLVED if key in bands.belts else moves.get(key)
 
 
-def _same_rigid(a, b) -> bool:
+def same_rigid(a, b) -> bool:
     """Whether two rigid transforms (None: as built) move alike, within 1e-9 (review of: a chain and its
     tray carried by one slide, or held where built by a box's other slide's identity `Shift(0)`, keep their distance,
-    so the chain's sweep measured against its tray as built holds). A re-solved band (`_rigid_of`'s `_RESOLVED`)
+    so the chain's sweep measured against its tray as built holds). A re-solved band (`rigid_of`'s `_RESOLVED`)
     moves alike with nothing, a still bracket included."""
     if a is _RESOLVED or b is _RESOLVED:
         return False
@@ -1240,7 +1240,7 @@ def _sweep_with_bands(node: Built, decl: RigidSweep, bands: Bands) -> CheckResul
                        f"{decl.apart_fix}{said}", bad.distance * mm, expected, code=decl.apart_code,
                        location=bad.location)
     entered = next(((c, p, depth) for c, p, depth in decl.allow if bad is not None and (
-        (_within(bad.a, c) and _within(bad.b, p)) or (_within(bad.b, c) and _within(bad.a, p)))), None)
+        (unit_within(bad.a, c) and unit_within(bad.b, p)) or (unit_within(bad.b, c) and unit_within(bad.a, p)))), None)
     if entered is not None:  # R1: a cutter past its allowed depth in its sacrificial part
         c, p, depth = entered
         return check_result(node, decl, FAIL, f"at {bad.label}, {short_name(c)} enters {short_name(p)} deeper than the "
@@ -1253,7 +1253,7 @@ def _sweep_with_bands(node: Built, decl: RigidSweep, bands: Bands) -> CheckResul
             hint = sweep_rides_hint(node, decl, bad) + as_built_hint(node, decl, bad)
         hint += _strung_hint(node, bad, _band_solved(bands, node, bad.label))
         fix = decl.fix
-        if decl.fix_for and not all(any(_within(p, m) for m in decl.fix_for) for p in (bad.a, bad.b)):
+        if decl.fix_for and not all(any(unit_within(p, m) for m in decl.fix_for) for p in (bad.a, bad.b)):
             fix = PLAIN_TOUCH  # the orrery probe: a handle on a flange was told to place the train's members
         return check_result(node, decl, FAIL, f"at {bad.label}, {bad.a} and {bad.b} touch or overlap: {fix}{hint}"
                        f"{said}",

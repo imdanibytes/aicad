@@ -18,7 +18,7 @@ from aicad.kernel.faces import FaceKey, faces_of, is_planar, shells_of, solids_o
 from aicad.kernel.frames import face_frame
 from aicad.kernel.history import propagate, shapes_of
 from aicad.kernel.nondestructive import nd_common, nd_cut, nd_split
-from aicad.kernel.op_guards import _kernel_errors, _noise, _note_tool, _require_sound, _shape_or_raise
+from aicad.kernel.op_guards import _kernel_errors, _noise, _note_tool, _require_sound, shape_or_raise
 from aicad.kernel.ops import fuse
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.faceset import resolve
@@ -214,13 +214,13 @@ def combine(body: TaggedShape, tool: TaggedShape, how: str, feature) -> TaggedSh
     with _kernel_errors(feature, head):
         if how == "cut":
             op = nd_cut(body.shape, tool.shape)
-            shape = _shape_or_raise(op, feature, head, build=False, kind="cut")
+            shape = shape_or_raise(op, feature, head, build=False, kind="cut")
             _require_sound(body.shape, tool.shape, shape, feature, "cut", taken=op.taken(tool.shape))
         else:
             op = nd_common(body.shape, tool.shape)
             if not solids_of(op.Shape()):
                 raise KernelOpError(feature, f"{head}: the two bodies share nothing", code="no-effect")
-            shape = _shape_or_raise(op, feature, head, build=False)
+            shape = shape_or_raise(op, feature, head, build=False)
             whole = exact_volume(body.shape)
             rest = exact_volume(nd_cut(body.shape, tool.shape).Shape())
             off = exact_volume(shape) + rest - whole

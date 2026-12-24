@@ -37,11 +37,11 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from aicad.structure.kernel.stiffness_measured import _k as spring_k
-from aicad.structure.kernel.stiffness_measured import _um, along_words, solve_pose
+from aicad.structure.kernel.stiffness_measured import spring_at as spring_k
+from aicad.structure.kernel.stiffness_measured import um_text, along_words, solve_pose
 from aicad.structure.kernel.stiffness_loops import solved
 from aicad.structure import springs as sp
-from aicad.structure.stiffness_data import (
+from aicad.kits.cnc.tip_data import (
     CALIBRATION as RANGE,  # spec §5: outside it, "the model misses a term"
 )
 
@@ -98,8 +98,8 @@ class Fit:
                   "static), so the band's centre sits over the dial's reading scaled to this load") if \
             loop.is_tool and peak and max(peak) > 1 else ""
         return (f"calibrated: joints ×{self.s:.3g}{edge} ({self.lo:.3g} to {hi}) their centres' stiffness less what "
-                f"is given, from a dial of {_um(d.moved.value)} at {d.force.value:.3g}N {along_words(d.along)} at "
-                f"{loop.poses[self.pose][0]} (±{_um(d.resolution.value)}, its resolution): "
+                f"is given, from a dial of {um_text(d.moved.value)} at {d.force.value:.3g}N {along_words(d.along)} at "
+                f"{loop.poses[self.pose][0]} (±{um_text(d.resolution.value)}, its resolution): "
                 f"{who}; rows it barely loads (under "
                 f"{EXERCISED:.0%} of the joints' work) and placeholder rows keep their own bands' ends; every other "
                 f"term on its own band; the dial's reading includes play and the bench, which the joints now "
@@ -302,9 +302,9 @@ def fit(node, loop, decl, dial) -> Fit:
                                        f"mechanism with its terms at their centres, so no factor reads the dial: make it "
                                        f"hold (the check without measured= says what moves)", "bad-check-args")
             if d is None:
-                from aicad.structure.kernel.stiffness_report import _dir
+                from aicad.structure.kernel.stiffness_report import placed_load
 
-                d = _dir(node, decl, c)
+                d = placed_load(node, decl, c)
             u = sol.u[c][loop.tip][:3] - sol.u[c][loop.work_nodes[k]][:3]
             memo[s] = (float(u @ d) / f, sol)
         return memo[s]
@@ -328,8 +328,8 @@ def fit(node, loop, decl, dial) -> Fit:
     swing = (lo_c - hi_c) * force
     if swing < SWING * res:  # it can't calibrate them, but its reading still tells against the model's band
         raise CalibrationError(_blind(node, loop, decl, dial, c, k, (
-            f"tip_ok measured= {way}: this dial can't read the joints {way}: they move the tip only {_um(swing)} "
-            f"across {RANGE[0]:g}× to {RANGE[1]:g}× at {force:.3g}N, under {SWING} divisions of its {_um(res)} "
+            f"tip_ok measured= {way}: this dial can't read the joints {way}: they move the tip only {um_text(swing)} "
+            f"across {RANGE[0]:g}× to {RANGE[1]:g}× at {force:.3g}N, under {SWING} divisions of its {um_text(res)} "
             f"resolution, so it can't calibrate them: a finer dial, a larger force, or a direction the joints carry "
             f"more (the check without measured= ranks its terms). "), c1, sol1, f), "bad-check-args")
     low, high = (dial.moved.value - res) / force, (dial.moved.value + res) / force
@@ -372,17 +372,17 @@ def fit(node, loop, decl, dial) -> Fit:
 def _omits(node, loop, decl, c: int, gap: float) -> list:
     """What the loop omits along direction `c`, each with the stiffness that alone would add `gap` (mm/N) to the tip
     there (where `gap` is over 0), as `tip_report._breakeven` reads them."""
-    from aicad.structure.kernel.stiffness_report import _dir, _k
+    from aicad.structure.kernel.stiffness_report import placed_load, n_um_short
 
     out = []
-    d = _dir(node, decl, c)
+    d = placed_load(node, decl, c)
     for what, why in loop.omitted:
         if "nose" in what:
             across = math.sqrt(max(0.0, 1 - float(d @ loop.axis) ** 2))
             if across < 0.5:
                 out.append(f"{what} (radial: it does not move the tip along the tool)")
             else:
-                out.append(f"{what} ({why}" + (f"; it alone would close the gap at about {_k(1 / gap)}" if gap > 0
+                out.append(f"{what} ({why}" + (f"; it alone would close the gap at about {n_um_short(1 / gap)}" if gap > 0
                                                  else "") + ")")
         else:
             out.append(f"{what}: {why}")
@@ -404,15 +404,15 @@ def _softer(node, loop, decl, dial, c: int, edge: float, where: str, gap: float,
     """The dial softer than the model at `edge` (mm/N, `where` the model's state there): what it omits, each with the
     stiffness that alone would make up `gap` (mm/N, `whence` where it is counted from), and what a dial reads that the
     model doesn't (`_out_of_range`'s words, shared with the small-swing refusal)."""
-    from aicad.structure.kernel.stiffness_report import _play
+    from aicad.structure.kernel.stiffness_report import play_along
 
     force = dial.force.value
-    _, play_words = _play(loop, node, decl, c)
+    _, play_words = play_along(loop, node, decl, c)
     play = f"play ({'; '.join(play_words)})" if play_words else "play"
     omitted = _omits(node, loop, decl, c, gap)
-    return (f"The dial moved {_um(dial.moved.value)} at {force:.3g}N, where the model moves at most "
-            f"{_um(edge * force)} {where}; what it omits, each with the stiffness that alone would make up{whence} the "
-            f"{_um(gap * force)}: {'; '.join(omitted) or 'none'}; and what a dial reads that the model doesn't: {play}, "
+    return (f"The dial moved {um_text(dial.moved.value)} at {force:.3g}N, where the model moves at most "
+            f"{um_text(edge * force)} {where}; what it omits, each with the stiffness that alone would make up{whence} the "
+            f"{um_text(gap * force)}: {'; '.join(omitted) or 'none'}; and what a dial reads that the model doesn't: {play}, "
             f"the bench and the dial's own stand (set the dial on the work, not the bench). Add the term the machine "
             f"has (Spindle(..., stiffness=), Nema(..., holding=))")
 
@@ -421,17 +421,17 @@ def _stiffer(node, loop, decl, dial, c: int, k: int, edge: float, where: str, so
     """The dial stiffer than the model at `edge` (mm/N, `where` the model's state there): the model reads a term too
     soft (its largest non-joint terms at the centre, `sol1`), or the dial reads another loop (`_out_of_range`'s words,
     shared with the small-swing refusal)."""
-    from aicad.structure.kernel.stiffness_report import _contributions, _play
+    from aicad.structure.kernel.stiffness_report import contributions, play_along
 
     force = dial.force.value
-    _, play_words = _play(loop, node, decl, c)
+    _, play_words = play_along(loop, node, decl, c)
     play = f"play ({'; '.join(play_words)})" if play_words else "play"
-    parts = _contributions(sol1, c, f, {b: t.key for t in loop.terms.values() for b in t.beams}, loop.springs[k],
+    parts = contributions(sol1, c, f, {b: t.key for t in loop.terms.values() for b in t.beams}, loop.springs[k],
                            [key for key, _ in loop.plates])
     top = [key for key, _ in sorted(parts.items(), key=lambda kv: -kv[1]) if key not in joint_keys(loop)][:3]
     omitted = _omits(node, loop, decl, c, 0.0)
-    return (f"The dial moved {_um(dial.moved.value)} at {force:.3g}N, where the model moves at least "
-            f"{_um(edge * force)} {where}: it reads a term too soft (its largest others at the centre: "
+    return (f"The dial moved {um_text(dial.moved.value)} at {force:.3g}N, where the model moves at least "
+            f"{um_text(edge * force)} {where}: it reads a term too soft (its largest others at the centre: "
             f"{', '.join(top) or 'none'}), or the dial isn't reading the loop the check models. What it omits would "
             f"only move the tip more ({'; '.join(omitted) or 'none'}), as would what a dial reads that the model "
             f"doesn't: {play}, the bench. Check where the dial and the push sit")
@@ -465,24 +465,24 @@ def _blind(node, loop, decl, dial, c: int, k: int, head: str, c1: float, sol1, f
         sol = solve_pose(node, loop, decl, k, lambda key: e, own=True)
         if not solved(sol, c):
             return math.inf, sol
-        from aicad.structure.kernel.stiffness_report import _dir
+        from aicad.structure.kernel.stiffness_report import placed_load
 
         u = sol.u[c][loop.tip][:3] - sol.u[c][loop.work_nodes[k]][:3]
-        return float(u @ _dir(node, decl, c)) / f, sol
+        return float(u @ placed_load(node, decl, c)) / f, sol
 
     stiff, _ = end("stiff")
     soft, _ = end("soft")
     target = dial.moved.value / force
     low, high = (dial.moved.value - res) / force, (dial.moved.value + res) / force
-    band = f"{_um(stiff * force)}–{'a mechanism' if soft == math.inf else _um(soft * force)}"
+    band = f"{um_text(stiff * force)}–{'a mechanism' if soft == math.inf else um_text(soft * force)}"
     if low > soft:  # its whole division past the soft end: the model misses a term
         return (head + f"Its reading lies outside the model's band ({band} at {force:.3g}N {way} at "
-                f"{loop.poses[k][0]}), {_um((target - soft) * force)} beyond its soft end: the model misses a term. "
+                f"{loop.poses[k][0]}), {um_text((target - soft) * force)} beyond its soft end: the model misses a term. "
                 + _softer(node, loop, decl, dial, c, soft, "at its band's soft end (every term there)", target - c1,
                           ", from its centre,"))
     if high < stiff:
         return (head + f"Its reading lies outside the model's band ({band} at {force:.3g}N {way} at "
-                f"{loop.poses[k][0]}), {_um((stiff - target) * force)} under its stiff end. "
+                f"{loop.poses[k][0]}), {um_text((stiff - target) * force)} under its stiff end. "
                 + _stiffer(node, loop, decl, dial, c, k, stiff, "at its band's stiff end (every term there)", sol1, f))
     return (head + f"Its reading lies within the model's band ({band} at {force:.3g}N {way} at {loop.poses[k][0]}): "
             f"the dial agrees with the model there, but can't narrow its band")

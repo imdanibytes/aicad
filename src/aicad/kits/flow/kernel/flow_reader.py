@@ -16,7 +16,7 @@ from aicad.kits.flow import FlowAnalysis
 from aicad.kits.flow.coupled import Bends, FlowPast, HeatInside, FluidSpace
 from aicad.kits.flow.kernel.region import fluid_mesh, wetted
 from aicad.process import heat_capacity, material_of
-from aicad.structure.frame import _cores
+from aicad.structure.frame import usable_cores
 
 MOST_CORES = 4  # a flow of these sizes gains nothing from more
 
@@ -78,7 +78,7 @@ def past_plugin(node, decl, profile, backbone) -> FlowPast:
     inward = port_frame(node, decl.inlet.port).frame.n
     return FlowPast(_views(node, decl, backbone)[0], _key(node.part), decl.fluid, decl.inlet.name, decl.outlet.name,
                     decl.speed.value / 1000, tuple(-float(c) for c in inward), decl.temperature, decl.walls,
-                    decl.turbulent, cores=min(MOST_CORES, _cores()), source=decl.source)
+                    decl.turbulent, cores=min(MOST_CORES, usable_cores()), source=decl.source)
 
 
 def warms_plugin(node, decl, profile, backbone, declared) -> HeatInside:

@@ -51,7 +51,7 @@ def stiffness_text() -> str:
     p0 = PRELOAD_P0
     s_brace = brace(BRACE_K, BRACE_A)
     fixes = [f"    {cls}: {fix}; test: {test}" for cls, (fix, test) in FIXES.items()]
-    return "\n".join(_wrapped([
+    return "\n".join(wrapped_lines([
         "aicad stiffness: how far a point of a structure deflects under a stated load, against the tolerance you",
         "state (structure.stiffness_ok, aicad.structure); a machine tool's tip under its cut is the CNC kit's case",
         "(tip_ok: aicad help tip)",
@@ -307,7 +307,7 @@ def stiffness_text() -> str:
     ]))
 
 
-def _wrapped(lines: list) -> list:
+def wrapped_lines(lines: list) -> list:
     """Each line over the page's width wrapped at its own indent (the figures read from the tables run long)."""
     import textwrap
 

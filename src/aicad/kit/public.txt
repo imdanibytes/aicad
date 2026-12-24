@@ -16,6 +16,7 @@ aicad.core.graph
 aicad.core.iso286
 aicad.core.motions
 aicad.core.part
+aicad.core.part_joints
 aicad.core.placement
 aicad.core.relations
 aicad.core.sketch
@@ -25,6 +26,9 @@ aicad.core.vec
 aicad.core.xyz
 aicad.fastener
 aicad.hole
+aicad.hole.checks
+aicad.hole.make
+aicad.hole.spec
 aicad.parts
 aicad.thread
 
@@ -49,7 +53,10 @@ aicad.library.lookup_kinds
 aicad.pmi_text
 aicad.lints
 aicad.materials
+aicad.materials.core
+aicad.materials.pseudo
 aicad.mechanism
+aicad.mechanism.member
 aicad.mechanism.moving
 aicad.process
 aicad.profile
@@ -58,15 +65,31 @@ aicad.steps
 aicad.mounting
 aicad.parts.bought
 aicad.refs.tags
-aicad.structure.data
-aicad.structure.frame_springs
-aicad.structure.loading
 aicad.traits
 
+# strength and stiffness
+aicad.structure
+aicad.structure.data
+aicad.structure.fatigue
+aicad.structure.frame
+aicad.structure.frame_springs
+aicad.structure.kernel.stiffness_loops
+aicad.structure.kernel.stiffness_measured
+aicad.structure.kernel.stiffness_report
+aicad.structure.loading
+aicad.structure.springs
+aicad.structure.stiffness
+aicad.structure.stiffness_data
+
 # an analysis
+aicad.analysis.cases
+aicad.analysis.elements
 aicad.analysis.entity_keys
+aicad.analysis.field_mesh
 aicad.analysis.kernel.backbone_reader
 aicad.analysis.kernel.compose
+aicad.analysis.kernel.mesher
+aicad.analysis.kernel.part_mesh
 aicad.analysis.kernel.stored
 aicad.analysis.kernel.subtree
 aicad.analysis.plugin
@@ -74,6 +97,7 @@ aicad.analysis.program
 aicad.check_run
 
 # reading a built body
+aicad.hole.kernel.hole_checks
 aicad.kernel.cnc_brep
 aicad.kernel.common
 aicad.kernel.connections
@@ -82,12 +106,17 @@ aicad.kernel.export
 aicad.kernel.faces
 aicad.kernel.fields
 aicad.kernel.flexible_body
+aicad.kernel.history
 aicad.kernel.lint_common
 aicad.kernel.made
+aicad.kernel.mass
 aicad.kernel.measure
 aicad.kernel.measure.base
 aicad.kernel.measure.distance
 aicad.kernel.measure.run
+aicad.kernel.measure.sweep
+aicad.kernel.member_body
+aicad.kernel.members
 aicad.kernel.mounted_body
 aicad.kernel.nondestructive
 aicad.kernel.occt_errors

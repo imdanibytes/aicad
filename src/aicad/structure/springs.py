@@ -128,7 +128,7 @@ def series(*ks: float) -> float:
     return math.inf if total == 0 else 1.0 / total
 
 
-def _n_um(k: float) -> str:
+def n_um_text(k: float) -> str:
     """A stiffness in N/µm, three figures."""
     return f"{k / 1000:.3g}N/µm"
 
@@ -153,7 +153,7 @@ def guide(spec, preload: str = "Z0") -> Band:
     pitch = (rad[0] * body ** 2 / 12, rad[1] * mid ** 2 / 12, rad[2] * block ** 2 / 12)
     yaw = (lat[0] * body ** 2 / 12, lat[1] * mid ** 2 / 12, lat[2] * block ** 2 / 12)
     ends = [(0.0, rad[i], lat[i], roll[i], yaw[i], pitch[i]) for i in range(3)]  # rows: along, radial, lateral
-    words = (f"{spec.name} {preload}: radial {_n_um(k)} (Hiwin), lateral {GUIDE_LATERAL[1]:g}x "
+    words = (f"{spec.name} {preload}: radial {n_um_text(k)} (Hiwin), lateral {GUIDE_LATERAL[1]:g}x "
              f"({GUIDE_LATERAL[0]:g} to {GUIDE_LATERAL[2]:g}) and reverse-radial {GUIDE_REVERSE[1]:g}x "
              f"({GUIDE_REVERSE[0]:g} to {GUIDE_REVERSE[2]:g}) (other makers: unverified); the radial row, roll and "
              f"pitch at the mean of radial and reverse-radial, {PUSH_PULL[1]:g}x ({PUSH_PULL[0]:g} to "
@@ -236,18 +236,18 @@ def nut(screw, fa: float) -> tuple[float, float, str]:
     if own:
         c = own[0]
         who = f" ({k_src.title.split(' ')[0]})" if k_src is not None else ""
-        readings = [(m39(k_cat, c.value), f"{_n_um(k_cat)} at C {c.value / 1000:.3g}kN{who}")]
+        readings = [(m39(k_cat, c.value), f"{n_um_text(k_cat)} at C {c.value / 1000:.3g}kN{who}")]
     else:
         c = max(screw.ca.value, screw.ca_alt.value)
-        readings = [(m39(k_cat, c), f"{_n_um(k_cat)} at C {c / 1000:.3g}kN (assumed: its K's own C unknown, read at "
+        readings = [(m39(k_cat, c), f"{n_um_text(k_cat)} at C {c / 1000:.3g}kN (assumed: its K's own C unknown, read at "
                                     f"the larger rating, the softer reading)")]
     if screw.name in HIWIN_NUTS:
         kh, ch = HIWIN_NUTS[screw.name]
-        readings.append((m39(kh, ch), f"Hiwin's {_n_um(kh)} at C {ch / 1000:.3g}kN"))
+        readings.append((m39(kh, ch), f"Hiwin's {n_um_text(kh)} at C {ch / 1000:.3g}kN"))
     stiff = max(readings, key=lambda r: r[0])
     soft = min(readings, key=lambda r: r[0])
     span = soft[1] if stiff is soft else f"{soft[1]} to {stiff[1]}"
-    return stiff[0], soft[0], f"nut {_n_um(soft[0])} to {_n_um(stiff[0])} at {fa:.3g}N (Hiwin M39: {span})"
+    return stiff[0], soft[0], f"nut {n_um_text(soft[0])} to {n_um_text(stiff[0])} at {fa:.3g}N (Hiwin M39: {span})"
 
 
 def screw_shaft(screw, a: float, length: float | None = None) -> float:
@@ -288,65 +288,13 @@ def drive(screw, fixed, coupler, a: float, fa: float, *, holding: float | None =
     km = reflected(holding, screw.lead.value) if holding else math.inf
     stiff, soft = series(ks, kn_stiff, kb, kc, km), series(ks, kn_soft, kb, kc, km)
     parts = [f"{screw.name} {'fixed-fixed' if length else f'nut {a:.0f}mm from its {fixed.name if fixed else 'support'}'}"
-             f": screw {_n_um(ks)}", nut_words]
+             f": screw {n_um_text(ks)}", nut_words]
     if kb != math.inf:
-        parts.append(f"{fixed.name} {_n_um(kb)} (THK)")
+        parts.append(f"{fixed.name} {n_um_text(kb)} (THK)")
     if kc != math.inf:
-        parts.append(f"coupler {coupler.stiffness.value:g}N·m/rad, {_n_um(kc)} through its {screw.lead.value:g}mm lead")
+        parts.append(f"coupler {coupler.stiffness.value:g}N·m/rad, {n_um_text(kc)} through its {screw.lead.value:g}mm lead")
     if km != math.inf:
-        parts.append(f"the motor's holding {holding / 1000:g}N·m/rad (given), {_n_um(km)}")
+        parts.append(f"the motor's holding {holding / 1000:g}N·m/rad (given), {n_um_text(km)}")
     sources = (THK_SERIES, HIWIN_M39, HIWIN_NUT_K) + ((REFLECTED,) if kc != math.inf else ())
     one = lambda k: (k, 0.0, 0.0, 0.0, 0.0, 0.0)  # noqa: E731
     return Band(one(stiff), one(middle(stiff, soft)), one(soft), "derived", "; ".join(parts), sources)
-
-
-def _cantilever(e: float, segments: list) -> float:
-    """A stepped cantilever's tip compliance (mm/N) under a tip force: `segments` [(length, I)] from the tip back to
-    its root, δ/P = Σ (x₁³ − x₀³)/(3·E·I) over each segment's span x₀..x₁ from the tip."""
-    out, x0 = 0.0, 0.0
-    for length, i in segments:
-        x1 = x0 + length
-        out += (x1 ** 3 - x0 ** 3) / (3 * e * i)
-        x0 = x1
-    return out
-
-
-# fab gaps 2026-11-08: a ball's contact deflection, inner and outer race together, delta = c * Q^(2/3) / Dw^(1/3) (mm, Q
-# the ball's load in N, Dw its diameter in mm): Palmgren's form, its constant the KBC bearing catalogue's (Eq. 10-1,
-# Table 10-3: c = 207e-5 at a groove ratio of 0.52, Q in kgf), turned to N (x 9.80665^(-2/3))
-BALL_C = 207e-5 * 9.80665 ** (-2 / 3)
-BALL_SOURCE = Source("KBC bearing catalogue, 'Bearing Preload' (Eq. 10-1, Table 10-3); NASA RP-1105 (Hamrock and "
-                     "Anderson 1983) section 8.2", "a ball's deflection c/sin(a)·(Q²/Da)^(1/3), c 207e-5 at a groove "
-                     "ratio of 0.52 (Q in kgf, mm); the most loaded ball's load 5·Fr/Z ('the more conservative "
-                     "value of 5')", "typical", url="https://promshop.info/cataloguespdf/kbc10.pdf",
-                     note="rigid rings, no clearance: a bearing's play is apart from it; the constant turned to N "
-                          "(derived), the radial form for a deep-groove bearing's 0 contact angle")
-
-
-def ball_bearing_deflection(balls: int, ball_d: float, radial: float) -> float:
-    """mm: a deep-groove ball bearing's radial approach under `radial` N (its most loaded ball 5·Fr/Z, `BALL_C`)."""
-    if radial <= 0:
-        return 0.0
-    q = 5.0 * radial / balls
-    return BALL_C * q ** (2 / 3) / ball_d ** (1 / 3)
-
-
-def shaft_nose_deflection(front, rear, shaft_d: float, span: float, overhang: float, force: float,
-                          chuck_d: float | None = None, chuck_l: float = 0.0, span_bends: bool = True,
-                          stickout: float = 0.0) -> float:
-    """mm where `force` N across the tool acts, `stickout` past the nut on a tool rigid in it (0: at the nut), so the
-    nose's tilt under the force's moment counts: with a = overhang + stickout, the overhang's bending as a cantilever
-    from the front bearing (the chuck's `chuck_l` at the nut on its own Ø, the shaft's rest:
-    F·(((s+c)³ - s³)/3EI_c + (a³ - (s+c)³)/3EI_s)), its turn at the front bearing from the span's bending
-    (F·a²·L/3EI_s, the bearings simple supports) and each bearing's approach, levered to the force ((a+L)/L at the
-    front, a/L at the rear). `span_bends=False`: the span rigid (a rotor's core pressed on the shaft between its
-    bearings)."""
-    a, length = overhang + stickout, span
-    i = math.pi * shaft_d ** 4 / 64
-    c = stickout + (chuck_l if chuck_d is not None else 0.0)
-    ic = math.pi * chuck_d ** 4 / 64 if chuck_d is not None else i
-    bend = force * ((c ** 3 - stickout ** 3) / (3 * STEEL_E * ic) + (a ** 3 - c ** 3) / (3 * STEEL_E * i)
-                    + (a * a * length / (3 * STEEL_E * i) if span_bends else 0.0))
-    f_front, f_rear = force * (a + length) / length, force * a / length
-    return (bend + ball_bearing_deflection(front.balls, front.ball_d, f_front) * (a + length) / length
-            + ball_bearing_deflection(rear.balls, rear.ball_d, f_rear) * a / length)

@@ -115,7 +115,7 @@ class FrameModel:
         return BeamFrame(self.frame.nodes, self.frame.beams, ties, springs)
 
 
-def _frame_of(n) -> tuple:
+def axes_across(n) -> tuple:
     n = np.asarray(n, float) / np.linalg.norm(n)
     a = np.cross(n, (1.0, 0.0, 0.0) if abs(n[0]) < 0.9 else (0.0, 1.0, 0.0))
     a /= np.linalg.norm(a)
@@ -143,7 +143,7 @@ def _joint(a: str, b: str, screws, contact) -> FrameJoint:
     if contact is not None:  # the screws carry the joint where its parts meet: on the contact's plane
         point = point - n * float((point - np.asarray(contact.centre, float)) @ n)
     if len(screws) == 1:
-        return FrameJoint(a, b, screws, point, _frame_of(n), "single", contact)
+        return FrameJoint(a, b, screws, point, axes_across(n), "single", contact)
     d = pts - point
     d -= np.outer(d @ n, n)
     w, V = np.linalg.eigh(d.T @ d)
@@ -297,7 +297,7 @@ def build_model(node, graph, path: list, profile, links: dict, carried: list, he
         if spring is not None:
             place(spring)
         for c in (link.contacts if spring is None else []):
-            rows = _frame_of(c.normal)
+            rows = axes_across(c.normal)
             if id(c) in screwed:
                 # the patch a joint's screws pass through bears where it can without holding the joint's pinned
                 # freedom: a lap's at its centre (on its row of screws, its hinge line; a rigid lap grips it at its
@@ -337,25 +337,25 @@ def build_model(node, graph, path: list, profile, links: dict, carried: list, he
             # arms from each ply's node at the patch centre's station: a long patch (a rail on a plate) joins its
             # members at that one station only (E1 Fix C1, for the spec's Outcome)
             if j.lap and contact is not None:
-                rows = _frame_of(np.asarray(contact.normal, float) * (1.0 if contact.a == j.a else -1.0))
+                rows = axes_across(np.asarray(contact.normal, float) * (1.0 if contact.a == j.a else -1.0))
                 j.grip = [(ma.attach(frame, p), mb.attach(frame, p), rows) for p in patch[id(contact)]]
             model.joints.append(j)
         for s in link.screws:  # each ply a screw clamps between its two parts is held across it by its shank
             for mid, p in s.clamped:
                 if mid in members:
                     i, k = members[s.a].attach(frame, p), members[mid].attach(frame, p)
-                    model.bonds.append(("clamp", s.a, mid, Tie(i, k, _frame_of(s.axis), (1, 2), tag=("clamp", s)),
+                    model.bonds.append(("clamp", s.a, mid, Tie(i, k, axes_across(s.axis), (1, 2), tag=("clamp", s)),
                                         s, None))
         if link.touch is not None:
             t = link.touch
             i, k = members[t.a].attach(frame, t.point), members[t.b].attach(frame, t.point)
-            tie = (Tie(i, k, _frame_of(t.axis), (1, 2), tag=("touch", t)) if t.axis is not None else
-                   Tie(i, k, _frame_of((0, 0, 1)), (0, 1, 2), tag=("touch", t)))
+            tie = (Tie(i, k, axes_across(t.axis), (1, 2), tag=("touch", t)) if t.axis is not None else
+                   Tie(i, k, axes_across((0, 0, 1)), (0, 1, 2), tag=("touch", t)))
             model.bonds.append(("touch", t.a, t.b, tie, t, None))
         for t in link.slides:  # A1: across its axis, force and (joints rigid) moment; nothing along or about it
             i, k = members[t.a].attach(frame, t.point), members[t.b].attach(frame, t.point)
             for bound, dofs in (("rigid", (1, 2, 4, 5)), ("pinned", (1, 2))):
-                model.bonds.append(("slide", t.a, t.b, Tie(i, k, _frame_of(t.axis), dofs, tag=("slide", t)), t,
+                model.bonds.append(("slide", t.a, t.b, Tie(i, k, axes_across(t.axis), dofs, tag=("slide", t)), t,
                                     bound))
         if link.jointed is None and graph.joined(a, b):
             model.read_jointed.add(frozenset((a, b)))
@@ -363,7 +363,7 @@ def build_model(node, graph, path: list, profile, links: dict, carried: list, he
             jd = link.jointed
             i, k = members[jd.a].attach(frame, jd.point), members[jd.b].attach(frame, jd.point)
             for bound, dofs in (("rigid", (0, 1, 2, 3, 4, 5)), ("pinned", (0, 1, 2))):
-                model.bonds.append(("jointed", jd.a, jd.b, Tie(i, k, _frame_of((0, 0, 1)), dofs, tag=("jointed", jd)),
+                model.bonds.append(("jointed", jd.a, jd.b, Tie(i, k, axes_across((0, 0, 1)), dofs, tag=("jointed", jd)),
                                     jd, bound))
     _where(model.joints)
     for s in others:

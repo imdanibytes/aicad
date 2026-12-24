@@ -244,7 +244,7 @@ def test_a_fuse_keeps_the_tools_noise():
 def _with_blob(monkeypatch, at):
     """`_shape_or_raise` of the next boolean returns its result with a
     0.5mm cube fused on at `at`: a gain away from the body and the tool."""
-    real = op_guards._shape_or_raise
+    real = op_guards.shape_or_raise
 
     def stub(op, *args, **kwargs):
         shape = real(op, *args, **kwargs)

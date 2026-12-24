@@ -39,7 +39,6 @@ ALLOWED = {
     "aicad.kits.wiring.cables_help": (10, "the cables page's worked bundle: a spindle's cable beside a motor's"),
     "aicad.kits.mech.trips": (4, "the homing and pull-off refusals' examples (homing=cnc.GRBL, grbl's $27)"),
     "aicad.kits.mech.checks": (1, "turns(allow=)'s refusal names the kit's EndMill as a part with a tip port"),
-    "aicad.kits.mech.kernel.tip_calibrate": (8, "tip_ok(measured=)'s calibration, still in the mech kit's kernel: its refusals name tip_ok"),
     "aicad.kits.weld.weld_frame": (1, "a bicycle crank's spindle (the bottom bracket's), not a machine tool's"),
     # tip_ok named where the core's stiffness and frame words point to it (the frame's bands, a bracket's stiffness)
     "aicad.help.commands": (4, "--only/--skip's help: tip_ok its example of a declaring function"),

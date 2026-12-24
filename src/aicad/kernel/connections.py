@@ -267,7 +267,7 @@ def _bores(kids: dict) -> list[_Bore]:
     """Every screw hole (clearance or one a screw takes) of each child in `kids` (name -> Built) and its
     descendants, as placed."""
     from aicad.core.features import Holes
-    from aicad.hole.kernel.hole_checks import _world, hole_axes, slot_world
+    from aicad.hole.kernel.hole_checks import hole_as_placed, hole_axes, slot_world
 
     out = []
     for name, kid in kids.items():
@@ -284,7 +284,7 @@ def _bores(kids: dict) -> list[_Bore]:
                                    if any(t.feature is h for t in tags) for v in vertices_of(key.face)])
                 found = hole_axes(leaf, h)
                 axes = [(np.asarray(m, float), np.asarray(d, float)) for m, d, _ in
-                        (_world(leaf, ax) for ax in found)]
+                        (hole_as_placed(leaf, ax) for ax in found)]
                 slots = [slot_world(leaf, ax, h.spec) if getattr(h.spec, "slot_length", None) else None
                          for ax in found]
                 for i, (mouth, d) in enumerate(axes):

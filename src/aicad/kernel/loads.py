@@ -283,9 +283,9 @@ def held_at(graph, p: str, nb: str, what: str) -> list[GroundHold]:
 def _slid_held(p: str, point, axis, what: str, nb: str) -> GroundHold:
     """A support through a sliding joint along `axis`: across it only, its rows the joint's (`frame_model`'s slide
     bond: (1, 2, 4, 5) rigid, (1, 2) pinned)."""
-    from aicad.kernel.frame_model import _frame_of
+    from aicad.kernel.frame_model import axes_across
 
-    return GroundHold(p, np.asarray(point, float), (1, 2, 4, 5), (1, 2), what, frame=_frame_of(axis), by=nb)
+    return GroundHold(p, np.asarray(point, float), (1, 2, 4, 5), (1, 2), what, frame=axes_across(axis), by=nb)
 
 
 def _rides_on(graph, name: str) -> list:

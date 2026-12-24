@@ -258,7 +258,7 @@ class Pin:
 
 # ---- the pins a Power takes -------------------------------------------------------------------------------------
 
-def _kind(power) -> str:
+def terminal_kind(power) -> str:
     """The kind of terminal set a `Power` stands for: "earth", "ac", "pole" (one conductor through a switch, fuse or
     contactor: any `passes=` output, any `Power.into` with volts None and feeds, an `ac=True` port with volts None;
     mains or DC alike, `_key` tells them apart), "motor" (a driver's motor output), "lead" (a motor's lead:
@@ -284,8 +284,8 @@ def _kind(power) -> str:
 
 
 def _key(power) -> str:
-    """`_kind`, a DC pole told from a mains one ("dc_pole"): the key of `POWER_PINS`, `_EXAMPLES` and `_WHAT`."""
-    kind = _kind(power)
+    """`terminal_kind`, a DC pole told from a mains one ("dc_pole"): the key of `POWER_PINS`, `_EXAMPLES` and `_WHAT`."""
+    kind = terminal_kind(power)
     return "dc_pole" if kind == "pole" and not power.ac else kind
 
 
@@ -517,7 +517,7 @@ def needed(port, pin) -> bool:
     power = getattr(port, "power", None)
     if power is None:
         return True
-    kind = _kind(power)
+    kind = terminal_kind(power)
     if kind == "contact" and role in ("no", "nc"):
         made = _wiring(port)
         if made is None:

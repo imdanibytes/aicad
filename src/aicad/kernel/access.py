@@ -24,7 +24,7 @@ from aicad.core.units import Quantity
 from aicad.errors import ADDRESSING
 from aicad.kernel.evaluate import port_frame
 from aicad.kernel.faces import extent_along, volume_props
-from aicad.hole.kernel.hole_checks import _holder, _world, hole_axes, slot_world
+from aicad.hole.kernel.hole_checks import _holder, hole_as_placed, hole_axes, slot_world
 from aicad.kernel.flexible_body import BandBroken
 from aicad.kernel.measure import (
     Bands,
@@ -131,7 +131,7 @@ def _against(node, target, owner, a, profile, cache: dict):
         flat = view(node)
         cache["flat"] = flat
         cache["screws"] = [s for s in graph(flat).all_screws if s.through is target]
-    _, into, _ = _world(owner, a)
+    _, into, _ = hole_as_placed(owner, a)
     for s in cache["screws"]:
         if sum(x * y for x, y in zip(into, s.axis)) < -0.999 and screw_mouth(owner, a, target, s.point) is not None:
             return head_at(cache["flat"].children[s.a], s, profile)
@@ -157,7 +157,7 @@ def _heads(node, decl, moves, without=frozenset(), profile=None) -> list[_Head]:
         top = head_top(spec, screw) if spec.purpose == "clearance" else 0.0
         cache: dict = {}  # the graph's screws through it, read once (`_against`)
         for a in hole_axes(owner, target):
-            mouth, into, _ = _world(owner, a)
+            mouth, into, _ = hole_as_placed(owner, a)
             if spec.purpose == "nut_trap":
                 if target.depth is not None:
                     raise EncapsulationError(f"reach {target.path}: a blind nut trap's screw has no far end to be "

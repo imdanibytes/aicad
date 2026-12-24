@@ -14,14 +14,14 @@ import numpy as np
 from aicad.analysis import elements as el
 from aicad.analysis.program import Answer, Program, ProgramError, ProgramRun, Settled
 from aicad.kits.solid.solid_loads import PressureLoad
-from aicad.structure.frame import _cores
+from aicad.structure.frame import usable_cores
 
 CALCULIX = Program(
     "CalculiX", "ccx", asks=("-v",), says=r"Version (\S+)", tried=("2.21",),
     install="Ubuntu: apt install calculix-ccx; macOS: brew install costerwi/homebrew-calculix/calculix-ccx",
     failed=r"\*ERROR.{0,400}",
     unsettled=r"increment size smaller than minimum|max\. # of increments reached|too many cutbacks",
-    environment={"OMP_NUM_THREADS": str(min(4, _cores()))})
+    environment={"OMP_NUM_THREADS": str(min(4, usable_cores()))})
 FACES = np.array(((0, 1, 2), (0, 3, 1), (1, 3, 2), (2, 3, 0)))  # a tet's faces 1 to 4, as CalculiX numbers them
 INCREMENTS = 400  # of the load, at most
 CARRIED = 1e-3  # the share of the load the holds may be out by: what is read back has 7 digits

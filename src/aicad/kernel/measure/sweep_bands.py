@@ -393,7 +393,7 @@ def _lift(bands: "Bands", x: Built, y: Built, tx, ty):
     return tx, (shift if ty is None else shift.Multiplied(ty))
 
 
-def _within(path: str, part) -> bool:
+def unit_within(path: str, part) -> bool:
     """Whether the sweep unit at `path` is `part` or one of its parts: a part pattern's instance (`board[0]`), a
     sub-assembly's part (`bed.left`) (R1: `turns(..., allow=)` may name a spoilboard as either)."""
     return path == part.path or path.startswith((part.path + ".", part.path + "["))
@@ -412,9 +412,9 @@ def allowed_pair(bands: "Bands", x: Built, y: Built, tx, ty):
         memo[key] = None
         xp, yp = x.part.path, y.part.path
         for cutter, part, depth in allow:
-            if _within(xp, cutter) and _within(yp, part):
+            if unit_within(xp, cutter) and unit_within(yp, part):
                 side = "y"
-            elif _within(yp, cutter) and _within(xp, part):
+            elif unit_within(yp, cutter) and unit_within(xp, part):
                 side = "x"
             else:
                 continue

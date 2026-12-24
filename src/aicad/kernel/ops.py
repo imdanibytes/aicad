@@ -37,7 +37,7 @@ from aicad.refs.tags import Tag, TagTable
 from .op_guards import (
     Vec, _box, _common_volume, _earlier_meeting, _explained, _instance_effects,
     _kernel_errors, _new, _no_effect, _noise, _note_tool, _require_each_effect, _require_positive, _require_sound,
-    _require_within, _shape_or_raise, _tool_volumes, cut, kernel_faults_of,
+    _require_within, shape_or_raise, _tool_volumes, cut, kernel_faults_of,
 )
 from .blend_ops import _PIECE_ROLES
 
@@ -288,7 +288,7 @@ def _fuse_tools(group: list[TaggedShape], feature: Hashable) -> TaggedShape:
         return group[0]
     with _kernel_errors(feature, "fusing overlapping tools failed"):
         op = nd_fuse(*(tool.shape for tool in group))
-        shape = _shape_or_raise(op, feature, "fusing overlapping tools failed", build=False, check=False)
+        shape = shape_or_raise(op, feature, "fusing overlapping tools failed", build=False, check=False)
         table = TagTable()
         for tool in group:
             table = table.union(tool.table)
@@ -305,7 +305,7 @@ def _prism(feature: Hashable, sf: SketchFace, vector: Vec, index: int | None, he
     there is no geometric fallback, and a face left over, or named twice,
     is a `feature-failed` error rather than a silently untagged face."""
     op = BRepPrimAPI_MakePrism(sf.face, gp_Vec(*vector))
-    shape = _shape_or_raise(op, feature, head)
+    shape = shape_or_raise(op, feature, head)
     roles: dict[FaceKey, Tag] = {}
 
     def name(face, tag: Tag) -> None:
@@ -921,7 +921,7 @@ def merge_faces(body: TaggedShape, feature: Hashable) -> TaggedShape | None:
     # a split face's pieces never merge back; nor a flange's end with the sheet's edge it lies in
     for edge in [*_kept_edges(table, merging), *_end_edges(table, merging)]:
         unify.KeepShape(edge)
-    shape = _shape_or_raise(unify, feature, "coplanar-face merge failed", check=False)
+    shape = shape_or_raise(unify, feature, "coplanar-face merge failed", check=False)
     seat_on_cones(shape)
     if not sound_solid(shape):
         return None
@@ -941,7 +941,7 @@ def fuse(a: TaggedShape, b: "TaggedShape | list[TaggedShape]", feature: Hashable
     with _kernel_errors(feature, "boolean fuse failed"):
         pave = intersected(a.shape, tools[0].shape) if len(tools) == 1 else None
         op = nd_fuse(a.shape, *(tool.shape for tool in tools), pave=pave)
-        shape = _shape_or_raise(op, feature, "boolean fuse failed", build=False, kind="fuse")
+        shape = shape_or_raise(op, feature, "boolean fuse failed", build=False, kind="fuse")
         table, frames = a.table, dict(a.frames)
         for tool in tools:
             table = table.union(tool.table)
@@ -1088,7 +1088,7 @@ def moved(part: TaggedShape, trsf) -> TaggedShape:
 # --- booleans between parts (spec M2d §1) -------------------------------------------------------------
 
 
-def _tagged_tool(shape, tag: Tag) -> TaggedShape:
+def tagged_tool(shape, tag: Tag) -> TaggedShape:
     """`shape` with every face tagged `tag`: its images in the cut body are
     the faces the tool made."""
     return TaggedShape(shape, TagTable({FaceKey(f): frozenset({tag}) for f in faces_of(shape)}))
@@ -1099,7 +1099,7 @@ def _cut(body: TaggedShape, shapes: list, tags: list[Tag]) -> tuple[TaggedShape,
     (tagged `tags`), and the region it lost (`body ∩ tools`) as a `ToolBox`
     (its tight box, holding the region's solid)."""
     feature = tags[0].feature
-    tools = [_tagged_tool(s, t) for s, t in zip(shapes, tags)]
+    tools = [tagged_tool(s, t) for s, t in zip(shapes, tags)]
     before = body.shape
     with _kernel_errors(feature, "boolean cut failed"):
         volumes = _tool_volumes(tools)
@@ -1113,7 +1113,7 @@ def _cut(body: TaggedShape, shapes: list, tags: list[Tag]) -> tuple[TaggedShape,
         groups = [_fuse_tools(group, feature) for group in _overlapping_groups(tools)]
         tool = groups[0] if len(groups) == 1 else compound(groups)
         op = nd_cut(before, tool.shape)
-        shape = _shape_or_raise(op, feature, "boolean cut failed", build=False, check=False)
+        shape = shape_or_raise(op, feature, "boolean cut failed", build=False, check=False)
         pieces = solids_of(shape)
         if not pieces:  # the tools hold the whole body
             err = KernelOpError(feature, "the cut removes the whole body", code="feature-failed")

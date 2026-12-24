@@ -177,7 +177,7 @@ def _rigid_sweep(node: Built, decl: RigidSweep, shared: dict | None = None, form
 GRID_EPS = 0.01  # mm: a pair's lines lie at least this much less than its combined width apart
 
 
-def _across(node: Built, decl: RigidSweep, part, units: dict, v: tuple) -> tuple[float, float]:
+def built_extent(node: Built, decl: RigidSweep, part, units: dict, v: tuple) -> tuple[float, float]:
     """`part`'s extent along `v` (world), as built: its units' boxes' corners projected."""
     lo, hi = math.inf, -math.inf
     for unit in units_of(unit_of(node, part, decl)):
@@ -881,7 +881,7 @@ def _slide_lines(node: Built, decl: RigidSweep, grid, i: int, a, b, units: dict,
                                           gaps)
     s = grid.moves(a, i) - grid.moves(b, i)
     bends = any(x is a or x is b for x in grid.bent[i])
-    ia, ib = _across(node, decl, a, units, vs[i]), _across(node, decl, b, units, vs[i])
+    ia, ib = built_extent(node, decl, a, units, vs[i]), built_extent(node, decl, b, units, vs[i])
     here = grid_lines(slide, ia, ib, s, bends)
     band = grid_band(slide, ia, ib, s)
     if here and (bends or (band is not None and band[0] <= slide.at <= band[1])):
@@ -1002,7 +1002,7 @@ def _grouped_sweep(node: Built, decl: RigidSweep, vs, groups) -> CheckResult:
             coef, lo, hi = travel(idx)
             _, w0, w1 = travel(partner) if partner else ((), 0.0, 0.0)  # the line's other part's travel
             line = SimpleNamespace(lo=lo, hi=hi, at=0.0)
-            ia, ib = _across(node, decl, a, units, v), _across(node, decl, b, units, v)
+            ia, ib = built_extent(node, decl, a, units, v), built_extent(node, decl, b, units, v)
             here = grid_lines(line, ia, ib, 1.0, False, widen=(w0, w1))
             band = grid_band(line, (ia[0] + w0, ia[1] + w1), ib, 1.0)
             if here and band is not None and band[0] <= 0.0 <= band[1]:

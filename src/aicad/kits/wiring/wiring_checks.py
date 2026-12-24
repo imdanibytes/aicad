@@ -63,7 +63,7 @@ from functools import cached_property
 from aicad.checks import FAIL, PASS, Declaration, Input, Measured, declares, short_name
 from aicad.core.graph import ModelError
 from aicad.core.part import Assembly
-from aicad.core.pins import _kind, joins_common, takes
+from aicad.core.pins import terminal_kind, joins_common, takes
 from aicad.core.units import Quantity, value_text
 from aicad.errors import caller_source
 from aicad.traits import has
@@ -554,7 +554,7 @@ def _names(net, keys) -> str:
 
 def _coil_kind(port) -> str | None:
     power = getattr(port, "power", None)
-    return None if power is None else _kind(power)
+    return None if power is None else terminal_kind(power)
 
 
 def _is_source(port) -> bool:

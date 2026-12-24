@@ -112,7 +112,7 @@ def _boss_sink(node, profile) -> list[Diagnostic]:
     `SINK_SHARE` of it."""
     from aicad.core.features import Holes
     from aicad.diagnostics import INFO
-    from aicad.hole.kernel.hole_checks import Rays, _outline, _radial_wall, _through_depth, hole_axes
+    from aicad.hole.kernel.hole_checks import Rays, outline_of, radial_wall, through_depth, hole_axes
     from aicad.parts import SINK_SHARE, sinks
     from aicad.parts.plastic_screw_data import SINK
     from aicad.process import print_direction_of, process_of
@@ -131,10 +131,10 @@ def _boss_sink(node, profile) -> list[Diagnostic]:
         resolved = holes.spec.resolve(process, profile)
         readings = []
         for a in hole_axes(node, holes):
-            outline = _outline(a, holes, resolved, direction)
-            depth = holes.depth if holes.depth is not None else _through_depth(rays, a, outline)
+            outline = outline_of(a, holes, resolved, direction)
+            depth = holes.depth if holes.depth is not None else through_depth(rays, a, outline)
             if depth > 0:
-                r = _radial_wall(rays, a, depth, outline)
+                r = radial_wall(rays, a, depth, outline)
                 if r.why is None and r.value > 0:
                     readings.append(r)
         nominal = holes.spec.wall.value

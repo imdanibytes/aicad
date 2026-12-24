@@ -293,7 +293,7 @@ def _tol_at(built, point, name: str, profile) -> tuple:
 def _slot_of(node, sc, travel) -> tuple | None:
     """`(holes, cos to the travel, free each way from the screw (mm), along, its axis's name)` of screw `sc`'s
     slotted hole (its through or into Holes), None when neither is slotted."""
-    from aicad.hole.kernel.hole_checks import _world, hole_axes, in_slot, screw_mouth, slot_world
+    from aicad.hole.kernel.hole_checks import hole_as_placed, hole_axes, in_slot, screw_mouth, slot_world
     from aicad.kernel.units import node_below
 
     for holes in (sc.through, sc.into):
@@ -305,7 +305,7 @@ def _slot_of(node, sc, travel) -> tuple | None:
         for a in hole_axes(unit, holes):
             if screw_mouth(unit, a, holes, sc.point) is None:
                 continue
-            mouth, into, _ = _world(unit, a)
+            mouth, into, _ = hole_as_placed(unit, a)
             slot = slot_world(unit, a, holes.spec)
             along = in_slot(mouth, into, sc.point, slot)[1]
             cos = abs(sum(x * y for x, y in zip(slot[0], travel)))

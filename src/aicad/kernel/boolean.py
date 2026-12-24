@@ -326,7 +326,7 @@ class MeetingResult:
         return {self.meeting.path: self.counts}
 
 
-def _bounds(shape) -> tuple[list[float], list[float]]:
+def bounds_of(shape) -> tuple[list[float], list[float]]:
     """`shape`'s tight bounds (its own geometry, no tolerance gap)."""
     box = Bnd_Box()
     BRepBndLib.AddOptimal_s(shape, box, False, False)
@@ -334,7 +334,7 @@ def _bounds(shape) -> tuple[list[float], list[float]]:
     return [lo.X(), lo.Y(), lo.Z()], [hi.X(), hi.Y(), hi.Z()]
 
 
-def _make_box(lo, hi):
+def box_solid(lo, hi):
     return BRepPrimAPI_MakeBox(gp_Pnt(*lo), gp_Pnt(*hi)).Shape()
 
 
@@ -379,7 +379,7 @@ def _touched(shape, lo, hi) -> tuple[str, ...]:
         else:
             a[i], b[i] = lo[i] - thin, lo[i]
         face = math.prod(extents[k] for k in range(3) if k != i)
-        if shared_volume(shape, _make_box(a, b)) > 0.01 * face * thin:
+        if shared_volume(shape, box_solid(a, b)) > 0.01 * face * thin:
             out.append(name)
     return tuple(out)
 
@@ -462,13 +462,13 @@ def evaluate_meeting(built, meeting: Meeting) -> MeetingResult:
             path=meeting.path, code="reference-cardinality", source=meeting._source,
         )
     with _kernel_errors(meeting, "meeting failed"):
-        lo, hi = _bounds(region)
+        lo, hi = bounds_of(region)
         extents = tuple(max(h - l, 0.0) + 0.0 for l, h in zip(lo, hi))
-        a_lo, a_hi = _bounds(a_shape)
-        b_lo, b_hi = _bounds(b_node.own.shape)
+        a_lo, a_hi = bounds_of(a_shape)
+        b_lo, b_hi = bounds_of(b_node.own.shape)
         a_ext = [h - l for l, h in zip(a_lo, a_hi)]
         b_ext = [h - l for l, h in zip(b_lo, b_hi)]
-        b_in_lo, b_in_hi = _bounds(b_shape)
+        b_in_lo, b_in_hi = bounds_of(b_shape)
         b_in_a = tuple(h - l + 0.0 for l, h in zip(b_in_lo, b_in_hi))
         along = max(range(3), key=lambda i: (extents[i], -i))
         thin = min(range(3), key=lambda i: (a_ext[i], i))
@@ -610,7 +610,7 @@ def meeting_region(built, ref: RegionRef, clearance: float = 0.0, cut: Cut | Non
     if ref.kind == "whole":
         if not clearance:
             return [result.region]
-        return [_make_box(*_grown(lo, hi, clearance))]
+        return [box_solid(*_grown(lo, hi, clearance))]
     if ref.kind == "half":
         return [_half(result, ref, cut)]
     pattern = ref.pattern
@@ -642,10 +642,10 @@ def meeting_region(built, ref: RegionRef, clearance: float = 0.0, cut: Cut | Non
         a, b = list(lo), list(hi)
         a[axis], b[axis] = edges[k], edges[k + 1]
         if result.boxed:
-            out.append(_make_box(*_grown(a, b, clearance)))
+            out.append(box_solid(*_grown(a, b, clearance)))
         else:
             with _kernel_errors(m, "meeting slab failed"):
-                out.append(nd_common(result.region, _make_box(a, b)).Shape())
+                out.append(nd_common(result.region, box_solid(a, b)).Shape())
     return out
 
 
@@ -670,7 +670,7 @@ def solid_of(spec, meeting: Meeting):
 
     kind = spec[0]
     if kind == "box":
-        return _make_box(spec[1], spec[2])
+        return box_solid(spec[1], spec[2])
     if kind == "prism":
         polygon = BRepBuilderAPI_MakePolygon()
         for p in spec[1]:

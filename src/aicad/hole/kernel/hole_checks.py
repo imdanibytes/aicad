@@ -206,7 +206,7 @@ def _rings(outline: HoleOutline) -> tuple[float, float]:
     return max(RING * outline.r, outline.widest) + OFF, 2 * outline.widest + OFF
 
 
-def _outline(a: HoleAxis, holes, resolved, direction) -> HoleOutline:
+def outline_of(a: HoleAxis, holes, resolved, direction) -> HoleOutline:
     """Hole `a`'s outline as `kernel.holes` cut it (`hole_outline`, on the frame it was drilled on, for the part's
     print `direction`)."""
     return hole_outline(Frame(a.point, a.u, a.v, tuple(-c for c in a.direction)), resolved, holes.teardrop,
@@ -255,7 +255,7 @@ def _aims(rays: Rays, a: HoleAxis, depth: float, outline: HoleOutline, reach: fl
     return out
 
 
-def _radial_wall(rays: Rays, a: HoleAxis, depth: float, outline: HoleOutline, round_r: float | None = None, *,
+def radial_wall(rays: Rays, a: HoleAxis, depth: float, outline: HoleOutline, round_r: float | None = None, *,
                  least: float = 0.0) -> HoleReading:
     """The thinnest material run outward from hole `a` over `RAY_ANGLES` × `RAY_DEPTHS` and, within `least` (the wall
     asked for) of the hole, over the rays `_aims` adds. A slice whose every ray
@@ -315,7 +315,7 @@ def _axial_runs(rays: Rays, a: HoleAxis, depth: float, radius: float, outline: H
     return out
 
 
-def _through_depth(rays: Rays, a: HoleAxis, outline: HoleOutline) -> float:
+def through_depth(rays: Rays, a: HoleAxis, outline: HoleOutline) -> float:
     """A through hole's depth in the part: the thinnest material run beside it, along its axis, read on its first
     ring (`_rings`), else (a boss thinner than that) just outside its bore, else (a lead-in chamfer wider
     than both) on its outer ring; 0 when no ring starts in the material."""
@@ -330,27 +330,27 @@ def _through_depth(rays: Rays, a: HoleAxis, outline: HoleOutline) -> float:
 
 
 def through_depth_of(node: Built, holes, profile) -> float | None:
-    """How thick `node`'s part is along `holes`' first hole, as modelled (mm, `_through_depth`): where a nut under
+    """How thick `node`'s part is along `holes`' first hole, as modelled (mm, `through_depth`): where a nut under
     it sits, past the far face (R1: an ambiguous T-nut joint names it); None for a hole with no spec or with
     no material round it."""
     axes = hole_axes(node, holes) if holes.spec is not None else []
     if not axes:
         return None
     resolved = holes.spec.resolve(process_of(node.part, profile).value, profile)
-    outline = _outline(axes[0], holes, resolved, print_direction_of(node.part, profile).value)
-    depth = _through_depth(Rays(node.local_body.shape), axes[0], outline)
+    outline = outline_of(axes[0], holes, resolved, print_direction_of(node.part, profile).value)
+    depth = through_depth(Rays(node.local_body.shape), axes[0], outline)
     return depth if depth > 0 else None
 
 
 def through_depth_at(node: Built, holes, a: HoleAxis, profile) -> float | None:
-    """How thick `node`'s part is along its hole `a` of `holes`, as modelled (mm, `_through_depth`): where the far end
+    """How thick `node`'s part is along its hole `a` of `holes`, as modelled (mm, `through_depth`): where the far end
     of a through hole lies (hardware spec §3: a screw driven up through a hole drilled from the other face bears its
     head there); None where no material is read round it."""
     if holes.spec is None:
         return None
     resolved = holes.spec.resolve(process_of(node.part, profile).value, profile)
-    outline = _outline(a, holes, resolved, print_direction_of(node.part, profile).value)
-    depth = _through_depth(Rays(node.local_body.shape), a, outline)
+    outline = outline_of(a, holes, resolved, print_direction_of(node.part, profile).value)
+    depth = through_depth(Rays(node.local_body.shape), a, outline)
     return depth if depth > 0 else None
 
 
@@ -370,10 +370,10 @@ def measure_hole_check(node: Built, decl, profile) -> HoleOutcome:
     if decl.kind in ("insert wall", "pilot wall"):
         read = []  # (hole, its depth, its outline, its reading)
         for a in axes:
-            outline = _outline(a, holes, resolved, direction)
-            depth = holes.depth if holes.depth is not None else _through_depth(rays, a, outline)
+            outline = outline_of(a, holes, resolved, direction)
+            depth = holes.depth if holes.depth is not None else through_depth(rays, a, outline)
             # no material beside the hole: rays in the drilled face's plane would only graze it
-            reading = _radial_wall(rays, a, depth, outline, least=spec.minimum.value) if depth > 0 else \
+            reading = radial_wall(rays, a, depth, outline, least=spec.minimum.value) if depth > 0 else \
                 HoleReading(0.0, a.point, a, NO_MATERIAL)
             read.append((a, depth, outline, reading))
         worst = min((x[3] for x in read), key=lambda x: x.value)
@@ -381,16 +381,16 @@ def measure_hole_check(node: Built, decl, profile) -> HoleOutcome:
         teardrops = [x for x in read if x[2].overhang is not None and x[1] > 0]
         if teardrops and worst.why is None and worst.value < spec.minimum.value - 1e-6:
             # D1: a failing check reads each teardrop again as its round hole (the others as they are)
-            round_worst = min((_radial_wall(rays, a, depth, outline, round_r=outline.r, least=spec.minimum.value)
+            round_worst = min((radial_wall(rays, a, depth, outline, round_r=outline.r, least=spec.minimum.value)
                                if outline.overhang is not None and depth > 0 else reading
                                for a, depth, outline, reading in read), key=lambda x: x.value)
         return _wall_outcome(node, decl, spec, worst, holes, several, r, process, profile, round_worst)
     if decl.kind == "under seat":
         what = f"the {holes.spec.seat or 'seat'} breaks through into empty space"
-        readings = [_under_seat(rays, a, seat, r, what, _outline(a, holes, resolved, direction)) for a in axes]
+        readings = [_under_seat(rays, a, seat, r, what, outline_of(a, holes, resolved, direction)) for a in axes]
         return _under_seat_outcome(node, profile, seat, min(readings, key=lambda x: x.value), holes, several,
                                    process)
-    rings = [_rings(_outline(a, holes, resolved, direction)) for a in axes]
+    rings = [_rings(outline_of(a, holes, resolved, direction)) for a in axes]
     return _panel_outcome(node, spec, [_panel_runs(rays, a, *ring) for a, ring in zip(axes, rings)], axes, holes,
                           several, [near for near, _ in rings])
 
@@ -586,7 +586,7 @@ def _holder(node: Built, holes, what: str, decl, check: str = "screw_fits") -> B
     raise EncapsulationError(message, path=node.part.path, source=decl.source)
 
 
-def _world(b: Built, a: HoleAxis) -> tuple[tuple, tuple, HoleAxis]:
+def hole_as_placed(b: Built, a: HoleAxis) -> tuple[tuple, tuple, HoleAxis]:
     """A hole's mouth and its unit direction into the material, as placed, and the hole (to name it)."""
     d = a.direction
     if b.placement is not None:
@@ -634,7 +634,7 @@ def screw_mouth(unit: Built, a: HoleAxis, holes, point: tuple, tol: float = 0.2)
     """Where a screw whose axis passes `point` (world, parallel to the hole) meets hole `a`'s mouth (world): the
     mouth, or along a slotted hole's slot to the screw; None when the screw passes more than `tol`
     off it (past a slot's free length by more)."""
-    mouth, into, _ = _world(unit, a)
+    mouth, into, _ = hole_as_placed(unit, a)
     slot = slot_world(unit, a, holes.spec) if getattr(holes.spec, "slot_length", None) else None
     across, along = in_slot(mouth, into, point, slot)
     if across > tol or (slot is not None and abs(along) > slot[1] + tol):
@@ -743,15 +743,15 @@ def _thread(built: Built) -> float | None:
 
 
 def _wall(built: Built, a: HoleAxis, profile, cache: dict) -> float | None:
-    """How thick `built`'s part is along its hole `a` from the hole's mouth, as modelled (`_through_depth`:
+    """How thick `built`'s part is along its hole `a` from the hole's mouth, as modelled (`through_depth`:
     the thinnest material run beside the bore), the most thread a tap there holds; None where no material is read.
     `cache` keeps each part's rays and each hole's reading for one check, and lists the axes read (`axes`)."""
     key = (id(built), id(a.holes), a.index, a.number)
     if key not in cache:
         rays = cache.setdefault(("rays", id(built)), Rays(built.local_body.shape))
         resolved = a.holes.spec.resolve(process_of(built.part, profile).value, profile)
-        outline = _outline(a, a.holes, resolved, print_direction_of(built.part, profile).value)
-        depth = _through_depth(rays, a, outline)
+        outline = outline_of(a, a.holes, resolved, print_direction_of(built.part, profile).value)
+        depth = through_depth(rays, a, outline)
         cache[key] = depth if depth > 0 else None
         if cache[key] is not None:
             cache.setdefault("axes", []).append(a)
@@ -801,10 +801,10 @@ def _screw_fits(node: Built, decl, profile) -> HoleOutcome:
             raise ModelError(f"the through and into holes are both {t_built.part.path}'s: a screw joins two parts",
                              path=node.part.path, code="bad-check-args", source=decl.source)
         for a in hole_axes(i_built, holes):
-            point, direction, _ = _world(i_built, a)
+            point, direction, _ = hole_as_placed(i_built, a)
             i_holes.append((point, direction, IntoAxis(a.index, a.number, a.point, a.direction, a.u, a.v, holes,
                                                        i_built)))
-    t_holes = [_world(t_built, a) for a in hole_axes(t_built, through)]
+    t_holes = [hole_as_placed(t_built, a) for a in hole_axes(t_built, through)]
     if len(t_holes) != len(i_holes):  # (#64.5) each through hole pairs with its coaxial into hole, the rest are left
         alone = _unpaired(t_holes, i_holes, _slots(t_built, through, t_holes))
         if alone is not None:

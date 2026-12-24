@@ -271,17 +271,17 @@ def bracket_envelope(bands, name: str, q0: float, q1: float, end: str):
 
 
 def _within(path: str, part) -> bool:
-    from aicad.kernel.measure.sweep_bands import _within as within
+    from aicad.kernel.measure.sweep_bands import unit_within as within
 
     return within(path, part)
 
 
 def _rests(node: Built, decl, bands, x: Built, y: Built, steps: list, units: dict) -> tuple[str, str] | None:
     """`(chain path, tray path)` when `x`, `y` are a drag chain and its tray, moved alike at every step
-    but for the chain's own slide's roll (`_same_rigid`: a slide carrying both, or none), and the tray clear of the
+    but for the chain's own slide's roll (`same_rigid`: a slide carrying both, or none), and the tray clear of the
     chain's whole sweep lifted `TRAY_LIFT` off it (`tray_envelope`); else None (swept step by step)."""
     from aicad.kernel.measure.distance import node_axis, placed_unit
-    from aicad.kernel.measure.sweep import _rigid_of, _same_rigid
+    from aicad.kernel.measure.sweep import rigid_of, same_rigid
     from aicad.kernel.flexible_body import BandBroken
 
     for chain, tray in ((x, y), (y, x)):
@@ -297,7 +297,7 @@ def _rests(node: Built, decl, bands, x: Built, y: Built, steps: list, units: dic
                 q, rigid = chain_place(bands, kc, moves, ("step", k))
             except BandBroken:
                 return None  # past its stroke at a step: the sweep fails there, after the steps before it
-            if not _same_rigid(rigid, _rigid_of(bands, moves, kt)):
+            if not same_rigid(rigid, rigid_of(bands, moves, kt)):
                 return None  # another motion moves one of them apart from the other: swept step by step
             qs.append(q)
         envelope = tray_envelope(bands, kc, min(qs), max(qs))
@@ -379,9 +379,9 @@ def _mounted(node: Built, decl, bands, x: Built, y: Built, steps: list, units: d
     chain's end at every step, which no bisection can prove apart (a riser placed by .at() rebuilt a chain
     10,305 times). Else None: swept step by step (a mount that reaches under or over its
     run, or that another motion moves; a cable or belt, never a mount, and a band the sweep re-solves,
-    which `_rigid_of` never moves as its bracket)."""
+    which `rigid_of` never moves as its bracket)."""
     from aicad.kernel.measure.distance import node_axis, placed_unit
-    from aicad.kernel.measure.sweep import _rigid_of, _same_rigid
+    from aicad.kernel.measure.sweep import rigid_of, same_rigid
     from aicad.kernel.flexible_body import BandBroken
 
     mount_ends = bands.own.setdefault("mount_ends", {})  # (id(chain), id(part)) -> `_mount_end`'s
@@ -408,7 +408,7 @@ def _mounted(node: Built, decl, bands, x: Built, y: Built, steps: list, units: d
                 shift = gp_Trsf()
                 shift.SetTranslation(gp_Vec(*((q - at) * c for c in run)))
                 want = shift if rigid is None else rigid.Multiplied(shift)
-            if not _same_rigid(want, _rigid_of(bands, moves, km)):
+            if not same_rigid(want, rigid_of(bands, moves, km)):
                 return None  # the mount is not moved as its bracket: swept step by step
             qs.append(q)
         envelope = bracket_envelope(bands, kc, min(qs), max(qs), end)
@@ -428,7 +428,7 @@ def _chain_bound(node: Built, decl, bands, x: Built, y: Built, units: dict):
     bisected down to `REFINE`, and each reading rebuilt the chain where its place put it; a bracket's boxes prove it
     apart at once wherever it rides clear of them. None for any other pair."""
     from aicad.kernel.measure.distance import node_axis, placed_unit
-    from aicad.kernel.measure.sweep import _rigid_of, _same_rigid, step_moves
+    from aicad.kernel.measure.sweep import rigid_of, same_rigid, step_moves
     from aicad.kernel.flexible_body import BandBroken
 
     follows = {rel(node, p) for f in decl.followers for p in f.moving}  # moved past `step_moves`: not read here
@@ -450,8 +450,8 @@ def _chain_bound(node: Built, decl, bands, x: Built, y: Built, units: dict):
                 shift = gp_Trsf()
                 shift.SetTranslation(gp_Vec(*((q - at) * c for c in run)))
                 moving = shift if rigid is None else rigid.Multiplied(shift)
-                mine = _rigid_of(bands, moves, ko)
-                found = {end for end, want in (("fixed", rigid), ("moving", moving)) if _same_rigid(want, mine)}
+                mine = rigid_of(bands, moves, ko)
+                found = {end for end, want in (("fixed", rigid), ("moving", moving)) if same_rigid(want, mine)}
                 ends = found if ends is None else ends & found
                 qs.append(q)
             least = None
@@ -466,7 +466,7 @@ def _chain_bound(node: Built, decl, bands, x: Built, y: Built, units: dict):
 
 
 def _built_at(node: Built, path: str) -> Built | None:
-    from aicad.kernel.measure.sweep import _built_at as built_at
+    from aicad.kernel.measure.sweep import built_at as built_at
 
     return built_at(node, path)
 
@@ -543,7 +543,7 @@ def _chain_lines(node: Built, decl, grid, i: int, chain, other, units: dict, v: 
     the slide and moves at most as fast as the slide, relative to the other too, so a region where they touch spans
     at least that width), the band's ends and where it is built; else none (they never meet)."""
     from aicad.kernel.measure.base import unit_of
-    from aicad.kernel.measure.grid import GRID_EPS, _across, grid_band
+    from aicad.kernel.measure.grid import GRID_EPS, built_extent, grid_band
 
     slide = grid.slides[i]
     built = unit_of(node, chain, decl)
@@ -551,7 +551,7 @@ def _chain_lines(node: Built, decl, grid, i: int, chain, other, units: dict, v: 
     half = chain.stroke.value / 2
     qs = [max(-half, min(half, chain.place.value + sigma * (p - slide.at))) for p in (slide.lo, slide.hi)]
     c0, c1 = extent_along(built, qs, v, _memo(store, "shapes"))
-    o0, o1 = _across(node, decl, other, units, v)
+    o0, o1 = built_extent(node, decl, other, units, v)
     moved = grid.moves(other, i) if not any(other is c for c in slide.chains) else 0.0
     d0, d1 = sorted((moved * (slide.lo - slide.at), moved * (slide.hi - slide.at)))
     if c1 < o0 + d0 or o1 + d1 < c0:

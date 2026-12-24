@@ -31,7 +31,7 @@ from aicad.kernel.shell_rounds import shell_past, thin_rounds
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.faceset import FaceSet
 from aicad.refs.tags import Tag, TagTable, between
-from .op_guards import _explained, _kernel_errors, _retried, _shape_or_raise
+from .op_guards import _explained, _kernel_errors, _retried, shape_or_raise
 
 
 # The roles of a split's pieces (`DERIVED_ROLES["split"]`): the faces on
@@ -183,7 +183,7 @@ def fillet(target: TaggedShape, edges: list[TopoDS_Edge], r: float, feature: Has
                 op.Add(r, edge)
         else:
             _add_radius_law(op, edges, radii)
-        shape = _shape_or_raise(op, feature, head)
+        shape = shape_or_raise(op, feature, head)
         if trial:
             return None
         extra = _edge_faces(op, target, feature)
@@ -213,7 +213,7 @@ def _healed(target: TaggedShape, edges: list[TopoDS_Edge], r: float, feature: Ha
             op = BRepFilletAPI_MakeFillet(target.shape)
             for edge in edges:
                 op.Add(r, edge)
-            shape = _shape_or_raise(op, feature, head)
+            shape = shape_or_raise(op, feature, head)
             extra = _edge_faces(op, target, feature)
             return TaggedShape(shape, propagate(target.table, op, shape, feature, extra), target.frames)
     except KernelOpError as err:
@@ -306,7 +306,7 @@ def chamfer(target: TaggedShape, edges: list[TopoDS_Edge], d: float, feature: Ha
         op = BRepFilletAPI_MakeChamfer(target.shape)
         for edge in edges:
             op.Add(d, edge)
-        shape = _shape_or_raise(op, feature, head)
+        shape = shape_or_raise(op, feature, head)
         if trial:
             return None
         extra = _edge_faces(op, target, feature)
@@ -380,7 +380,7 @@ def _join_shell(target: TaggedShape, openings: FaceSet, thickness: float, featur
             removed.Append(key.face)
         op = BRepOffsetAPI_MakeThickSolid()
         op.MakeThickSolidByJoin(target.shape, removed, -thickness, SHELL_TOL)
-        shape = _shape_or_raise(op, feature, head)
+        shape = shape_or_raise(op, feature, head)
         _require_tight(target.shape, shape, feature, head)
         _require_apart_shells(target.shape, shape, feature, head)
         generated_any = any(op.Generated(f).Size() for f in faces_of(target.shape))

@@ -84,11 +84,11 @@ BLIND_TOL = 0.05  # mm: a clearance hole this much shorter than its part is thro
 def _side(unit, s, profile=None):
     """`head_side`'s finding, or a string: why there is none where the hole on its axis is drilled from the far face
     but stops short of the screw's side (a blind clearance hole: the screw meets the part's material first)."""
-    from aicad.hole.kernel.hole_checks import _world, hole_axes, screw_mouth, through_depth_at
+    from aicad.hole.kernel.hole_checks import hole_as_placed, hole_axes, screw_mouth, through_depth_at
 
     why = None
     for a in hole_axes(unit, s.through):
-        _, into, _ = _world(unit, a)
+        _, into, _ = hole_as_placed(unit, a)
         along = _dot(into, s.axis)
         if abs(along) < 0.999:
             continue
@@ -151,7 +151,7 @@ def _bearing(spec, screw, reversed_: bool) -> float:
 def hole_keys(root, s) -> tuple:
     """The hole instances screw `s` uses, as the hole tables key them: `(part path, Holes path, pattern index,
     number)` for its clearance hole and the hole it is driven into, each the instance whose axis the screw lies on."""
-    from aicad.hole.kernel.hole_checks import _group, _world, hole_axes, screw_mouth
+    from aicad.hole.kernel.hole_checks import _group, hole_as_placed, hole_axes, screw_mouth
     from aicad.kernel.units import node_below
 
     keys = []
@@ -160,7 +160,7 @@ def hole_keys(root, s) -> tuple:
         if unit is None:
             continue
         for a in hole_axes(unit, holes):
-            _, into, _ = _world(unit, a)
+            _, into, _ = hole_as_placed(unit, a)
             if abs(_dot(into, s.axis)) > 0.999 and screw_mouth(unit, a, holes, s.point) is not None:
                 keys.append((holes.owner.path, holes.path, a.index, a.number))
     return tuple(keys)

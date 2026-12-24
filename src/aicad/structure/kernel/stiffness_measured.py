@@ -44,7 +44,7 @@ BOUNDS = ("rigid", "pinned")
 RIGID = (REF_FORCE, REF_FORCE, REF_FORCE, REF_MOMENT, REF_MOMENT, REF_MOMENT)  # a band's "rigid" as a spring
 
 
-def _um(x: float) -> str:
+def um_text(x: float) -> str:
     return f"{x * 1000:.3g}µm"
 
 
@@ -97,7 +97,7 @@ def _scaled(beam: Beam, band, end: str) -> Beam:
     return Beam(beam.i, beam.j, beam.E, beam.G, beam.A, iy, iz, beam.J / ft, beam.Ay, beam.Az, beam.y, beam.tag)
 
 
-def _k(spring: PoseSpring, end: str, own: bool = False) -> tuple:
+def spring_at(spring: PoseSpring, end: str, own: bool = False) -> tuple:
     """A pose's spring's stiffness at a band's `end`, or an outer bound's ("rigid": a joint rigid, any other spring
     at its stiff end; "pinned": a joint pinned as E1 pins it, any other at its soft end); a joint's translations are
     `RIGID` (held, its shear read from its spring). `own`: the cutter at its own stiffness, not at its cut's peak (a
@@ -209,7 +209,7 @@ def solve_loop(node, loop: Loop, decl) -> list[TipReading]:
             A, kept = member_ends[end]
             # a load that drives a free motion marks its own direction free, the others solved (one
             # driven load marked all three)
-            ks = [_k(s, end) for s in springs]
+            ks = [spring_at(s, end) for s in springs]
             run = _runner(loop, decl, k, springs, A, kept, plate_ks(loop, lambda key: end))
             sol = _lift_off(run, loads, ks, springs, run(loads, ks, range(len(loads))), [end] * len(springs))
             for c, (d, f) in enumerate(zip(dirs, forces)):
@@ -250,7 +250,7 @@ def solve_pose(node, loop: Loop, decl, k: int, end_of=lambda term: "centre", out
     loads = [{loop.tip: np.r_[f * d, 0, 0, 0], loop.work_nodes[k]: np.r_[-f * d, 0, 0, 0]}
              for d, (_, _, f) in zip(dirs, decl.loads)]
     ends = [outer or (spring_end(s) if spring_end is not None else end_of(s.term)) for s in springs]
-    ks = [_k(s, e, own) for s, e in zip(springs, ends)]
+    ks = [spring_at(s, e, own) for s, e in zip(springs, ends)]
     run = _runner(loop, decl, k, springs, A, kept, plate_ks(loop, lambda key: outer or end_of(key)))
     return _lift_off(run, loads, ks, springs, run(loads, ks, range(len(loads))), ends)
 
@@ -269,7 +269,7 @@ def mode_solve(node, loop: Loop, decl, k: int, loads: list):
     A, kept = loop.reduced[ends]
     springs = loop.springs[k]
     loop.linear.place([Spring(s.i, s.j, (0.0,) * 6, s.rows, tag=s.term) for s in springs], at=loop.at[k])
-    ks = [_k(s, "centre", own=True) for s in springs]
+    ks = [spring_at(s, "centre", own=True) for s in springs]
     return _runner(loop, decl, k, springs, A, kept, plate_ks(loop, lambda key: "centre"))(loads, ks, range(len(loads)))
 
 
@@ -321,7 +321,7 @@ def _free_words(loop: Loop, mode, springs=()) -> str:
 def measure_stiffness_ok(node, decl, profile, declared=()):
     """`decl` (a `StiffnessOk`, or a `TipOk`) on `node`'s placed children: the loop, its solves and the verdict
     (`stiffness_report` words it). R3 (spec §5): a measurement's fit by the check's end (`PointEnd.calibrate`: a
-    tip's `measured=` dials, `kits.mech.kernel.tip_calibrate`), its direction solved and read on its own loop, the
+    tip's `measured=` dials, `kits.cnc.kernel.tip_calibrate`), its direction solved and read on its own loop, the
     joints on the fit's interval; one it can't take fails the check with its code."""
     from aicad.kernel.measure import check_result
 

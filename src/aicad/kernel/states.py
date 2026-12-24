@@ -754,7 +754,7 @@ def _screw_heads(node, flat, screws, tools=None, profile=None):
     part it is driven into, where `moves` puts its part. `tools`: a clearance Holes' path to the
     `(tool, room)` the model's own `reach` drives its screws with."""
     from aicad.kernel.fab_screws import head_at
-    from aicad.hole.kernel.hole_checks import _world, hole_axes, screw_mouth
+    from aicad.hole.kernel.hole_checks import hole_as_placed, hole_axes, screw_mouth
 
     placed = []
     for s in screws:
@@ -764,7 +764,7 @@ def _screw_heads(node, flat, screws, tools=None, profile=None):
             continue
         point, out = got
         for a in hole_axes(unit, s.through):  # the hole it is in, by name (W3: along a slot too)
-            _, into, _ = _world(unit, a)
+            _, into, _ = hole_as_placed(unit, a)
             if abs(_dot(into, s.axis)) > 0.999 and screw_mouth(unit, a, s.through, s.point) is not None:
                 placed.append((a.name(s.through), s.through.path, point, out, s.screw, unit, s.a))
                 break

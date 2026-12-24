@@ -68,7 +68,7 @@ from aicad.kernel import ops as ops_module
 from aicad.kernel import solve_store
 from aicad.kernel.frames import Frame
 from aicad.kernel.grow.draft import drafted, edge_of
-from aicad.kernel.op_guards import _kernel_errors, _shape_or_raise
+from aicad.kernel.op_guards import _kernel_errors, shape_or_raise
 from aicad.kernel.ops import cut_body, extrude
 from aicad.kernel.serialize import SerializeError, dump_tagged, load_tagged
 from aicad.kernel.sketch import SketchFace, sketch_face
@@ -738,7 +738,7 @@ def _floor_filleted(feature: Grow, tool: TaggedShape, r: float, head: str):
                 while explorer.More():
                     maker.Add(k * r, TopoDS.Edge(explorer.Current()))
                     explorer.Next()
-            return _shape_or_raise(maker, feature, message)
+            return shape_or_raise(maker, feature, message)
         except KernelOpError as err:
             failed = err
     raise failed

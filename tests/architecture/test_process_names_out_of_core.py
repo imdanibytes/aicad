@@ -36,18 +36,10 @@ import pytest
 from tests.architecture.source import _resolve, modules
 
 # (module, kind): (count, why it stays)
-LITERALS = {
-    # not a process: a table of words that happens to be a kind alone
-    ("aicad._build", "gear"): (1, "WEAK_GEAR_WORDS: the gear card's search keyword, a word, not the process"),
-}
+LITERALS: dict = {}
 
 # (module, kit package): (count, why it stays)
 PATHS = {
-    # not the process: a kit's other names, which the core reaches for
-    ("aicad.kernel.build_order", "aicad.kits.composite"): (1, "a glue-up of wound plies is worded \"wound and cured "
-                                                              "as one\" (the composite kit's joints)"),
-    ("aicad.kernel.build_order", "aicad.kits.weld"): (1, "a weldment is its children welded into one connected set "
-                                                         "(the weld kit's joints_of, not its process)"),
     ("aicad.reference", "aicad.kits.wood"): (1, "the reference's kit section: the wood kit its worked example"),
 }
 
@@ -402,13 +394,13 @@ def test_the_path_rule_sees_imports_and_strings_into_a_process_kit():
 
 @pytest.mark.parametrize("src, name, is_package, want", [
     ("from aicad.kits import machining", "aicad.foo", False, ["aicad.kits.machining"]),
-    ("from aicad.kits import joined_pairs, wood", "aicad.foo", False, ["aicad.kits.wood"]),
+    ("from aicad.kits import joins, wood", "aicad.foo", False, ["aicad.kits.wood"]),
     ("from .kits.wood import x", "aicad.foo", False, ["aicad.kits.wood"]),
     ("from ..kits import machining", "aicad.kernel.foo", False, ["aicad.kits.machining"]),
     ("from .machining import cnc_rules", "aicad.kits", True, ["aicad.kits.machining"]),
     ("from . import machining", "aicad.kits.foo", False, ["aicad.kits.machining"]),
     # not a process kit: the kits' package itself, a kit that declares no process, a relative import elsewhere
-    ("from aicad.kits import joined_pairs", "aicad.foo", False, []),
+    ("from aicad.kits import joins", "aicad.foo", False, []),
     ("from .kits.cable import x", "aicad.foo", False, []),
     ("from .wood import x", "aicad.kernel.foo", False, []),
 ])

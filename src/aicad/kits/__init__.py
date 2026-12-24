@@ -23,8 +23,9 @@ from aicad.core.graph import ModelError, Node
 from aicad.core.part import Assembly, Part, PartPattern, _recording
 from aicad.core.relations import below
 from aicad.core.units import value_text
+from aicad.kit import finders
 
-__all__ = ["KitJoint", "permanent_pairs"]
+__all__ = ["Join", "KitJoint", "joins"]
 
 
 @dataclass(eq=False)
@@ -171,37 +172,20 @@ def role_of(part: Part) -> str:
     return (part.name or "part").replace("[", "_").replace("]", "")
 
 
-def permanent_pairs(assembly: Assembly) -> list:
-    """`(a, b)` child names of each pair `assembly`'s kit calls joined for good: a glued wood joint
-    (`aicad.kits.wood.joints_of`), a weld (`aicad.kits.weld.joints_of`, the branch and each part it is welded onto) or
-    plies wound on a part (`aicad.kits.composite.joints.joints_of`). A build order may take such parts off together
-    (`aicad.kernel.build_order.glue_ups`)."""
-    from aicad.kits import weld, wood
-    from aicad.kits.composite.joints import joints_of as wound
+@dataclass(frozen=True)
+class Join:
+    """One pair of parts a kit call joined (`Kit(joins=...)`): `a` goes on `b`, or `b` on `a`. `verb` is how a build
+    order's step says it ("nailed", "glued"; "": left out), `for_good` whether the two may come off together as one,
+    `bench` how such a pair is made up before it goes on, and `fused` whether they are then one piece, as a weld's."""
 
-    pairs = [(a.name, b.name) for _, _, a, b, _ in wood.joints_of(assembly)]
-    for _, _, branch, onto, _ in weld.joints_of(assembly):
-        pairs += [(branch.name, o.name) for o in onto]
-    pairs += [(plies.name, onto.name) for plies, onto in wound(assembly)]
-    return pairs
+    a: Part
+    b: Part
+    verb: str = ""
+    for_good: bool = False
+    bench: str = "glued up on the bench"
+    fused: bool = False
 
 
-def joined_pairs(assembly: Assembly) -> list:
-    """`(a, b, verb)` of each pair `assembly`'s kit calls join, `a` and `b` their paths below it (`path_in`'s:
-    `"l_wall.sole"`): "nailed" (a framing nail), "tied" (a framing anchor), "glued" (a glued wood joint), "welded"
-    (a weld, its branch to each part it is welded onto); a framing anchor's own part (`<call>_anchor`) "nailed" to the
-    two members it ties. A build order says how each step goes on with them."""
-    from aicad.kits import framing, weld, wood
-
-    out = []
-    for name, kind, a, b, _ in framing.joints_of(assembly):
-        if kind in ("nail", "tie"):
-            out.append((path_in(assembly, a), path_in(assembly, b), "nailed" if kind == "nail" else "tied"))
-        if kind == "tie":  # the anchor itself, nailed to both
-            out += [(f"{name}_anchor", path_in(assembly, m), "nailed") for m in (a, b)]
-    for _, _, a, b, _ in wood.joints_of(assembly):
-        out.append((path_in(assembly, a), path_in(assembly, b), "glued"))
-    for _, _, branch, onto, _ in weld.joints_of(assembly):
-        out += [(path_in(assembly, branch), path_in(assembly, o), "welded") for o in onto]
-    return out
-
+def joins(assembly: Assembly) -> list:
+    """The `Join`s of each kit call `assembly` recorded, as each loaded kit finds its own (`Kit.joins`)."""
+    return [join for find in finders("joins") for join in find(assembly)]

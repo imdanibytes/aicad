@@ -24,16 +24,7 @@ import pytest
 from tests.architecture import source
 
 # core module -> (the kits it imports, how many of their modules and names, why it still does)
-ALLOWED = {
-    # named by a string the code reads by (a lazy name, a "module:attr", a module's name checked): O2/O5 lower these
-    "aicad": (("cnc",), 1, "the top-level lazy names: controller_ok from the cnc kit (O5's catalog split)"),
-    "aicad._build": (("mech",), 1, "the mech-import hint reads a part file's imports of aicad.kits.mech"),
-    "aicad.electrics.elec_help": (("cnc", "mech"), 2, "the electrics page names homing and trips_ok"),
-    "aicad.kernel.build_order": (("composite", "weld"), 3, "a build order's permanent joins (wound plies, welds)"),
-    "aicad.kernel.fields": (("flex",), 1, "render --field reads a flex mechanism's solve"),
-    "aicad.kernel.flexures": (("flex",), 1, "the flexure solve's kernel side"),
-    "aicad.kits": (("composite", "framing", "weld", "wood"), 5, "kit joints' permanent pairs for the build order"),
-}
+ALLOWED: dict = {}  # none since 2026-12: a kit gives the core what it needs (`aicad.kit`), the core names no kit
 
 
 def _kits() -> dict:

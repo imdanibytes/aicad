@@ -31,3 +31,9 @@ name = "cams"
 page = "aicad.kits.mech.help:cams_text"
 summary = "cams: mech.LiftCurve, Lobe, Camshaft, Cam, CamDrive and CamFollower (lift, timing, valve-train checks)"
 resource = "cams: a lift curve (ramps, flank law, duration at a lift), lobes for flat and roller followers, camshafts, a cam drive moving followers, tied to a crank by mech.tie, and the valve train's checks: acceleration, no float, coil bind, Hertz contact, face width (the text of aicad help cams)"
+
+# "gear" alone is generic (climbing gear, camping gear), so only its compounds are words here
+[hint]
+code = "gears-available"
+words = ["gears", "gearbox", "planetary", "involute", "spur gear", "ring gear", "sun gear", "planet gear", "gear ratio", "gear train", "gear teeth"]
+says = "aicad has involute gears (aicad help gears, aicad://reference/gears): mech.Planetary.options(ratio=, planets=, fits_in=) picks the tooth counts, mech.gear_sketch and mech.ring_sketch draw them, mech.meshes_ok and mech.turns_ok prove they mesh and turn"

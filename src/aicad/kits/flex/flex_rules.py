@@ -1,4 +1,4 @@
-"""The flexure rules the flex kit's checks read (`aicad.kits.flex`, `aicad.kernel.flexures`), each on its source: a
+"""The flexure rules the flex kit's checks read (`aicad.kits.flex`, `aicad.kits.flex.kernel.flexures`), each on its source: a
 leaf root's stress concentration, a notch hinge's (circular and elliptical) and its rotational compliance, printed
 PETG's fatigue, Goodman's mean-stress line, Euler's buckling load, and
 the printing rules a flexure needs (its thickness in whole perimeters, the gap that keeps two bodies apart on the

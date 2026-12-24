@@ -42,12 +42,14 @@ aicad.process
 aicad.profile
 aicad.settings
 aicad.steps
+aicad.structure.data
 aicad.structure.frame_springs
 aicad.structure.loading
 aicad.traits
 
 # an analysis
 aicad.analysis.entity_keys
+aicad.analysis.kernel.backbone_reader
 aicad.analysis.kernel.compose
 aicad.analysis.kernel.stored
 aicad.analysis.kernel.subtree
@@ -62,14 +64,17 @@ aicad.kernel.connections
 aicad.kernel.evaluate
 aicad.kernel.export
 aicad.kernel.faces
+aicad.kernel.fields
 aicad.kernel.flexible_body
 aicad.kernel.lint_common
 aicad.kernel.made
 aicad.kernel.measure
 aicad.kernel.measure.base
+aicad.kernel.measure.distance
 aicad.kernel.measure.run
 aicad.kernel.nondestructive
 aicad.kernel.occt_errors
+aicad.kernel.sketch
 aicad.kernel.tagged
 aicad.kernel.triangulate
 aicad.kernel.units

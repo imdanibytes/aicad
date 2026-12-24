@@ -18,6 +18,7 @@ from aicad.help.find import find
 from aicad.help.pages import TOPICS, help_index_text, topic_text
 from aicad.kits import mech
 from aicad.kits.cnc import GRBL
+from aicad.kits.cnc import switch_help as sh
 from aicad.parts import Cable, electrics_ok
 from aicad.electrics import elec_help as eh
 from aicad.electrics.circuits import circuits
@@ -84,6 +85,13 @@ def test_help_electrics_is_a_topic_and_prints_each_section():
     assert "electrics" in help_index_text() and "docs/guide/electrics.md" in text
 
 
+def test_the_machine_tools_kit_has_the_switches_page():
+    text = _cli("help", "switches").rstrip("\n")
+    assert text == sh.switches_text() == topic_text("switches")
+    assert all(len(line) <= 120 for line in text.splitlines())
+    assert "aicad help switches" in eh.electrics_text() and "trips_ok" not in eh.electrics_text()
+
+
 @pytest.mark.parametrize("words", [["homing"], ["power budget"], ["endstop"], ["limit switch"], ["psu"], ["supply"],
                                    ["driver"], ["ampacity"], ["terminal block"], ["volt drop"]])
 def test_find_leads_to_the_page(words):
@@ -122,29 +130,29 @@ def test_the_pages_numbers_are_the_codes():
     from aicad.electrics.electrics_ok import MARGIN
     from aicad.kits.devices.device_catalogue import DRIVERS
 
-    text = _flat(eh.electrics_text())
-    assert eh.HARD_STOP_ROOM == kt.ROOM and f"plus {kt.ROOM:g}mm" in text
-    assert eh.SPREAD == pytest.approx(1.1 * 1.1) and f"{eh.SPREAD:g} x sn x k" in text
-    assert eh.PRINTED == 0.4 and "0.4" in eh.tr.OMRON_GENERAL.where
+    text = _flat(eh.electrics_text() + sh.switches_text())
+    assert sh.HARD_STOP_ROOM == kt.ROOM and f"plus {kt.ROOM:g}mm" in text
+    assert sh.SPREAD == pytest.approx(1.1 * 1.1) and f"{sh.SPREAD:g} x sn x k" in text
+    assert sh.PRINTED == 0.4 and "0.4" in sh.tr.OMRON_GENERAL.where
     assert MARGIN == 0.2 and "20% by default" in text
     assert DRIVERS["DM556"].share == 0.67 and "share=0.67" in text
-    assert f"{eh.hm.SEEK_SPEED * 60:g}mm/min" in text and eh.hm.SEEK_SPEED * 60 == pytest.approx(500)
-    assert eh.rapid_d() == pytest.approx(5.0) and eh.seek_d() == pytest.approx((500 / 60) ** 2 / 2000)
+    assert f"{sh.hm.SEEK_SPEED * 60:g}mm/min" in text and sh.hm.SEEK_SPEED * 60 == pytest.approx(500)
+    assert sh.rapid_d() == pytest.approx(5.0) and sh.seek_d() == pytest.approx((500 / 60) ** 2 / 2000)
     for t, f in amp.AMBIENT_FACTORS.items():
         assert f"{t}°C {f:g}" in text
     for sec, a in amp.VDE_GROUP2.items():
         assert f"{sec:g}mm² {a:g}A" in text
     assert f"{amp.GROUPED_TWO:g} where another cable" in text
-    for name in eh.TABLE_ROWS:
+    for name in sh.TABLE_ROWS:
         row = SWITCHES[name]
-        assert eh.head_on_room(name) == pytest.approx(0.9 * row.ot - 2 * row.op_tol)
-        assert eh.head_on_room(name, 0.4) == pytest.approx(0.9 * row.ot - 2 * (row.op_tol + 0.4))
-        assert eh.dog_flat(name, eh.rapid_d()) == pytest.approx(row.op_tol + 5.0)
-        assert re.search(rf"{re.escape(name)} +{row.ot:g} +{row.md:g} +{eh.head_on_room(name):.2f}mm", text), name
+        assert sh.head_on_room(name) == pytest.approx(0.9 * row.ot - 2 * row.op_tol)
+        assert sh.head_on_room(name, 0.4) == pytest.approx(0.9 * row.ot - 2 * (row.op_tol + 0.4))
+        assert sh.dog_flat(name, sh.rapid_d()) == pytest.approx(row.op_tol + 5.0)
+        assert re.search(rf"{re.escape(name)} +{row.ot:g} +{row.md:g} +{sh.head_on_room(name):.2f}mm", text), name
     # "every head-on lever fails at rapid": every lever and plunger row of the catalogue, slotted or printed
     levers = [n for n, r in SWITCHES.items() if r.family in ("lever", "plunger")]
-    assert levers and all(eh.head_on_room(n) < eh.rapid_d() for n in levers)
-    assert eh.seek_verdict("D2HW_LONG_HINGE") == "slotted only" and eh.seek_verdict("SS-5GL") == "fails"
+    assert levers and all(sh.head_on_room(n) < sh.rapid_d() for n in levers)
+    assert sh.seek_verdict("D2HW_LONG_HINGE") == "slotted only" and sh.seek_verdict("SS-5GL") == "fails"
 
 
 def test_the_pages_trips_table_is_what_trips_decides():
@@ -166,13 +174,13 @@ def test_the_pages_trips_table_is_what_trips_decides():
     assert printed.status == "fail" and "not crushed" in printed.message, printed.message
     dog = verdict(layout="dog", switch_name="D2HW_ROLLER", **rapid)
     assert dog.status == "pass", dog.message
-    assert eh.dog_flat("D2HW_ROLLER", eh.rapid_d()) < 8  # the Bed's 8mm flat clears the t + d of 5.5mm
+    assert sh.dog_flat("D2HW_ROLLER", sh.rapid_d()) < 8  # the Bed's 8mm flat clears the t + d of 5.5mm
     short = verdict(layout="dog", switch_name="D2HW_ROLLER", flat=4 * mm, **rapid)
     assert short.status == "fail" and "not crushed" in short.message and "flat" in short.message
 
 
-def test_the_page_and_the_guide_say_each_rule_by_its_name():
-    text = _flat(eh.electrics_text())
+def test_the_pages_and_the_guide_say_each_rule_by_its_name():
+    text = _flat(eh.electrics_text() + sh.switches_text())
     guide = _flat(GUIDE.read_text(encoding="utf-8"))
     for words in ("supply", "volts", "fed", "wired", "rated", "rated=\"all\"", "margin=0.3", "Jameco", "Mean Well",
                   "No false trip inside the travel", "Trips in time", "Not crushed", "pull_off > md", "$27",

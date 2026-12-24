@@ -1,4 +1,4 @@
-"""The flex kit (`aicad.kits.flex`) and its checks (`aicad.kernel.flexures`) on a small mechanism: a jaw on a
+"""The flex kit (`aicad.kits.flex`) and its checks (`aicad.kits.flex.kernel.flexures`) on a small mechanism: a jaw on a
 parallel-leaf guide, driven sideways. It builds as one solid at rest and in a pose, its leaves bent; the declaration's
 refusals; each check passes the sound guide and fails the one that breaks its rule."""
 import pytest
@@ -271,7 +271,7 @@ def test_a_taper_prints_by_its_thinnest_and_buckles_by_it():
 
 @pytest.mark.parametrize("kind", ["circular", "elliptical"])
 def test_a_notch_reads_its_kt_and_is_drawn_with_its_arcs(kind):
-    from aicad import flex_rules as rules
+    from aicad.kits.flex import flex_rules as rules
 
     c = checks(build(posed(kind), PETG))
     article = "an" if kind == "elliptical" else "a"

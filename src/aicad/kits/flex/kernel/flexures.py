@@ -1,6 +1,6 @@
 """The flex kit's checks (`aicad.kits.flex`): the mechanism a part's `flex.make` built, solved at the drive's two
-ends, along its travel and in each grip at the printed material's modulus (`aicad.structure.flexure`), and read
-against the flexure rules (`aicad.flex_rules`).
+ends, along its travel and in each grip at the printed material's modulus (`aicad.kits.flex.flexure`), and read
+against the flexure rules (`aicad.kits.flex.flex_rules`).
 
 **States.** The drive's two ends (`lo`, `hi`: a travel's, a crank's turn or a load's force); the closing end is the
 one whose jaws stand nearer. A grip of an object `w` wide: the pose where the jaws' gap first comes down to `w`
@@ -20,15 +20,15 @@ from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 
-from aicad import flex_rules as rules
+from aicad.kits.flex import flex_rules as rules
 from aicad.analysis.kernel.backbone_reader import material_at
 from aicad.checks import FAIL, PASS, CheckResult
 from aicad.kernel.frames import Frame
-from aicad.kernel.measure.distance import _xyz, solution_pairs
+from aicad.kernel.measure.distance import solution_pairs
 from aicad.kernel.sketch import sketch_face
 from aicad.kits import flex
 from aicad.process import print_direction_of, printer_settings
-from aicad.structure import flexure as fx
+from aicad.kits.flex import flexure as fx
 from aicad.structure.data import Printed, allowable, cite
 
 NEAR = 3.0  # mm: pieces whose boxes stand further apart than this are not measured
@@ -355,7 +355,7 @@ def _gaps(run: _Run, state) -> list:
                     g = dist.Value()
                     if best is None or g < best[0]:
                         found = solution_pairs(dist)  # the same tied pair on every machine
-                        p = found[0][0] if found else _xyz(dist.PointOnShape1(1))
+                        p = found[0][0] if found else dist.PointOnShape1(1).Coord()
                         best = (g, (p[0], p[1], run.design.depth / 2))
             if best is not None:
                 out.append((best[0], a, b, best[1]))

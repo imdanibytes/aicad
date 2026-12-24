@@ -8,6 +8,8 @@ merged here, the section's handler (`aicad.kit.SECTIONS`):
   (`aicad.structure.frame_springs.FrameSprings`);
 - `part_checks=("module:function", ...)`: the checks its features bring to the part that has them, each
   `function(part) -> [Declaration]`, measured with the part's own `checks()` (a split print's seams, their screws);
+- `joins=("module:function", ...)`: the pairs of parts its calls in an assembly joined, each `function(assembly) ->
+  [aicad.kits.Join]`: how a build order's step says it, and which come off as one;
 - `relation_finders=("module:function", ...)`: its finders of relations on a built tree, each a `"module:function"`
   name (imported on first use, `aicad.kit.function`) or a callable, `finder(built) -> [Relation]` (`found=True`),
   run by `aicad.kernel.related.relations` after the core's, in the kits' load order.
@@ -71,10 +73,10 @@ def invalid(kit) -> str | None:
             and all(isinstance(f, str) and _FUNCTION.fullmatch(f) for f in kit.frame_springs)):
         return ("frame_springs is a tuple of \"module:Class\" names, each an aicad.structure.frame_springs.FrameSprings, "
                 f"got {kit.frame_springs!r}")
-    if not (isinstance(kit.part_checks, tuple)
-            and all(isinstance(f, str) and _FUNCTION.fullmatch(f) for f in kit.part_checks)):
-        return (f"part_checks is a tuple of \"module:function\" names, each function(part) -> [Declaration], got "
-                f"{kit.part_checks!r}")
+    for field, gives in (("part_checks", "function(part) -> [Declaration]"), ("joins", "function(assembly) -> [Join]")):
+        value = getattr(kit, field)
+        if not (isinstance(value, tuple) and all(isinstance(f, str) and _FUNCTION.fullmatch(f) for f in value)):
+            return f"{field} is a tuple of \"module:function\" names, each {gives}, got {value!r}"
     for f in kit.flows:
         if not isinstance(f, connect.Flow) or not _NAME.fullmatch(f.name) or not f.through or not all(
                 isinstance(x, tuple) and all(isinstance(n, str) and n for n in x)

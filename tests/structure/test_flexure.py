@@ -1,4 +1,4 @@
-"""The planar compliant-mechanism solve (`aicad.structure.flexure`, the flex kit's): a cantilever leaf against beam
+"""The planar compliant-mechanism solve (`aicad.kits.flex.flexure`, the flex kit's): a cantilever leaf against beam
 theory at small deflection and the elastica at large; a parallel-leaf guide's stiffness and its jaw's translation;
 the drive's reaction sign, a stop's force, and the refusals."""
 import math
@@ -6,7 +6,7 @@ import math
 import numpy as np
 import pytest
 
-from aicad.structure import flexure as fx
+from aicad.kits.flex import flexure as fx
 
 E, B = 1500.0, 10.0
 
@@ -211,7 +211,7 @@ def test_a_circular_notchs_stiffness_reads_paros_and_weisbord(t, r):
     """A notch hinge from the ground to an arm, pushed at a 60mm lever: the arm's turn under the moment is the closed
     form's (the Euler-Bernoulli integral over the notch) within 0.5%, and Paros and Weisbord's thin-hinge form within
     7% for t/r up to 0.5 (it is a t ≪ r approximation)."""
-    from aicad import flex_rules as rules
+    from aicad.kits.flex import flex_rules as rules
 
     prof = lambda s: t + 2 * r * (1 - math.sqrt(max(0.0, 1 - (2 * s - 1) ** 2)))
     notch = fx.varying_leaf("n", "g", "arm", (-r, 0), (r, 0), prof, B, E)

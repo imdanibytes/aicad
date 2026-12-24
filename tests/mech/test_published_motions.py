@@ -53,7 +53,7 @@ def test_a_kits_feature_brings_its_checks_to_the_part_that_has_it(monkeypatch):
 
     brings = lambda part: [gap(part.a, part.b, at_least=6 * mm)] if isinstance(part, Two) else []  # noqa: E731
     assert not [c for c in build(Two()).checks if c.name.startswith("gap")]
-    monkeypatch.setattr(run, "part_checks", lambda: (brings,))
+    monkeypatch.setattr(run, "finders", lambda field: (brings,))
     [c] = [c for c in build(Two()).checks if c.name.startswith("gap")]
     assert c.status == "fail", c.message  # 5mm apart
 

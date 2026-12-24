@@ -666,7 +666,7 @@ def _pointed(result: BuildResult, part: Part) -> BuildResult:
     result.cards = card_entries(_followed(part))
     if result.built is not None:
         result.diagnostics += _card_hints(result.tree)
-        result.diagnostics += _gear_hints(result.tree)
+        result.diagnostics += _kit_hints(result.tree)
         result.diagnostics += _thread_hints(result.tree)
         result.diagnostics += _hole_hints(part, result.profile)
     result.diagnostics += _drill_hints(part)
@@ -791,60 +791,47 @@ def _card_available(module_name: str, tree: dict, followed: set, segments) -> li
     return out
 
 
-# --- the gears-available hint ---------------------------------------------------------
-
-GEAR_WORDS = ("gear", "gears", "gearbox", "planetary", "involute")
-# Generic alone (climbing gear, camping gear): as a card module's `WEAK_KEYWORDS`, never counted by itself, only in
-# the compounds of `GEAR_HINT_WORDS` (fix round 1)
-WEAK_GEAR_WORDS = ("gear",)
-GEAR_HINT_WORDS = ("spur gear", "ring gear", "sun gear", "planet gear", "gear ratio", "gear train", "gear teeth")
+# --- a kit's hint ----------------------------------------------------------------------
 
 
-def _gear_hints(tree: dict | None) -> list[Diagnostic]:
-    """The `gears-available` hint (G1): an info at the first place the
-    user's part files (`_source_files`) name a gear word in prose (a strong
-    one of `GEAR_WORDS`, or a compound of `GEAR_HINT_WORDS`: `gear` alone is
-    weak), when none of them imports aicad.kits.mech. Never breaks a build.
-    Its skeleton is `_card_hints`'."""
+def _kit_hints(tree: dict | None) -> list[Diagnostic]:
+    """The hint of each built-in kit that has one (its help file's `[hint]`, `aicad.help.kit_files.KitHint`; the gears'):
+    an info at the first place the user's part files (`_source_files`) name one of its words in prose, when none of
+    them imports the kit. Never breaks a build, and loads no kit."""
+    from aicad.help.kit_files import builtin_modules, read
     from aicad.profile import find_root
 
     if tree is None:
         return []
+    out = []
     try:
         files = _source_files(tree)
-        if any(_uses_mech(f) for f in files):
-            return []
-        strong = [w for w in GEAR_WORDS if w not in WEAK_GEAR_WORDS] + list(GEAR_HINT_WORDS)
-        found = _first_keyword(strong, [s for f in files for s in _text_segments(f)])
+        segments = [s for f in files for s in _text_segments(f)]
+        for module in builtin_modules():
+            hint = read(module).hint
+            found = None if hint is None else _first_keyword(list(hint.words), segments)
+            if found is None or any(_imports(f, module) for f in files):
+                continue
+            file, line, named = found
+            source = f"{file}:{line}"
+            out.append(Diagnostic(INFO, hint.code, tree["path"],
+                                  f"{display_source(source, find_root(file))} names {named}: {hint.says}", source=source))
     except Exception:  # builtin-ok: the hint is advice, never a fault of the build
         return []
-    if found is None:
-        return []
-    file, line, named = found
-    source = f"{file}:{line}"
-    return [Diagnostic(INFO, "gears-available", tree["path"],
-                       f"{display_source(source, find_root(file))} names {named}: aicad has involute gears (aicad help "
-                       "gears, aicad://reference/gears): mech.Planetary.options(ratio=, planets=, fits_in=) picks the tooth counts, "
-                       "mech.gear_sketch and mech.ring_sketch draw them, mech.meshes_ok and mech.turns_ok prove they mesh "
-                       "and turn", source=source)]
+    return out
 
 
-def _uses_mech(file: str) -> bool:
-    """Whether `file` imports aicad.kits.mech (`import aicad.kits.mech`, `from aicad.kits.mech import ...`, `from
-    aicad.kits import mech`); False when it does not parse."""
+def _imports(file: str, module: str) -> bool:
+    """Whether `file` imports `module` or one below it, in any spelling; False when it does not parse."""
     try:
-        module = ast.parse(Path(file).read_text(encoding="utf-8"))
+        tree = ast.parse(Path(file).read_text(encoding="utf-8"))
     except (OSError, SyntaxError, UnicodeDecodeError, ValueError):
         return False
-    for node in ast.walk(module):
-        if isinstance(node, ast.Import) and any(a.name == "aicad.kits.mech" or a.name.startswith("aicad.kits.mech.")
-                                                for a in node.names):
-            return True
-        if isinstance(node, ast.ImportFrom) and node.module and (
-                node.module == "aicad.kits.mech" or node.module.startswith("aicad.kits.mech.")
-                or (node.module == "aicad.kits" and any(a.name == "mech" for a in node.names))):
-            return True
-    return False
+    names = {a.name for node in ast.walk(tree) if isinstance(node, ast.Import) for a in node.names}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module:
+            names |= {node.module, *(f"{node.module}.{a.name}" for a in node.names)}
+    return any(n == module or n.startswith(module + ".") for n in names)
 
 
 # --- the threads-available hint -----------------------------------------------------------------------

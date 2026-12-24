@@ -1,10 +1,10 @@
-"""The flexure rules (`aicad.flex_rules`): a leaf root's Kt by Pilkey's fit, Goodman's line, printed PETG's S-N
+"""The flexure rules (`aicad.kits.flex.flex_rules`): a leaf root's Kt by Pilkey's fit, Goodman's line, printed PETG's S-N
 points turned to fully reversed amplitudes, the fatigue strength between and past them, extrusion lines, Euler."""
 import math
 
 import pytest
 
-from aicad import flex_rules as rules
+from aicad.kits.flex import flex_rules as rules
 
 
 def test_a_sharp_root_concentrates_more_than_a_filleted_one():

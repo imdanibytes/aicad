@@ -10,9 +10,9 @@ from PIL import Image
 
 from aicad import Assembly, Box, Length, Part, build, deg, mm
 from aicad.errors import AicadError
-from aicad.flex_rules import kt_root
+from aicad.kits.flex.flex_rules import kt_root
 from aicad.kernel.fields import SCALE, colour_scale, field_of
-from aicad.kernel.flexures import _peak
+from aicad.kits.flex.kernel.flexures import _peak
 from aicad.kernel.render import render
 from aicad.kits import flex
 from aicad.profile import Profile

@@ -7,6 +7,8 @@
   direction)` of each hole a call of the kit's in the assembly bored in the part, for the part's hole table
   (`hole.kernel.fab_holes.hole_rows`): what it is called there, its `fab.tables.HoleCall`, and in the part's own axes
   the point it opens at and the unit direction it opens in;
+- `part_fields=(...)`: `span(node, name, profile)`, run on each part a render colours by a field (`kernel.fields.NAMES`):
+  `(PartField, its peak, where that is, a note)`, or None where the part has none of the kit's;
 - `step_marks=(...)`: `mark(node)`, run on each part a STEP file holds: a list of what it says of its faces, as
   `aicad.pmi_text`'s `DatumFace`, `ZoneMark` and `SizeMark`;
 - `step_lines=(...)`: `lines(marks, face, notes)`, the way back: the lines of a part's `build()` that say those of a STEP
@@ -21,7 +23,7 @@ import re
 from aicad.kit import KitError, every_kit, function, kits
 
 error = KitError
-FIELDS = ("drawing_marks", "bored_holes", "step_marks", "step_lines")
+FIELDS = ("drawing_marks", "bored_holes", "part_fields", "step_marks", "step_lines")
 _FUNCTION = re.compile(r"[A-Za-z_][\w.]*:[A-Za-z_]\w*")
 
 

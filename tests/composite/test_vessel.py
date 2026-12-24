@@ -140,11 +140,11 @@ class Wound(Vessel):
 
 def test_wound_plies_are_joined_for_good():
     from aicad.kernel.build_order import _made_up
-    from aicad.kits import permanent_pairs
+    from aicad.kits import joins
 
     w = Wound()
     build(w, Profile())
-    assert permanent_pairs(w) == [("helical", "liner"), ("hoop", "helical")]
+    assert [(j.a.name, j.b.name) for j in joins(w) if j.for_good] == [("helical", "liner"), ("hoop", "helical")]
     assert _made_up(w, ["helical", "liner"]) == "wound and cured as one"
     with pytest.raises(Exception, match="belongs in an Assembly"):
         composite.wound(Plies(), onto=Liner())

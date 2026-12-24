@@ -83,7 +83,7 @@ from aicad.core.relations import RelationKind
 from aicad.core.units import Length, Quantity, mm, require, to_mm, value_text
 from aicad.errors import caller_source
 from aicad.kit import Kit, register
-from aicad.kits import KitJoint, check_call, role_of
+from aicad.kits import Join, KitJoint, check_call, role_of
 from aicad.core.boolean import opposite_faces as _opposite
 
 __all__ = ["Button", "ButtHinge", "Movement", "Peg", "Wedge", "butt", "butt_hinge", "checks", "dado", "dado_depth",
@@ -1010,6 +1010,11 @@ def joints_of(assembly: Assembly) -> list:
     return out
 
 
+def joins(assembly: Assembly) -> list:
+    """Each glued joint's two parts (`Kit(joins=...)`)."""
+    return [Join(a, b, "glued", for_good=True) for _, _, a, b, _ in joints_of(assembly)]
+
+
 @declares(many=True)
 def checks(assembly: Assembly) -> tuple:
     """A `WoodJoint` check for each glued wood kit joint `assembly` made (`finger_joint`, `rebate`, `dado`, `mitre`,
@@ -1100,7 +1105,7 @@ from aicad.kits.wood import wood_materials  # noqa: E402 (its materials, declare
 
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/wood.kit`
 KIT = register(Kit(
-    name="wood", module=__name__,
+    name="wood", module=__name__, joins=("aicad.kits.wood:joins",),
     summary="solid-wood joinery: box and carcass joints, tenons, dovetails, grain and seasonal movement",
     processes=PROCESSES, settings=SETTINGS,
     # its checks' warnings (`kernel.wood_checks`): a tenon shorter than 5 times its thickness, a glued tenon moving

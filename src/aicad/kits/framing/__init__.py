@@ -138,7 +138,7 @@ from aicad.core.units import Angle, Length, Quantity, SignedLength, deg, mm, req
 from aicad.errors import caller_source
 from aicad.kit import Kit, register
 from aicad.kits.framing.framing_rules import ANCHORS, DURATIONS, NAILS, anchor as anchor_spec, hull, nail as nail_size
-from aicad.kits import KitJoint, carry, check_call, frame_in, part_at, part_of, path_in, role_of
+from aicad.kits import Join, KitJoint, carry, check_call, frame_in, part_at, part_of, path_in, role_of
 from aicad.core.vec import dot as _dot
 from aicad.core.vec import unit as _unit
 
@@ -994,6 +994,17 @@ def joints_of(assembly: Assembly) -> list:
     return out
 
 
+def joins(assembly: Assembly) -> list:
+    """Each nailed or tied pair, and a framing anchor nailed to the two members it ties (`Kit(joins=...)`)."""
+    out = []
+    for name, kind, a, b, _ in joints_of(assembly):
+        if kind in ("nail", "tie"):
+            out.append(Join(a, b, "nailed" if kind == "nail" else "tied"))
+        if kind == "tie":
+            out += [Join(getattr(assembly, f"{name}_anchor"), m, "nailed") for m in (a, b)]
+    return out
+
+
 @declares(many=True)
 def checks(assembly: Assembly) -> tuple:
     """A `NailJoint`, `CutJoint` or `TieJoint` check for each framing kit joint `assembly` made. In the assembly's `checks()`:
@@ -1392,7 +1403,7 @@ from aicad.kits.framing import framing_materials  # noqa: E402 (its materials, d
 
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/framing.kit`
 KIT = register(Kit(
-    name="framing", module=__name__, requires=("wood",),
+    name="framing", module=__name__, joins=("aicad.kits.framing:joins",), requires=("wood",),
     summary="sawn timber frames: members cut from stock, notched or trimmed, nailed; spans and racking",
     processes=PROCESSES, settings=SETTINGS,
     # its checks' warnings (`kernel.framing`): a nail out of the far side, a member a nail may split, a deep notch

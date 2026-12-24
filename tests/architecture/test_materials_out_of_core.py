@@ -21,8 +21,6 @@ from tests.architecture.source import modules
 
 # (module, the function or class it is in, None at module level): (count, why it stays)
 ALLOWED = {
-    ("aicad.flex_rules", None): (1, "FATIGUE: printed PETG's S-N curve (Kim and Huang, R 0.4), a curve of points the "
-                                    "registry has no value kind for yet (spec §4.5: richer values after phase one)"),
     ("aicad.structure.data", "capacity"): (2, "a fastener's pull-out in a printed material, per (fastener kind, "
                                               "size, material): a joint's figure, not the material's"),
 }

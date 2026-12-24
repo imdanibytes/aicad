@@ -17,7 +17,7 @@ its inner nodes free.
 notch hinge): each node has its own thickness (its stress read there), and each element its own section, the uniform
 one with its compliance, A = l/∫ds/A(s) and I = l/∫ds/I(s) over the element (12-point Gauss): exact for a constant
 force and moment over the element, so a notch's rotational compliance is the integral ∫ds/EI(s) that Paros and
-Weisbord's closed form is (`aicad.flex_rules.notch_compliance`; tests).
+Weisbord's closed form is (`aicad.kits.flex.flex_rules.notch_compliance`; tests).
 
 **The drive** is a constraint held by a Lagrange multiplier λ, whose reaction is the actuator's effort: its
 generalized force along its own coordinate, λ·∂g/∂(the drive's value) (the envelope theorem: the stored energy's

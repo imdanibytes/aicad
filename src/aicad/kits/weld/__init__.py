@@ -106,7 +106,7 @@ from aicad.core.spine import Spine, cross, norm, square_to, unit
 from aicad.core.units import Length, Quantity, deg, is_number, mm, to_mm, value_text
 from aicad.errors import caller_source
 from aicad.kit import Kit, register
-from aicad.kits import KitJoint, check_call, role_of
+from aicad.kits import Join, KitJoint, check_call, role_of
 from aicad.kits.weld.tube_rules import VENT
 from aicad.core.vec import dot as _dot
 from aicad.core.vec import unit as _unit
@@ -1151,6 +1151,11 @@ def joints_of(assembly: Assembly) -> list:
     return out
 
 
+def joins(assembly: Assembly) -> list:
+    """Each weld's branch and each part it is welded onto (`Kit(joins=...)`)."""
+    return [Join(branch, o, "welded", for_good=True, fused=True) for _, _, branch, onto, _ in joints_of(assembly) for o in onto]
+
+
 @declares(many=True)
 def checks(assembly: Assembly) -> tuple:
     """A `WeldJoint` check for each weld kit joint `assembly` made, and `weld vents` over its tubes. In the
@@ -1188,7 +1193,7 @@ from aicad.kits.weld.weld_process import PROCESSES  # noqa: E402 (its processes,
 from aicad.kits.weld import weld_traits  # noqa: E402
 
 KIT = register(Kit(
-    name="weld", module=__name__, requires=("mech",),
+    name="weld", module=__name__, joins=("aicad.kits.weld:joins",), requires=("mech",),
     summary="welded tube frames: tubes cut from stock, coped and fillet-welded, and their frame checks",
     processes=PROCESSES, traits=weld_traits.TRAITS,
     # its checks' warnings (`kernel.welds`): a dihedral under 30deg, a tube sealed with no vent

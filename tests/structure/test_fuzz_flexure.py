@@ -11,7 +11,7 @@ from hypothesis import strategies as st
 from aicad import mm
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import is_valid, solids_of
-from aicad.structure import flexure as fx
+from aicad.kits.flex import flexure as fx
 from tests.kernel.test_flexures import part
 
 E, B = 1500.0, 8.0
@@ -120,7 +120,7 @@ def test_a_cranks_torque_is_the_energys_slope(radius, turn):
 def test_a_circular_notchs_stiffness_is_its_closed_form(t, r):
     import math
 
-    from aicad import flex_rules as rules
+    from aicad.kits.flex import flex_rules as rules
 
     prof = lambda s: t + 2 * r * (1 - math.sqrt(max(0.0, 1 - (2 * s - 1) ** 2)))
     notch = fx.varying_leaf("n", "g", "arm", (-r, 0), (r, 0), prof, B, E)

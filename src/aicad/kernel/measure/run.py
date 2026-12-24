@@ -23,7 +23,7 @@ from aicad.core.grow import grown_checks
 from aicad.timing import span
 from aicad.core.part import Assembly, Part, PartPattern, _stage
 from aicad.core.units import Bound, mm
-from aicad.kit import function, part_checks
+from aicad.kit import finders, function
 from aicad.levels import DEFAULT, Level, above as forms_above, form_at, lowest, parse
 from aicad.errors import AicadError, _text
 from aicad.kernel.evaluate import Built
@@ -783,7 +783,7 @@ def _declare(node: Built, on_error: OnError) -> tuple[list[Declaration], tuple |
     from aicad.hole.checks import auto_checks  # M6a: a spec-made Holes brings its own checks
 
     declared += auto_checks(part)
-    for brings in part_checks():  # a kit's (E1: an fdm.split's seams bring their screw_fits)
+    for brings in finders("part_checks"):  # a kit's (E1: an fdm.split's seams bring their screw_fits)
         declared += brings(part)
     declared += grown_checks(part)  # grown bodies T5: each Grow brings its grown_ok
     declared += _default_order(node, declared)

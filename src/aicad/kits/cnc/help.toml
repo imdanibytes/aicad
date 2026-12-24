@@ -25,3 +25,9 @@ name = "machine_tools"
 page = "aicad.kits.cnc.help:machine_tools_text"
 summary = "a machine that moves a tool over work (a router, a mill, a plotter): what to check, the steps, recipes"
 resource = "a machine that moves a tool over work: its axes, travel, cut, tip, feet, homing and controller, with recipes (the text of aicad help machine_tools)"
+
+[[topic]]
+name = "switches"
+page = "aicad.kits.cnc.switch_help:switches_text"
+summary = "limit switches: mech.trips_ok's rules, which switches pass at rapid and at the homing seek"
+resource = "limit switches: mech.trips_ok's rules, which switches pass at rapid and at the homing seek (the text of aicad help switches)"

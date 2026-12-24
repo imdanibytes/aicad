@@ -16,6 +16,11 @@ beside a one-file kit (a project's `my_kit.py` and `my_kit.help.toml`):
     summary = "antennas: rf.PatchArray, ..."  # its line in `aicad help`
     resource = "antennas: ..."                # the MCP resource's description (default: the summary)
 
+    [hint]                                    # none or one: an info where a design's files name one of `words` in
+    code = "gears-available"                  # prose (a docstring, a comment, a text) and none imports the kit
+    words = ["gears", "planetary"]
+    says = "aicad has involute gears (...)"   # what the kit would give it
+
 Every name in the kit module's `__all__` is then a name page (`aicad help rf.PatchArray`) and searched by `--find`;
 the topics follow the core's in `aicad help`'s index, grouped under their kit. The kits are found, not listed: every kit
 under `aicad/kits/` with a help file (by file name, never importing the kit), then every registered kit's
@@ -37,7 +42,8 @@ FORMAT = 1
 FILE = "help.toml"  # in a kit package
 SUFFIX = ".help.toml"  # beside a one-file kit: my_kit.py, my_kit.help.toml
 KITS = Path(__file__).parents[1] / "kits"  # the built-in kits
-_KEYS = {"format", "prefix", "imports", "topic"}
+_KEYS = {"format", "prefix", "imports", "topic", "hint"}
+_HINT_KEYS = {"code", "words", "says"}
 _TOPIC_KEYS = {"name", "page", "summary", "resource"}
 
 
@@ -59,15 +65,26 @@ class KitTopic:
 
 
 @dataclass(frozen=True)
+class KitHint:
+    """What a build says where a design's files name one of `words` in prose and none imports the kit: `says`, an info
+    under `code`."""
+
+    code: str
+    words: tuple
+    says: str
+
+
+@dataclass(frozen=True)
 class KitHelp:
     """A kit's help file read: `module` (the kit: "aicad.kits.rf"), `prefix` ("rf"), `imports` (the import line),
-    `topics`, and `path` (the file)."""
+    `topics`, `path` (the file) and `hint` (`KitHint`, None: none)."""
 
     module: str
     prefix: str
     imports: str
     topics: tuple
     path: Path
+    hint: KitHint | None = None
 
 
 def _text(value, what: str, path: Path) -> str:
@@ -114,7 +131,19 @@ def parse(text: str, module: str, path: Path = Path("help.toml")) -> KitHelp:
     twice = sorted({n for n in names if names.count(n) > 1})
     if twice:
         raise KitHelpError(f"{path}: two topics are named {twice[0]!r}")
-    return KitHelp(module, prefix, imports, tuple(topics), path)
+    return KitHelp(module, prefix, imports, tuple(topics), path, _hint(data.get("hint"), path))
+
+
+def _hint(raw, path: Path) -> KitHint | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or set(raw) != _HINT_KEYS:
+        raise KitHelpError(f"{path}: hint is a table of {', '.join(sorted(_HINT_KEYS))}, got {raw!r}")
+    words = raw["words"]
+    if not isinstance(words, list) or not words:
+        raise KitHelpError(f"{path}: hint's words is a list of words, got {words!r}")
+    return KitHint(_text(raw["code"], "hint's code", path), tuple(_text(w, "a hint's word", path) for w in words),
+                   _text(raw["says"], "hint's says", path))
 
 
 def help_file(module: str) -> Path | None:

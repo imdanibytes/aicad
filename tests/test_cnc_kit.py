@@ -26,7 +26,7 @@ def test_the_catalogue_sells_the_kits_parts_and_the_old_paths_are_gone():
     assert cnc.Spindle and cnc.EndMill and cnc.C3D_201 is tool_data.C3D_201
     assert not [n for n in ("Spindle", "EndMill", "C3D_201", "cutting_force", "controller_ok", "Board", "Extrusion")
                 if hasattr(parts, n)]
-    assert aicad.controller_ok is cnc.controller_ok
+    assert not hasattr(aicad, "controller_ok")  # the kit's name, never the core's
     for module, names in [(springs, ("nose", "cutter", "FLUTE_STIFF")), (trips, ("SEEK_SPEED", "PULL_OFF")),
                           (mech, ("tip_ok", "Dial"))]:
         assert not [n for n in names if hasattr(module, n)], module.__name__

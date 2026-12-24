@@ -65,6 +65,7 @@ from aicad.kernel.related import screwed
 from aicad.kernel.relation_ways import joins as relation_joins, longest, slides_of, touch_of
 from aicad.core.relations import KINDS, end_part
 from aicad.kernel.units import rel, units as _units_of, view
+from aicad.kits import Join, joins, path_in
 from aicad.traits import has
 
 DEFERRED_TEXT = "run by `aicad export --format fab` or `aicad build --only build_order`"
@@ -494,20 +495,17 @@ GUIDE_NOTES = {  # what a bought guide's runner needs on the way on (its maker's
              "with its screw, the two go on as one unit, the nut's flange screwed on once the screw is in place",
     "ring": "hold it sprung with circlip pliers, no further than it needs to pass, and let it into its groove"}
 GUIDE_RUNNER = {"rail": "rail-runner", "screw": "screw-runner", "ring": "sprung-ring"}  # the capability of the part a `GUIDE_NOTES` note is for
-JOIN_VERBS = ("nailed", "tied", "glued", "welded")  # `aicad.kits.joined_pairs`' verbs, in the order a step says them
 
 
 def _joins(node) -> dict:
-    """`{(part, onto): verb}` of the children `node`'s kit calls join (`aicad.kits.joined_pairs`), both ways round,
+    """`{(part, onto): verb}` of the children `node`'s kit calls join (`aicad.kits.joins`), both ways round,
     by their direct children's names (a member exported up from a sub-assembly is its sub-assembly's)."""
-    from aicad.kits import joined_pairs
-
     out: dict = {}
-    for a, b, verb in joined_pairs(node.part):
-        x, y = a.split(".")[0], b.split(".")[0]
-        if x != y:
-            out.setdefault((x, y), verb)
-            out.setdefault((y, x), verb)
+    for j in joins(node.part):
+        x, y = (path_in(node.part, p).split(".")[0] for p in (j.a, j.b))
+        if x != y and j.verb:
+            out.setdefault((x, y), j.verb)
+            out.setdefault((y, x), j.verb)
     return out
 
 
@@ -529,7 +527,7 @@ def _how(ctx, k, gone, done, kinds, joins, said, screwed=False) -> str:
         if verb is not None:
             by.setdefault(verb, []).append(p)
     if by:
-        return ", ".join(f"{v} to {', '.join(by[v])}" for v in JOIN_VERBS if v in by)
+        return ", ".join(f"{v} to {', '.join(by[v])}" for v in sorted(by))
     owner = {u: d[0] for d in done for u in d[1]}
     g = ctx.g
     mine = [u for u in gone if u in g.kids]
@@ -746,27 +744,26 @@ GLUE_UP_MOST = 4  # the most parts a glue-up taken off as one holds
 GLUE_UPS = 64  # the most glue-ups tried (each is swept as a part is): the smallest first
 
 
-def _made_up(assembly, members) -> str:
-    """How a glue-up's parts were joined for good: "wound and cured as one" when each pair of them is plies wound on
-    a part (`aicad.kits.composite.wound`), else "glued up on the bench"."""
-    from aicad.kits import permanent_pairs
-    from aicad.kits.composite.joints import joints_of
+def _for_good(assembly) -> list:
+    """`(a, b, join)` child names of each pair `assembly`'s kit calls joined for good."""
+    return [(j.a.name, j.b.name, j) for j in joins(assembly) if j.for_good]
 
-    wound = {frozenset((a.name, b.name)) for a, b in joints_of(assembly)}
-    pairs = [frozenset(p) for p in permanent_pairs(assembly) if set(p) <= set(members)]
-    return "wound and cured as one" if pairs and all(p in wound for p in pairs) else "glued up on the bench"
+
+def _made_up(assembly, members) -> str:
+    """How a glue-up's parts were joined for good: as each pair of them says (`Join.bench`: "wound and cured as one")
+    where they all say the same, else "glued up on the bench"."""
+    ways = {j.bench for a, b, j in _for_good(assembly) if {a, b} <= set(members)}
+    return ways.pop() if len(ways) == 1 else Join.bench
 
 
 def glue_ups(assembly, names: list) -> list:
     """The glue-ups a build order may take off as one, when no part alone frees the rest: each connected set of 2 to
-    `GLUE_UP_MOST` of `names` (children still on) joined by permanent kit joints (`aicad.kits.permanent_pairs`: glued
+    `GLUE_UP_MOST` of `names` (children still on) joined for good by a kit's call (`Join.for_good`: glued
     wood joints, welds), smallest first. A woodworker glues a table's end frames up on the bench, then joins them with
     the long rails: no rail or leg of a mortised frame comes off alone."""
-    from aicad.kits import permanent_pairs
-
     near: dict = {}
     on = set(names)
-    for a, b in permanent_pairs(assembly):
+    for a, b, _ in _for_good(assembly):
         if a in on and b in on:
             near.setdefault(a, set()).add(b)
             near.setdefault(b, set()).add(a)
@@ -782,10 +779,8 @@ def glue_ups(assembly, names: list) -> list:
 def _bench(node, members) -> str:
     """A glue-up's bench order in words: each of `members` joined to those before it, from the one with the most
     joints in the group, by its kit joints' verbs ("leg_1 and leg_2 glued to apron_e")."""
-    from aicad.kits import permanent_pairs
-
     near: dict = {m: [] for m in members}
-    for a, b in permanent_pairs(node.part):
+    for a, b, _ in _for_good(node.part):
         if a in near and b in near and a != b:
             near[a].append(b)
             near[b].append(a)
@@ -802,19 +797,16 @@ def _bench(node, members) -> str:
 
 
 def weldment(node) -> bool:
-    """Whether `node`'s direct children (two or more) are one weldment: every one welded to the rest
-    (`aicad.kits.weld.joints_of`, one connected set)."""
-    from aicad.kits import weld
-
+    """Whether `node`'s direct children (two or more) are one weldment: every one fused to the rest
+    (`Join.fused`, one connected set)."""
     kids = [k for k, c in node.children.items() if bought(c.part)]
     if len(kids) < 2:
         return False
     near: dict = {k: set() for k in kids}
-    for _, _, branch, onto, _ in weld.joints_of(node.part):
-        for o in onto:
-            if branch.name in near and o.name in near:
-                near[branch.name].add(o.name)
-                near[o.name].add(branch.name)
+    for a, b, j in _for_good(node.part):
+        if j.fused and a in near and b in near:
+            near[a].add(b)
+            near[b].add(a)
     seen, todo = {kids[0]}, [kids[0]]
     while todo:
         for n in near[todo.pop()]:

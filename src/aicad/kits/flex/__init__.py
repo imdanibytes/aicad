@@ -73,17 +73,17 @@ stops where it meets the object, and the drive goes on to its end, pressing them
 
 **Poses.** `flex.make(self, m, pose=p)` (`travel=` the older name of the same keyword) solves the mechanism at the
 drive's pose `p`, a `Length` for a travel drive, an `Angle` for a crank, a `Force` for a load
-(`aicad.structure.flexure`: co-rotational beams, so a leaf bends as an elastica, and every body moves where the leaves
+(`aicad.kits.flex.flexure`: co-rotational beams, so a leaf bends as an elastica, and every body moves where the leaves
 let it), and builds it there: each body moved and turned, each leaf its bent centreline offset either side (B-spline
 sides, its roots turned with their bodies). So a param that sets the pose renders the mechanism open, closed or
 anywhere between, and `aicad render -o turn=...` shows it; the print is the rest pose. A load's pose depends on the
 material's modulus, so it is solved at the part's; a travel's or a crank's shape does not. `--field stress` (or
 `deflection`) colours the leaves by the solve at that pose, and `--animate travel=LO:HI --field stress` plays it
-opening and closing (`aicad.kernel.fields`).
+opening and closing (`aicad.kits.flex.kernel.flex_fields`).
 
-**Checks** (`flex.checks(self, cycles=1e5, grip=(), safety=None)`, `aicad.kernel.flexures`): over the drive's range
+**Checks** (`flex.checks(self, cycles=1e5, grip=(), safety=None)`, `aicad.kits.flex.kernel.flexures`): over the drive's range
 (each end, and each grip), the guides and stops in every solve:
-- `flex stress`: each leaf's peak surface stress, its roots' Kt (`aicad.flex_rules.kt_root`) or its notch's
+- `flex stress`: each leaf's peak surface stress, its roots' Kt (`aicad.kits.flex.flex_rules.kt_root`) or its notch's
   (`kt_notch`) counted, under the printed material's short-load allowable along the layers (across them for a leaf
   whose length runs along the print direction; `aicad help structure`);
 - `flex fatigue`: the stress range at each surface point between the travel's two ends, as a fully reversed amplitude
@@ -114,6 +114,7 @@ import dataclasses
 import math
 from dataclasses import dataclass
 
+from aicad.analysis.facets import Reader
 from aicad.cards._core import Sourced
 from aicad.checks import Declaration, Measured, declares
 from aicad.core.features import Extrude
@@ -124,7 +125,7 @@ from aicad.core.sketch import Sketch
 from aicad.core.units import MPa, N, Quantity, is_number, mm, require, to_mm, value_text
 from aicad.errors import caller_source
 from aicad.kit import Kit, register
-from aicad.structure import flexure as fx
+from aicad.kits.flex import flexure as fx
 
 __all__ = ["FlexDesign", "FlexCheck", "Mechanism", "checks", "design_of", "flex_text", "make", "pieces", "probes"]
 
@@ -223,8 +224,8 @@ class FlexLeaf:
 
     @property
     def kt(self) -> float:
-        """Its governing stress concentration: a notch's at its neck, else its roots' (`aicad.flex_rules`)."""
-        from aicad import flex_rules as rules
+        """Its governing stress concentration: a notch's at its neck, else its roots' (`aicad.kits.flex.flex_rules`)."""
+        from aicad.kits.flex import flex_rules as rules
 
         if self.notch is not None:
             return rules.kt_notch(self.t, rules.notch_rho(*self.notch))
@@ -1018,11 +1019,11 @@ KINDS = ("stress", "fatigue", "buckling", "print", "clearance", "drive")
 
 @dataclass(frozen=True)
 class FlexCheck(Declaration):
-    """One of the flex kit's checks of the part's mechanism (`aicad.kernel.flexures`): `kind` one of `KINDS`, the
+    """One of the flex kit's checks of the part's mechanism (`aicad.kits.flex.kernel.flexures`): `kind` one of `KINDS`, the
     life in `cycles`, the `grip` widths (mm) and the static safety factor `safety` (None: the material's short-load
     one)."""
 
-    measured_by = Measured("aicad.kernel.flexures:run")
+    measured_by = Measured("aicad.kits.flex.kernel.flexures:run")
 
     kind: str = "stress"
     cycles: float = 1e5
@@ -1069,7 +1070,7 @@ def probes(part, *, leaves=None) -> tuple:
     (%, that stress over the modulus: the material read as linear). In the part's `probes()`:
     `yield from flex.probes(self)`; swept with `aicad sim parts/x.py --sweep travel=-2mm..2mm` (or the crank's
     `turn=-14deg..14deg`, a load's `push=0N..5N`)."""
-    from aicad import flex_rules as rules
+    from aicad.kits.flex import flex_rules as rules
     from aicad.process import mechanical_at
     from aicad.profile import active_profile
     from aicad.core.probes import probe
@@ -1164,8 +1165,10 @@ def flex_text() -> str:
 
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/flex.kit`
 KIT = register(Kit(
-    name="flex", module=__name__,
+    name="flex", module=__name__, part_fields=("aicad.kits.flex.kernel.flex_fields:span",),
     summary="one-piece compliant mechanisms: leaves that bend, poses, stress, fatigue and print checks",
-    # its checks' warnings (`kernel.flexures`): a leaf's life unknown or past its S-N data, a leaf lying flat or not
+    # its checks' warnings (`flex.kernel.flexures`): a leaf's life unknown or past its S-N data, a leaf lying flat or not
     # whole extrusion lines thick, a leaf meeting its body with no root fillet
-    warnings=("flex-fatigue", "flex-layers", "flex-root")))
+    warnings=("flex-fatigue", "flex-layers", "flex-root"),
+    readers=(Reader("flex.checks", ("strength[part]", "modulus[part]"), "a leaf's strength and stiffness at its part's "
+                    "temperature", ("aicad.kits.flex.kernel.flexures", "aicad.kits.flex.kernel.flex_fields")),)))

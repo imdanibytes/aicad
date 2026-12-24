@@ -30,7 +30,7 @@ ALLOWED = {
     "aicad.electrics.kernel.electrics_measured": (4, "the NC-switch advice sourced to grbl's wiring guide; the "
                                                    "speed controller's spindle output"),
     "aicad.electrics.wiring_ok": (1, "a board pin's firmware name (FluidNC's) in a refusal"),
-    "aicad.electrics.elec_help": (15, "the electrics page's sources (grbl's wiring guide and pull-off) and trips_ok's homing=cnc.GRBL"),
+    "aicad.electrics.elec_help": (9, "the electrics page's sources (grbl's wiring guide)"),
     "aicad.electrics.wiring_help": (11, "the wiring page's outputs: FluidNC's pins, a spindle's terminals"),
     "aicad.help.fab": (10, "the fab pack's listing of the kit's controller/ files"),
     "aicad.fab.cam": (1, "a machined part's setup: +Z its spindle side"),
@@ -62,7 +62,6 @@ ALLOWED = {
 # a core help topic: (times it says "router", why)
 ROUTER = {
     "machines": (2, "examples/router named as the machine that does it, beside the generic words"),
-    "electrics": (1, "the worked figures are the router's (its supplies and drivers)"),
     "wiring": (1, "a junction's example is the router's"),
     "fab": (2, "a fab pack's worked screw count and its example assembly"),
     "api": (3, "catalogue names (ROUTER_1_4, ROUTER_8MM)"),

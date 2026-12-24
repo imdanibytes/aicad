@@ -43,12 +43,13 @@ A kit's module ends with its declaration, registered on import:
   `"module:function"` name or a callable, `finder(built) -> [Relation]`, run by `aicad.kernel.related` after the
   core's), `frame_springs`, its finders of the
   springs its parts are in a load path's frame (`"module:Class"` names, `aicad.structure.frame_springs.FrameSprings`),
-  `part_checks`, the checks its features bring to the part that has them (`"module:function"` names),
+  `part_checks`, the checks its features bring to the part that has them, `joins`, the pairs of parts its calls in an
+  assembly joined (both `"module:function"` names),
   and `flows`, the kinds of connection it adds (`aicad.core.connect.Flow`), by its handler,
   `aicad.kit.relation_section`;
 
-- the output section: `drawing_marks`, `bored_holes` and `step_marks`, what it adds to a part's drawing, to its hole
-  table and to a STEP file from the records its parts keep, and `step_lines`, those records written again from a STEP file, by its handler, `aicad.kit.output_section`.
+- the output section: `drawing_marks`, `bored_holes`, `part_fields` and `step_marks`, what it adds to a part's drawing,
+  to its hole table, to a render's colours and to a STEP file from the records its parts keep, and `step_lines`, those records written again from a STEP file, by its handler, `aicad.kit.output_section`.
 
 Each handler has
 `invalid(kit)` (what is wrong with it alone), `owned(kit)` (what it takes a name of, by kind), `core_clash(kit)` (a
@@ -167,10 +168,12 @@ class Kit:
     relation_finders: tuple = ()
     frame_springs: tuple = ()
     part_checks: tuple = ()
+    joins: tuple = ()
     flows: tuple = ()
     # the output section (`aicad.kit.output_section`)
     drawing_marks: tuple = ()
     bored_holes: tuple = ()
+    part_fields: tuple = ()
     step_marks: tuple = ()
     step_lines: tuple = ()
     plugin_names: tuple = field(init=False, default=())
@@ -706,9 +709,13 @@ def modules() -> dict:
 
 
 @per_registry
-def part_checks() -> tuple:
-    """Each loaded kit's `part_checks` functions, in the kits' load order."""
-    return tuple(function(name) for kit in kits() for name in kit.part_checks)
+def _finders() -> dict:
+    return {field: tuple(function(name) for kit in kits() for name in getattr(kit, field)) for field in ("part_checks", "joins")}
+
+
+def finders(field: str) -> tuple:
+    """Each loaded kit's functions of its `field` ("part_checks" or "joins"), in the kits' load order."""
+    return _finders()[field]
 
 
 def function(name: str) -> Callable:

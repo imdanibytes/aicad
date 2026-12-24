@@ -181,9 +181,8 @@ KIT = register(Kit(
         Reader("holds_ok, belt_ok: frame", ("strength[part]", "modulus[part]", "temperature[part]"),
                "each member's and joint's strength and stiffness at its temperature (a stepper's 50°C for the "
                "strength of a part beside one, unless declared)", ("aicad.structure.kernel.structure_measured",)),
-        Reader("screw_fits(load=), flex.checks, grown_ok",
-               ("strength[part]", "modulus[part]"), "each part's strength at its temperature, and its stiffness where "
-               "the check reads one", ("aicad.hole.kernel.hole_checks", "aicad.kernel.flexures", "aicad.kernel.fields",
-                                "aicad.kernel.grow.check")),
+        Reader("screw_fits(load=), grown_ok", ("strength[part]", "modulus[part]"),
+               "each part's strength at its temperature, and its stiffness where the check reads one",
+               ("aicad.hole.kernel.hole_checks", "aicad.kernel.grow.check")),
     ),
 ))

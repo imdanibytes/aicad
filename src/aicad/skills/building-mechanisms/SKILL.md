@@ -66,7 +66,7 @@ and that every screw can be reached once the parts are together.
 | springs that hold a load up | `mech.ExtensionSpring(spec, a, b)` between two ports, `mech.springs_ok(self, motions)`, `mech.balance_ok(self, motions, within=0.05)` |
 | how far it gives under a load | `structure.stiffness_ok(self.arm.end, self.base, load=20*N, within=0.05*mm)` (aicad help stiffness) |
 | a cable to the controller | `Cable("CF10_4X05C", ends=(junction, terminal), via=[self.chain, self.clip])`, the motor's stock lead a `Cable` to the junction, `yield from cables_ok(self, by=[...])`; one wire over another `over=[self.other]` (aicad help cables) |
-| a switch at a travel's end | `LimitSwitch("D2HW_ROLLER")` (the devices kit's: `from aicad.kits.devices import LimitSwitch`), `mech.trips_ok(switch, slide, "high", speed=, accel=, homing=cnc.GRBL)`; `turns` leaves its actuator to it (aicad help electrics) |
+| a switch at a travel's end | `LimitSwitch("D2HW_ROLLER")` (the devices kit's: `from aicad.kits.devices import LimitSwitch`), `mech.trips_ok(switch, slide, "high", speed=, accel=, homing=cnc.GRBL)`; `turns` leaves its actuator to it (aicad help switches) |
 | a cable held to a face | `self.clip = Clip("HT_MB4A", on=self.base, face="+z", at=xyz(x=..., y=...), along="x", fix="screw")`, in each cable's via; span's proposals as printed (aicad help clips) |
 
 ## Sounds like
@@ -78,7 +78,7 @@ and that every screw can be reached once the parts are together.
 | "GT2", "a timing belt" | mech.Belt and belt_ok (aicad help belts) |
 | "it should stay where I leave it", "a spring-balanced lamp" | mech.balance_ok and mech.springs_ok over the motions |
 | "wiring", "a cable chain", "cut list for the harness", "which wire goes where", "pinout" | Cable, cables_ok, aicad export --format cables (aicad help cables); each core on its pin: pins=, wiring_ok (aicad help wiring) |
-| "limit switch", "endstop", "power supply", "stepper driver" | LimitSwitch and mech.trips_ok, PowerSupply, StepperDriver (aicad.kits.devices) and electrics_ok (aicad help electrics) |
+| "limit switch", "endstop", "power supply", "stepper driver" | LimitSwitch and mech.trips_ok, PowerSupply, StepperDriver (aicad.kits.devices) and electrics_ok (aicad help switches, aicad help electrics) |
 
 More in `resources/sounds-like.md`.
 

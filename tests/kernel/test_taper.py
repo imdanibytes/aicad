@@ -8,15 +8,16 @@ helpers (the M2a review, finding 6)."""
 import math
 import time
 
+import numpy as np
 import pytest
 from OCP.BRepAdaptor import BRepAdaptor_Curve
 from OCP.GeomAbs import GeomAbs_Circle
 
-from aicad import Box, Datum, Extrude, Part, Pose, Sketch, deg, grid, mm, polar
+from aicad import Box, Datum, Extrude, Part, Pose, Sketch, build, deg, grid, mm, polar
 from aicad.kernel import feature_apply
 from aicad.kernel import sweeps
 from aicad.kernel.evaluate import evaluate
-from aicad.kernel.faces import area, centroid, edges_of, faces_of, is_planar, is_valid, plane_normal, volume
+from aicad.kernel.faces import area, centroid, edges_of, exact_volume, faces_of, is_planar, is_valid, plane_normal, volume
 from aicad.kernel.fingerprint import describe
 from aicad.kernel.frames import WORLD
 from aicad.kernel.nondestructive import BooleanFailed
@@ -994,3 +995,23 @@ def test_an_untapered_through_tool_that_stops_short_is_still_refused(monkeypatch
     assert (exc.value.code, exc.value.path) == ("feature-failed", "short.hole")
     assert exc.value.cause == ("the tool stops short of the far side of the material it cuts, leaving its end face inside the "
                          'body: give a depth=, or until="all" to cut through everything')
+
+
+@pytest.mark.parametrize("taper", [-2, 0.5, 2, 10])
+@pytest.mark.parametrize("lobes, high", [(5, 2.5), (12, 1.0)])
+def test_a_lobed_outline_tapers(lobes, high, taper):
+    """#257: a knob's Fourier outline: its far edge's fit missed, so the sides did not close. Held to the outline's own
+    offsets: a region moved in by d everywhere loses L·d - pi·d²."""
+    class Knob(Part):
+        def build(self):
+            self.body = Extrude(Sketch.fourier(16 * mm, cos={lobes: high * mm}), 6 * mm, taper=taper * deg)
+
+    result = build(Knob(), checks=False)
+    assert not [d for d in result.diagnostics if d.level == "error"], result.diagnostics
+    turn = np.linspace(0, 2 * math.pi, 20001)
+    r = 16 + high * np.cos(lobes * turn)
+    x, y = r * np.cos(turn), r * np.sin(turn)
+    region = 0.5 * abs(np.sum(x[:-1] * y[1:] - x[1:] * y[:-1]))
+    length = np.sum(np.hypot(np.diff(x), np.diff(y)))
+    d = 6 * math.tan(math.radians(taper))
+    assert exact_volume(result.built.body.shape) == pytest.approx(6 * (region - length * d / 2 + math.pi * d * d / 3), rel=2e-4)

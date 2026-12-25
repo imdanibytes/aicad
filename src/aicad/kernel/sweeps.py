@@ -58,6 +58,7 @@ from aicad.kernel.frames import cap_frame, face_frame  # noqa: F401  (cap_frame:
 from aicad.kernel.history import shapes_of
 from aicad.kernel.ops import CONE_MIN_DR, _primitive_cone, _prism
 from aicad.kernel.op_guards import kernel_errors, _require_positive, shape_or_raise
+from aicad.kernel.ruled_draft import offset_edge, ruled_face
 from aicad.kernel.sketch import (  # noqa: F401  (closing_depth, check_sections: sweeps' public names for them)
     SketchFace, check_sections, closing_depth, sketch_face,
 )
@@ -217,7 +218,6 @@ def _ruled_draft(feature: Hashable, sf: SketchFace, depth: float, taper: float, 
     Not OCCT's draft sweep of the whole outline (`_drafted_sweep`), which leaves its start and end 0.016mm apart on a
     drill housing's 20-edge outline, so the sweep does not close."""
     from OCP.BRepClass import BRepClass_FaceClassifier  # noqa: PLC0415
-    from OCP.BRepFill import BRepFill  # noqa: PLC0415
     from OCP.Geom import Geom_OffsetCurve  # noqa: PLC0415
     from OCP.TopAbs import TopAbs_IN  # noqa: PLC0415
 
@@ -234,14 +234,13 @@ def _ruled_draft(feature: Hashable, sf: SketchFace, depth: float, taper: float, 
         for sign in (1.0, -1.0):  # the side of the edge the face lies on: inward
             trial = Geom_OffsetCurve(curve, sign * 1e-3 * max(1.0, abs(d)), normal)
             if BRepClass_FaceClassifier(sf.face, trial.Value(mid), 1e-9).State() == TopAbs_IN:
-                offset = Geom_OffsetCurve(curve, sign * d, normal) if d else curve
-                far = BRepBuilderAPI_MakeEdge(offset, first, last).Edge()
+                far = offset_edge(curve, first, last, sign * d, normal)
                 break
         if far is None:
             raise KernelOpError(feature, f"{head}: sketch edge {key!r} has no inside to taper toward")
         far = TopoDS.Edge(BRepBuilderAPI_Transform(far, shift, True).Shape())
         try:
-            side = BRepFill.Face_s(edge, far)
+            side = ruled_face(edge, far)
         except Exception as err:
             raise KernelOpError(feature, f"{head}: sketch edge {key!r}'s ruled side failed") from err
         sides[FaceKey(side)] = key

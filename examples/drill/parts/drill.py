@@ -96,7 +96,8 @@ def outline(s):
             .close(key="heel", fillet=14 * mm))
 
 
-BOSSES = [(72, 158), (128, 152), (84, 104), (52, 22), (112, 22)]  # (x, z) of the screws joining the halves
+BOSSES = [(72, 158), (128, 152), (80, 76), (52, 22), (112, 22)]  # (x, z) of the screws joining the halves
+# each root whole on the end wall's flat: OCCT can't round one over the seam with the rim's round (OCCT-474)
 BOSS_R = 4.5  # the bosses' radius at the parting plane (9mm: room round the left half's counterbores)
 SCREW = PT_K30  # the five screws joining the halves: EJOT PT K30 (3mm) thread-forming screws
 PILOT = hole.pilot(SCREW, "forming", material="abs", wall=WALL * mm)  # 2.4mm, EJOT's ABS row

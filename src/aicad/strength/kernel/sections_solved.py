@@ -39,12 +39,13 @@ from OCP.GProp import GProp_GProps
 from OCP.TopAbs import TopAbs_IN, TopAbs_REVERSED
 from OCP.TopExp import TopExp
 from OCP.TopoDS import TopoDS, TopoDS_Compound
-from OCP.gp import gp_Ax2, gp_Ax3, gp_Circ, gp_Dir, gp_Pln, gp_Pnt, gp_Trsf, gp_Vec
+from OCP.gp import gp_Ax2, gp_Ax3, gp_Circ, gp_Dir, gp_Lin, gp_Pln, gp_Pnt, gp_Trsf, gp_Vec
 
 from aicad.kernel.nondestructive import BooleanFailed, nd_common, nd_cut
 from aicad.errors import AicadError
-from aicad.kernel.faces import FaceKey, edges_of, faces_of
+from aicad.kernel.faces import FaceKey, SafeIntersector, edges_of, faces_of
 from aicad.core.vec import calipers
+from aicad.strength.data import KT_HOLE
 from aicad.strength.sections import (CONVEX, THIN, HoleRim, StationSection, _basis, effective, hull_area, make, principal,
                                      rectangle_shear, torsion, wall_circuit, walls)
 from aicad.kernel.common import wires as _wires
@@ -55,6 +56,8 @@ BIG = 1e4  # mm: the half-size of the plane face a slice is cut with
 EDGE_STEP = 2.0  # mm: a boundary point every this along each edge (the extreme fibres)
 ARC_POINTS = 64  # boundary points a whole circle takes at least (a Ø3's extreme fibre within 0.002mm)
 CONCENTRIC = 0.01  # mm: a hole's circle centred this near its outline's is concentric (a round tube)
+NUDGE = 1e-6  # mm: this far off a slice's side is beside it
+CONVEX_NOISE = 1e-3  # an outline this little under its convex hull is it (its curves' chords)
 WALL_STEP = 0.05  # mm: the wall's thickness read this often round each loop (at most WALL_POINTS a region)
 WALL_POINTS = 600  # each against the far loop's pieces: within 0.4% of a read every 0.02mm on tubes 20 to 300mm,
 # 8ms a slice (1200 points read to the far loop's points gave +5.5% on a 300 x 40 x 0.8 tube)
@@ -143,21 +146,24 @@ def stations(shape, axis, n: int = 10) -> list[tuple[float, float]]:
     return out
 
 
+def _edge_points(edge) -> list:
+    """Points along `edge`: every `EDGE_STEP`, a circle's at least `ARC_POINTS` a turn, a curve's at least 16 (the
+    extreme fibres of a small round)."""
+    c = BRepAdaptor_Curve(edge)
+    k = max(2, int(_length(edge) / EDGE_STEP) + 1)
+    u0, u1 = c.FirstParameter(), c.LastParameter()
+    if c.GetType() == GeomAbs_Circle:
+        k = max(k, math.ceil(ARC_POINTS * abs(u1 - u0) / (2 * math.pi)))
+    elif c.GetType() != GeomAbs_Line:
+        k = max(k, 16)
+    return [(p.X(), p.Y(), p.Z()) for p in (c.Value(u0 + (u1 - u0) * i / k) for i in range(k + 1))]
+
+
 def _boundary(face) -> list:
-    """Points along every edge of `face`: every `EDGE_STEP`, a circle's at least `ARC_POINTS` a turn, a curve's at
-    least 16 (the extreme fibres of a small round)."""
+    """Points along every edge of `face` (`_edge_points`)."""
     pts = []
     for e in edges_of(face):
-        c = BRepAdaptor_Curve(e)
-        k = max(2, int(_length(e) / EDGE_STEP) + 1)
-        u0, u1 = c.FirstParameter(), c.LastParameter()
-        if c.GetType() == GeomAbs_Circle:
-            k = max(k, math.ceil(ARC_POINTS * abs(u1 - u0) / (2 * math.pi)))
-        elif c.GetType() != GeomAbs_Line:
-            k = max(k, 16)
-        for i in range(k + 1):
-            p = c.Value(u0 + (u1 - u0) * i / k)
-            pts.append((p.X(), p.Y(), p.Z()))
+        pts += _edge_points(e)
     return pts
 
 
@@ -790,13 +796,84 @@ def _rectangle(face, area: float, normal) -> bool:
     return abs(least - area) <= RECTANGLE * area
 
 
-def region(face, normal, walls_t: float = 0.0, phi: float = 1.0, name: str = "", source: str | None = None) -> StationSection:
+def _sides(face, normal) -> tuple[np.ndarray, np.ndarray]:
+    """The boundary of a slice's `face` as short straight sides (n x 2 x 2, in `_basis(normal)`'s axes) and the unit way out of the
+    metal at each."""
+    axes = np.stack(_basis(normal), axis=1)
+    sides = np.concatenate([np.stack((p[:-1], p[1:]), axis=1) for p in (np.array(_edge_points(e)) @ axes for e in edges_of(face))])
+    sides = sides[np.linalg.norm(sides[:, 1] - sides[:, 0], axis=1) > 1e-9]
+    run = sides[:, 1] - sides[:, 0]
+    out = np.c_[run[:, 1], -run[:, 0]] / np.linalg.norm(run, axis=1)[:, None]
+    probe = sides.mean(axis=1) + NUDGE * out  # in the metal where the sides to its right are odd
+    y0, y1 = sides[:, 0, 1], sides[:, 1, 1]
+    spans = (y0 > probe[:, 1, None]) != (y1 > probe[:, 1, None])
+    with np.errstate(divide="ignore", invalid="ignore"):
+        at = sides[:, 0, 0] + (probe[:, 1, None] - y0) / (y1 - y0) * run[:, 0]
+    odd = np.sum(spans & (at > probe[:, 0, None]), axis=1) % 2 == 1
+    return sides, np.where(odd[:, None], -out, out)
+
+
+def _hole_rims(face, normal, hits) -> list[HoleRim]:
+    """The edges of the holes in a slice's `face` (3D points): a hole is air across which two sides of the section face each other and
+    which metal closes both ways along the member (`hits`, the body's intersector): the stress has to go round it. Air that runs
+    out of the body (a tube's bore, a channel's inside) disturbs nothing. The stress rises as beside an ellipse
+    (Inglis: 1 + 2 a/b) as wide across the member as the sides stand apart and as long as the air is, at most a round hole's
+    `KT_HOLE`."""
+    if len(_wires(face)) == 1 and _hulled(face, normal):
+        return []
+    sides, out = _sides(face, normal)
+    middle, run = sides.mean(axis=1), sides[:, 1] - sides[:, 0]
+    # how far from each side's middle, straight out, the nearest other side is
+    turned = np.c_[-out[:, 1], out[:, 0]]
+    gap = np.full(len(sides), np.inf)
+    for i in range(len(sides)):
+        to = sides[:, 0] - middle[i]
+        a, b = to @ turned[i], (to + run) @ turned[i]
+        cross = (a > 0) != (b > 0)
+        cross[i] = False
+        far = to[cross] @ out[i] + a[cross] / (a[cross] - b[cross]) * (run[cross] @ out[i])
+        far = far[far > NUDGE]
+        gap[i] = far.min() if len(far) else np.inf
+    axes, on = np.stack(_basis(normal), axis=1), _boundary(face)[0]
+    lift = np.asarray(normal, float) * float(np.dot(on, normal))
+    found: dict = {}  # by where in the air: its length along the member, or None where it runs out
+    rims: dict = {}
+    for i in np.nonzero(np.isfinite(gap))[0]:
+        w = float(gap[i])
+        at = middle[i] + out[i] * w / 2
+        key = tuple(np.round(at / max(w / 8, MERGE)).astype(int))
+        if key not in found:
+            found[key] = _air(hits, axes @ at + lift, normal)
+        if found[key] is not None:
+            kt = min(1 + (KT_HOLE.value - 1) * w / found[key], KT_HOLE.value)
+            rims.setdefault(round(kt, 2), []).extend(axes @ p + lift for p in sides[i])
+    return [HoleRim(tuple(map(tuple, points)), (0.0, 0.0, 0.0), kt, kt) for kt, points in rims.items()]
+
+
+def _air(hits, at, normal) -> float | None:
+    """How long the air at the point `at` is along `normal`, between metal both ways (None: it runs out of the body)."""
+    hits.Perform(gp_Lin(gp_Pnt(*at), gp_Dir(*normal)), -math.inf, math.inf)
+    ways = [hits.WParameter(k) for k in range(1, hits.NbPnt() + 1)]
+    before, after = [w for w in ways if w < 0], [w for w in ways if w > 0]
+    return min(after) - max(before) if before and after else None
+
+
+def _hulled(face, normal) -> bool:
+    """Whether the outline is its own convex hull: no air stands between two of its sides."""
+    a, b = _basis(normal)
+    pts = np.array(_boundary(face))
+    return hull_area(np.c_[pts @ a, pts @ b]) <= (1 + CONVEX_NOISE) * props(face)[0]
+
+
+def region(face, normal, walls_t: float = 0.0, phi: float = 1.0, name: str = "", source: str | None = None,
+           rims: list = ()) -> StationSection:
     """One region of a slice as a `Section`: its integrals, its class and J, its effective section under `walls_t` of
     walls and a core of stiffness share `phi` (`name` the part it is a slice of and `source` its line, for a
     refusal). R3 (spec §2): J is the warping solve's (`aicad.strength.kernel.warping`, with its C_w and shear centre) on every
     region but a plain rectangle (`_rectangle`: Roark's, exact enough), a circle or an annulus (πd⁴/32, exact); the
     class still names its `kind`, which its other readings take (the core, the plate bands). Where the solve raises,
-    J is the class rule's and `j_source` says so and why (R3 plan Decision 7)."""
+    J is the class rule's and `j_source` says so and why (R3 plan Decision 7). `rims`: its holes' edges (`_hole_rims`), which
+    only the body it is a slice of tells."""
     area, c, S = props(face)
     wires = _wires(face)
     outer = BRepTools.OuterWire_s(face)
@@ -876,8 +953,7 @@ def region(face, normal, walls_t: float = 0.0, phi: float = 1.0, name: str = "",
         else:
             j, cw, j_source = solved.j, solved.cw, solved.source
             shear_centre = tuple(float(v) for v in c + np.asarray(solved.shear_centre))
-    sec = make(area, c, normal, S, kind, j, area_eff, S_eff, _boundary(face), len(inner),
-               [HoleRim(tuple(map(tuple, _boundary(w))), (0.0, 0.0, 0.0)) for w in inner])
+    sec = make(area, c, normal, S, kind, j, area_eff, S_eff, _boundary(face), len(inner), rims)
     return replace(sec, core=how, j_source=j_source, cw=cw, shear_centre=shear_centre, twist=twist)
 
 
@@ -902,4 +978,6 @@ def slice_regions(shape, axis, s: float, walls_t: float = 0.0, phi: float = 1.0,
     a = np.asarray(axis, float)
     plane = BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(*(s * a)), gp_Dir(*a)), -BIG, BIG, -BIG, BIG).Face()
     common = nd_common(shape, plane)
-    return [region(f, a, walls_t, phi, name, source) for f in faces_of(common.Shape())]
+    hits = SafeIntersector()
+    hits.Load(shape, 1e-6)
+    return [region(f, a, walls_t, phi, name, source, _hole_rims(f, a, hits)) for f in faces_of(common.Shape())]

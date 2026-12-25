@@ -21,7 +21,6 @@ Pure Python: never imports OCP or aicad.kernel."""
 import math
 from dataclasses import dataclass
 
-from aicad.core.layup import catmull_rom
 from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.composite.materials import CompositeError
@@ -79,8 +78,8 @@ class Dome:
     @classmethod
     def through(cls, points) -> "Dome":
         """A dome through (r, z) `points` (lengths), from the equator (its first: r the radius, z 0, where the
-        tangent should be axial) to the opening (its last: r the polar radius), as a smooth curve (`Layup`'s
-        centripetal Catmull-Rom); each point's r below the one before and its z above."""
+        tangent is axial) to the opening (its last: r the polar radius), as a cubic spline along its chords, whose
+        curvature is continuous; each point's r below the one before and its z above."""
         source = caller_source()
         if not isinstance(points, (list, tuple)) or len(points) < 3 or not all(
                 isinstance(p, (list, tuple)) and len(p) == 2 for p in points):
@@ -97,7 +96,7 @@ class Dome:
             if r2 >= r1 or z2 <= z1:
                 raise CompositeError(f"Dome.through: the meridian turns back near ({r1:.4g}, {z1:.4g})mm; a dome's r "
                                      "falls and its z rises from the equator to the opening", source=source)
-        return cls("through", R, r0, tuple(catmull_rom(pts, max(2, 600 // (len(pts) - 1)))))
+        return cls("through", R, r0, tuple(_smooth(pts, source)))
 
     @property
     def depth(self) -> float:
@@ -180,6 +179,24 @@ def _check(R: float, r0: float, source) -> None:
     if not 0 < r0 < 0.9 * R:
         raise CompositeError(f"Dome polar opening {r0:g}mm must be more than 0 and under 0.9 of its radius {R:g}mm "
                              "(the helical fibres turn there)", source=source)
+
+
+def _smooth(pts: list[Point], source) -> list[Point]:
+    """About 600 points along the cubic spline through `pts`, axial at the first."""
+    import numpy as np
+    from scipy.interpolate import CubicSpline
+
+    at = np.r_[0.0, np.cumsum(np.hypot(*np.diff(np.array(pts), axis=0).T))]
+    n = max(2, 600 // (len(pts) - 1))
+    dense = np.r_[np.concatenate([np.linspace(a, b, n, endpoint=False) for a, b in zip(at, at[1:])]), at[-1]]
+    curve = CubicSpline(at, np.array(pts), bc_type=((1, (0.0, 1.0)), (2, (0.0, 0.0))))(dense)
+    back = np.diff(curve[:, 0]) >= 0
+    if back.any():
+        r, z = curve[int(np.argmax(back))]
+        raise CompositeError(f"Dome.through: a smooth curve through the points turns back near ({r:.4g}, {z:.4g})mm; "
+                             "points closer together there, or evener ones", source=source)
+    curve[:: n] = pts  # the points themselves, to the last digit
+    return [(float(r), float(z)) for r, z in curve]
 
 
 def _isotensoid(R: float, r0: float) -> list[Point]:

@@ -162,3 +162,65 @@ def test_a_cover_stepped_past_the_cylinders_middle_is_refused():
         vessel(60)
     shells = vessel(61).cover_section(), vessel(61).hoop_section()
     assert all(shells)
+
+
+def test_two_ends_and_hoop_plies_over_them():
+    """The aft end's own dome, hoop plies wound onto both, a wall even to a radius: the sections stand apart."""
+    aft = composite.Dome.isotensoid(40 * mm, 14 * mm)
+    hoop = composite.Plies(composite.T700_EPOXY, 3, 0.4 * mm, reach=(8 * mm, 5 * mm))
+    v = composite.Vessel(DOME, 60 * mm, aft=aft, liner=composite.Liner(composite.AL6061_T6, 2 * mm, even_to=30 * mm),
+                         helical=composite.Plies(composite.T700_EPOXY, 2, 0.5 * mm), hoop=hoop, band=5 * mm)
+    assert v.span("hoop") == (-8, 65) and v.span("hoop", 1) == (-6, 63)
+    assert v.wall(35) == 2 and v.wall(20) > 2
+    assert v.angle(dome=aft) > v.angle()
+
+    class Helical(Part):
+        def build(self):
+            self.axial = Datum.axial("+z")
+            self.body = Revolve(v.helical_section().on(self.axial))
+
+    class Round(Part):
+        def build(self):
+            self.axial = Datum.axial("+z")
+            self.body = Revolve(v.hoop_section().on(self.axial))
+
+    class Two(Assembly):
+        def build(self):
+            self.helical, self.hoop = Helical(), Round()
+
+        def checks(self):
+            yield no_interference(self.helical, self.hoop)
+
+    r = build(Two(), Profile())
+    assert all(c.passed for c in r.checks) and r.checks
+
+
+def test_hoop_plies_taper_along_a_dome_that_falls_away_faster():
+    """The steps' taper follows the dome: a straight line from the last ply's end to the first's would cut through it."""
+    v = composite.Vessel(DOME, 60 * mm, liner=V.liner, helical=composite.Plies(composite.T700_EPOXY, 1, 0.5 * mm),
+                         hoop=composite.Plies(composite.T700_EPOXY, 6, 0.2 * mm, reach=(12 * mm, 12 * mm)), band=6 * mm)
+
+    class Round(Part):
+        def build(self):
+            self.axial = Datum.axial("+z")
+            self.body = Revolve(v.hoop_section().on(self.axial))
+
+    r = build(Round(), Profile())
+    assert not [d for d in r.diagnostics if d.level == "error"]
+    assert composite.Vessel(DOME, 60 * mm, liner=V.liner, helical=V.helical, hoop=V.hoop, drop=0 * mm).hoop_section()
+    r_in = v.hoop_r()[0]
+    assert volume(r.built.local_body.shape) == pytest.approx(2 * math.pi * (r_in + 0.6) * 1.2 * 72, rel=0.05)
+
+
+def test_a_reach_past_what_lies_under_it_is_refused():
+    def vessel(hoop, cover):
+        ply = composite.T700_EPOXY
+        return composite.Vessel(DOME, 60 * mm, liner=V.liner, helical=composite.Plies(ply, 1, 0.5 * mm),
+                                hoop=composite.Plies(ply, 1, 0.5 * mm, reach=(hoop * mm, hoop * mm)),
+                                cover=composite.Plies(ply, 1, 0.5 * mm, reach=(cover * mm, cover * mm)))
+
+    vessel(6, 4)
+    for hoop, cover, said in ((40, 4, "past what lies under them"), (6, 6, "past what lies under them"),
+                              (-31, -33, "nothing to cover")):
+        with pytest.raises(CompositeError, match=said):
+            vessel(hoop, cover)

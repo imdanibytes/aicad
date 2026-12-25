@@ -16,14 +16,14 @@ sections to revolve, and their strength.
 
 `Dome` (isotensoid, ellipse, hemisphere, through), `Vessel` (the liner's outside and inside, each ply family's
 section, `capacity()`, `angle()`, `helical_t(r)`), `Liner`, `Plies`, the plies `T700_EPOXY` and `EGLASS_EPOXY`
-(`Lamina`), the liner metal `AL6061_T6` (`LinerMetal`), and the analysis: `netting(vessel, p)`, `VesselCylinder(vessel)`
-(the cylinder's layers sharing the pressure with a yielding liner: `path`, `burst`) and `bridging(vessel)`; and
-`wound(plies, onto=)`, in an Assembly's build(): the plies are wound on that part for good (a build order takes them
+(`Lamina`), the liner metal `AL6061_T6` (`LinerMetal`), and the analysis: `netting(vessel, p)`, `VesselShell(vessel)`
+(the whole wall, ends included, sharing the pressure with a yielding liner: `path`, `burst`, and `stretch`, a
+`Stretch`) and `bridging(vessel)`; and `wound(plies, onto=)`, in an Assembly's build(): the plies are wound on that part for good (a build order takes them
 off together).
 `aicad help composite` is the page."""
 from aicad.core.units import Quantity
 from aicad.kit import Kit, register
-from aicad.kits.composite.analysis import VesselCylinder, State, bridging, netting
+from aicad.kits.composite.analysis import State, Stretch, VesselShell, bridging, netting
 from aicad.kits.composite.dome import Dome
 from aicad.kits.composite.joints import wound
 from aicad.kits.composite.materials import (AL6061_T6, EGLASS_EPOXY, T700_EPOXY, TI6AL4V, CompositeError, Lamina,
@@ -38,14 +38,15 @@ __all__ = [
            "T700_EPOXY",
            "TI6AL4V",
            "CompositeError",
-           "VesselCylinder",
            "Dome",
            "Lamina",
            "Liner",
            "LinerMetal",
            "Plies",
            "State",
+           "Stretch",
            "Vessel",
+           "VesselShell",
            "bar",
            "bridging",
            "netting",

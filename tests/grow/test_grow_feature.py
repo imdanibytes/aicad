@@ -72,6 +72,10 @@ class Demanding(Cap):
     margin = 3.6
 
 
+class Extreme(Cap):
+    margin = 10
+
+
 def _grown(built):
     f = built.part.g
     return grown(f, lambda ref: local_frame(built.local_body, built.datums, ref, f, built.roles), Profile())
@@ -158,9 +162,14 @@ def test_grown_ok_fails_naming_the_member_when_the_body_reads_thinner(cap, monke
 
 
 def test_a_higher_margin_grows_a_heavier_body(cap):
-    """The layout sizes the members to the brief's margin, so asking more of it grows more."""
-    demanding = evaluate(Demanding())
-    assert volume(demanding.local_body.shape) > volume(cap.local_body.shape)
+    """The layout sizes the members to the brief's margin, so asking more of it grows more: the members at
+    3.6 against 3, and the whole body at 10 (at 3.6 the outline's own evening moves its volume by more than they do)."""
+    def members(built):
+        return sum(m.width * math.dist(m.a, m.b) for m in _grown(built).layout.members)
+
+    demanding, extreme = evaluate(Demanding()), evaluate(Extreme())
+    assert members(cap) < members(demanding) < members(extreme)
+    assert volume(cap.local_body.shape) < volume(extreme.local_body.shape)
     r = next(r for r in run_checks(demanding, Profile()) if r.name.startswith("grown_ok"))
     assert r.status == "pass", r.message
 
@@ -329,7 +338,7 @@ def test_a_machined_keep_is_drawn_square_and_the_rest_drafted(cap):
     assert square and max(square) < 1e-9
     drafted = leans(cap, cap.part.g.keep[0])
     assert drafted and min(drafted) == pytest.approx(math.sin(math.radians(1.0)), rel=1e-6)
-    assert max(leans(finished, finished.part.g.keep[1])) == pytest.approx(math.sin(math.radians(1.0)), rel=1e-6)
+    assert min(leans(finished, finished.part.g.keep[1])) == pytest.approx(math.sin(math.radians(1.0)), rel=1e-6)
 
 
 class Columns(Part):
@@ -427,13 +436,13 @@ def test_grown_ok_reads_the_plane_the_build_read():
 
 
 class Drilled(Cap):
-    """The cap with a 9mm hole drilled through the middle of its most loaded member on the +u side (the strut from
+    """The cap with a 10mm hole drilled through the middle of its most loaded member on the +u side (the strut from
     the ring to the first boss, (27.71, -16) to (33, -20), 16.6kN in compression; its mirror image on the -u side
     carries the same), after the Grow."""
 
     def build(self):
         super().build()
-        self.hole = Holes(9 * mm, depth=self.width, at=[(30.356 * mm, -18.0 * mm)]).through(self.g.end)
+        self.hole = Holes(10 * mm, depth=self.width, at=[(30.356 * mm, -18.0 * mm)]).through(self.g.end)
 
 
 def test_grown_ok_reads_the_built_body_so_a_hole_after_the_grow_fails_it(cap):

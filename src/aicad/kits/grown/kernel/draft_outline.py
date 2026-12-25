@@ -43,79 +43,17 @@ def _ends(seg) -> tuple:
     return np.asarray(a), np.asarray(b), t0 / np.linalg.norm(t0), t1 / np.linalg.norm(t1)
 
 
-def _offset(seg, d: float, far=None):
+def _offset(seg, d: float):
     """The segment's offset `d` to its left as a primitive for joining: `("L", point, direction)` or `("C", centre,
-    radius)` (an arc's own far circle `far` where given: `_centres`); a spline's is None (its ends' tangent lines
-    stand for it)."""
+    radius)`; a spline's is None (its ends' tangent lines stand for it)."""
     kind = seg[0]
     if kind == "line":
         a, _, t, _ = _ends(seg)
         return ("L", a + d * _left(t), t)
     if kind == "arc":
-        if far is not None:
-            return ("C", np.asarray(far[0], float), far[1])
         c, r = np.asarray(seg[3], float), math.dist(seg[1], seg[3])
         return ("C", c, r - d if seg[4] else r + d)
     return None
-
-
-def _centres(segments, ds: list) -> dict:
-    """`{k: (centre, radius)}`: the far circle of each arc a square side (`ds` 0) runs into tangentially, so the far
-    outline stays smooth where the machined face meets the cast one: the circle touching the square side's line and
-    the arc's other neighbour's far offset (a line or a circle, as the arc touched it), of the radius the taper gives
-    it (less for a rounding, more for a fillet), its centre the nearest such to the arc's. Its draft runs from none
-    at the square side to about the taper's at its other end. Where no such circle is found (a spline beside it), the
-    arc keeps its own offset."""
-    out = {}
-    n = len(segments)
-    for k, seg in enumerate(segments):
-        if seg[0] != "arc" or ds[k] == 0:
-            continue
-        for j, o, at_start in ((k - 1, (k + 1) % n, True), ((k + 1) % n, k - 1, False)):
-            side = segments[j]
-            if side[0] != "line" or ds[j] != 0:
-                continue
-            t_side = _ends(side)[2]
-            t_arc = _ends(seg)[2] if at_start else _ends(seg)[3]
-            if float(t_side @ t_arc) < math.cos(math.radians(NEAR_TANGENT)):
-                continue
-            c, r = np.asarray(seg[3], float), math.dist(seg[1], seg[3])
-            rho = r - ds[k] if seg[4] else r + ds[k]
-            line = _offset(side, 0.0)
-            other = _offset(segments[o], ds[o])
-            if other is None or rho <= 0:
-                continue
-            loci = [_locus(line, c, r, rho), _locus(other, c, r, rho)]
-            if any(x is None for x in loci):
-                continue
-            found = [x for x in _crossings(*loci)
-                     if _off(loci[0], x) < 1e-6 * (1 + r) and _off(loci[1], x) < 1e-6 * (1 + r)]
-            if found:
-                out[k] = (min(found, key=lambda x: float(np.linalg.norm(x - c))), rho)
-            break
-    return out
-
-
-def _off(prim, x) -> float:
-    if prim[0] == "L":
-        e = x - prim[1]
-        return abs(float(prim[2][0] * e[1] - prim[2][1] * e[0]))
-    return abs(float(np.linalg.norm(x - prim[1])) - prim[2])
-
-
-def _locus(prim, c, r: float, rho: float):
-    """The centres of the circles of radius `rho` touching `prim` as the circle (c, r) touches its base: a line
-    `rho` from it on c's side, or a circle about the other's centre (outside: the radii summed; inside: their
-    difference)."""
-    if prim[0] == "L":
-        e = c - prim[1]
-        side = 1.0 if float(prim[2][0] * e[1] - prim[2][1] * e[0]) >= 0 else -1.0
-        return ("L", prim[1] + side * rho * _left(prim[2]), prim[2])
-    o, big = prim[1], prim[2]
-    dist = float(np.linalg.norm(c - o))
-    if abs(dist - (big + r)) < abs(dist - abs(big - r)):
-        return ("C", o, big + rho)
-    return ("C", o, abs(big - rho)) if abs(big - rho) > 0 else None
 
 
 def _crossings(pa, pb) -> list:
@@ -143,19 +81,18 @@ def _crossings(pa, pb) -> list:
     u = (o2 - o1) / span
     if span - (r1 + r2) > TANGENT or abs(r1 - r2) - span > TANGENT:
         return []
-    # circles made to touch (`_centres`) cross at h 0, or miss by a rounding's hair on another machine: their touch
+    # circles that touch cross at h 0, or miss by a rounding's hair on another machine: their touch
     a = (span ** 2 + r1 ** 2 - r2 ** 2) / (2 * span)
     h = math.sqrt(max(r1 * r1 - a * a, 0.0))
     base, n = o1 + a * u, np.array([-u[1], u[0]])
     return [base + h * n, base - h * n]
 
 
-def _joins(segments, ds: list, centres: dict) -> list:
+def _joins(segments, ds: list) -> list:
     """`joins[k]`: where segment k's far curve starts (segment k-1's ends), round a closed loop; `ds[k]` segment k's
-    offset (the taper's, or 0 for a square side). Where a square side meets a tapered one tangentially, the far
-    curves join where their offsets cross, or where an arc's own far circle (`centres`) touches its neighbour; where
-    they miss (a square line running on as a drafted one), `joins[k]` is the pair (the square side's far end, the
-    drafted one's far start): a step the machining leaves."""
+    offset (the taper's, or 0 for a square side). Where a square side runs on into a tapered one tangentially (a line in
+    line with it, a rounding, a fillet), `joins[k]` is the pair (the square side's far end, the drafted one's far
+    start): a step the machining leaves, its face proud of the cast one, which keeps the taper's draft all along it."""
     out = []
     n = len(segments)
     for k in range(n):
@@ -165,56 +102,31 @@ def _joins(segments, ds: list, centres: dict) -> list:
         start, _, t_start, _ = _ends(after)
         a, b = end + d0 * _left(t_end), start + d1 * _left(t_start)
         tangent = np.linalg.norm(a - b) <= TANGENT or float(t_end @ t_start) >= math.cos(math.radians(NEAR_TANGENT))
-        pa = _offset(before, d0, centres.get((k - 1) % n)) or ("L", a, t_end)
-        pb = _offset(after, d1, centres.get(k)) or ("L", b, t_start)
-        if tangent and ((k - 1) % n in centres or k in centres):  # a far circle made to touch its neighbours
-            out.append(_touch(pa, pb))
-            continue
+        pa = _offset(before, d0) or ("L", a, t_end)
+        pb = _offset(after, d1) or ("L", b, t_start)
         if tangent and d0 == d1:
             out.append((a + b) / 2)  # tangent, or a hair off (a fit's): offsets that graze cross far off or never
             continue
+        if tangent:  # a square side running on drafted: the machined face stands proud of the cast one, a step
+            out.append((a, b))
+            continue
         found = _crossings(pa, pb)
         vertex = (end + start) / 2
-        if found and tangent:  # a square side and a tapered one: their crossing only near the join, and where an
-            # offset overlapping the square side crosses it as far before the join as after, the crossing on the
-            # tapered side: it gives way and the machined face stays whole (nearest alone is a tie rounding decides)
-            found = [x for x in found if float(np.linalg.norm(x - vertex)) <= 20 * abs(d0 - d1) + 1e-9]
-            onto = t_start if d0 == 0 else -t_end
-            found = [x for x in found if float((x - vertex) @ onto) >= 0] or found
-        if not found and tangent:  # what offsets graze and miss (a square line running on drafted): a step
-            out.append((a, b))  # from the square side's far end to the drafted one's, `drafted`'s machined step
-            continue
-        if not found:
-            out.append(None)
+        if not found:  # offsets of a kink's two arcs can part by a hair without crossing: one join still
+            out.append((a + b) / 2 if float(np.linalg.norm(a - b)) <= ON_KEEP else None)
             continue
         out.append(min(found, key=lambda x: float(np.linalg.norm(x - vertex))))
     return out
 
 
-def _touch(pa, pb) -> np.ndarray:
-    """Where two primitives that touch meet: a circle's point toward the line or the other circle (the one of its
-    two along the centres' line nearer the other primitive)."""
-    if pa[0] == "L" and pb[0] == "L":
-        return pa[1]
-    circle, other = (pa, pb) if pa[0] == "C" else (pb, pa)
-    c, r = circle[1], circle[2]
-    if other[0] == "L":
-        foot = other[1] + ((c - other[1]) @ other[2]) * other[2]
-        u = foot - c
-    else:
-        u = other[1] - c
-    u = u / float(np.linalg.norm(u))
-    return min((c + r * u, c - r * u), key=lambda x: _off(other, x))
-
-
-def _far(seg, d: float, p0, p1, centre=None) -> tuple:
+def _far(seg, d: float, p0, p1) -> tuple:
     """The segment's far curve in the plane, from join `p0` to join `p1`: a ("line", ...), ("arc", ...) or
     ("spline", ...) segment."""
     kind = seg[0]
     if kind == "line":
         return ("line", tuple(p0), tuple(p1))
     if kind == "arc":
-        return ("arc", tuple(p0), tuple(p1), tuple(seg[3] if centre is None else centre[0]), seg[4])
+        return ("arc", tuple(p0), tuple(p1), tuple(seg[3]), seg[4])
     pts = np.asarray(seg[1], float)
     cs, _ = grow_form._spline(seg[1], seg[2])
     p = np.vstack([pts, pts[:1]]) if seg[2] else pts
@@ -288,8 +200,7 @@ def closes(region: Region, d_taper: float, square: frozenset = frozenset()) -> b
         if len(segments) < 2:
             continue
         ds = [0.0 if key + k in square else d_taper for k in range(len(segments))]
-        centres = _centres(segments, ds)
-        joins = _joins(segments, ds, centres)
+        joins = _joins(segments, ds)
         closed = _collapsed(segments, joins, ds)
         for k, seg in enumerate(segments):
             if k in closed:
@@ -299,7 +210,7 @@ def closes(region: Region, d_taper: float, square: frozenset = frozenset()) -> b
                 return True
             p0 = p0[1] if isinstance(p0, tuple) else p0
             p1 = p1[0] if isinstance(p1, tuple) else p1
-            if _turned_back(seg, _far(seg, ds[k], p0, p1, centres.get(k)), ds[k]):
+            if _turned_back(seg, _far(seg, ds[k], p0, p1), ds[k]):
                 return True
     return False
 

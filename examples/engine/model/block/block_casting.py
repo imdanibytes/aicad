@@ -5,7 +5,7 @@ the exhaust side's skirt.
 Cast with the deck up (the pattern drawn along +z): the skirt drafted from the crank's axis down, the barrel's walls from
 the shoulder up; the crankcase bays and the jacket are cores. Machined: the deck, the sump face, the front and rear
 faces, the bores (bored and honed), the main bore line (line bored with the caps on), the cap registers; drilled: the
-gallery from the front, its feeds from each main bore, the transfer holes, the core plug bores, the cap bolts' taps,
+gallery from the front, its feeds down through it to each main bore, the transfer holes, the core plug bores, the cap bolts' taps,
 the switch's port, the dowel holes and the head bolts' taps (each in a boss cast up through the jacket)."""
 import math
 
@@ -43,6 +43,8 @@ from model.block.dims import (
     DOWEL_HOLE,
     DOWELS,
     FEED_D,
+    FEED_PLUG,
+    FEED_SEAT_D,
     GALLERY_BOSS,
     GALLERY_BOSS_FACE,
     GALLERY_BOSS_TOP,
@@ -56,6 +58,7 @@ from model.block.dims import (
     JACKET_TOP,
     MOUNT_BOLT_Z,
     MOUNT_BOSS_DRAFT,
+    MOUNT_BOSS_TOP,
     MOUNT_BOSS_W,
     MOUNT_BOSS_Y,
     MOUNT_BOSS_Z,
@@ -80,6 +83,7 @@ from model.block.dims import (
     UPPER,
     cap_width,
     cap_x,
+    feed_line,
 )
 from model.cooling.dims import PUMP_BOLTS
 from model.dims import (
@@ -104,6 +108,7 @@ from model.timing.cover import LOWER_POSTS
 from model.timing.dims import IDLER, STUD_TAP, TENSIONER, spring_post, stud_at
 
 HEAD_BOSS_R = 8.0  # the head bolts' bosses through the jacket
+END_BOSS_BOTTOM = DECK_Z - HEAD_TAP_DEPTH - 8.3  # 162: 5mm of metal and more under the tap's drilled point
 
 LENGTH = BLOCK_REAR - BLOCK_FRONT
 FILLET = 4.0  # the castings' inside corners (the [cast] line is 3mm)
@@ -168,22 +173,25 @@ class BlockCasting(Part):
         # behind the lug, down in the boss's own root (boss_root): the smaller radius lies inside that one
         self.pump_lug_heel = Fillet(PUMP_LUG_FILLET * mm,
                                     edges_between=(self.pump_lug.end, self.gallery_boss.side[GALLERY_BOSS_TOP]))
-        # the engine mounts' bosses on the skirt, each side at main 2 (model/mounts): drawn down from the crank's axis
-        # with the skirt's half of the mould, drafted; each face milled flat and tapped for its bracket's two M10s
+        # the engine mounts' bosses on the skirt, each side at main 2 (model/mounts): drafted down from the crank's axis
+        # with the skirt's half of the mould, their tops up from it with the barrel's; each face milled flat and tapped for its bracket's two M10s
         mounts = []
         for side, key in ((1, "in"), (-1, "ex")):
             y0, y1 = MOUNT_BOSS_Y
-            # its top 6mm over the bracket's face, past the skirt's crease at the crank's axis: a fillet along the
-            # boss's root ending on that crease failed (OCCT-782)
-            top = MOUNT_BOSS_Z[1] + 6
-            at = Datum.frame(at=(MOUNT_X * mm, side * (y0 + y1) / 2 * mm, top * mm), normal="-z")
-            setattr(self, f"mount_boss_at_{key}", at)
-            boss = Extrude(Sketch.rect(MOUNT_BOSS_W * mm, (y1 - y0) * mm).on(at),
-                           (top - MOUNT_BOSS_Z[0]) * mm, taper=MOUNT_BOSS_DRAFT * deg)
-            setattr(self, f"mount_boss_{key}", boss)
-            setattr(self, f"mount_root_{key}", Fillet(FILLET * mm, edges_between=(boss.side, self.body.side)))
+            top = MOUNT_BOSS_Z[1] + MOUNT_BOSS_TOP
+            halves = []  # each side of the crank's axis, where the skirt's outside turns: narrower away from it, as the
+            # skirt is (drafted one way right through, its top's sides leaned against the wall's)
+            for part, n, reach in (("boss", "-z", MOUNT_BOSS_Z[1] - MOUNT_BOSS_Z[0]), ("crown", "+z", MOUNT_BOSS_TOP)):
+                at = Datum.frame(at=(MOUNT_X * mm, side * (y0 + y1) / 2 * mm, MOUNT_BOSS_Z[1] * mm), normal=n)
+                setattr(self, f"mount_{part}_at_{key}", at)
+                halves.append(Extrude(Sketch.rect(MOUNT_BOSS_W * mm, (y1 - y0) * mm).on(at), reach * mm,
+                                      taper=MOUNT_BOSS_DRAFT * deg))
+                setattr(self, f"mount_{part}_{key}", halves[-1])
+            boss, crown = halves
+            setattr(self, f"mount_root_{key}", Fillet(FILLET * mm, edges_between=([boss.side, crown.side],
+                                                                                 self.body.side)))
             setattr(self, f"mount_foot_{key}", Fillet(FILLET * mm, edges_between=(boss.end, self.body.side)))
-            setattr(self, f"mount_head_{key}", Fillet(FILLET * mm, edges_between=(boss.start, self.body.side)))
+            setattr(self, f"mount_head_{key}", Fillet(FILLET * mm, edges_between=(crown.end, self.body.side)))
             mid = (MOUNT_BOSS_Z[0] + MOUNT_BOSS_Z[1]) / 2
             out = "+y" if side > 0 else "-y"
             # the face milled over the whole boss (5mm past it all round)
@@ -217,10 +225,15 @@ class BlockCasting(Part):
         self.barrels = Extrude(siamese().on(self.barrels_at), (JACKET_TOP - JACKET_BOTTOM) * mm)
         self.jacket_floor = Fillet(JACKET_FILLET * mm, edges_of=self.jacket.end)  # round the barrels and the wall
         self.jacket_roof = Fillet(JACKET_FILLET * mm, edges_of=self.jacket.start)
-        # the head bolts' bosses, up through the jacket under the deck (the jacket core's holes)
+        # the head bolts' bosses, up through the jacket under the deck (the jacket core's holes). The end mains' reach
+        # from the end barrel to the jacket's wall: they hang from the deck only as deep as their taps need, so the
+        # core runs on under them round the barrel's end (from the floor they shut a pocket off there: issue #322)
+        self.end_bosses_at = Datum.frame(at=(0 * mm, 0 * mm, END_BOSS_BOTTOM * mm), normal="+z")
         for i, (x, y) in enumerate(HEAD_BOLTS):
+            at, z = ((self.end_bosses_at, END_BOSS_BOTTOM) if x in (MAIN_X[0], MAIN_X[-1])
+                     else (self.barrels_at, JACKET_BOTTOM))
             setattr(self, f"bolt_boss_{i + 1}", Extrude(Sketch.circle(HEAD_BOSS_R * mm).on(
-                self.barrels_at, offset=(x * mm, y * mm)), (JACKET_TOP - JACKET_BOTTOM) * mm))
+                at, offset=(x * mm, y * mm)), (JACKET_TOP - z) * mm))
         # rounding the bosses where they meet the barrels' fillets fails on sliver edges: each boss's corners with
         # the jacket core's walls, barrels, floor and roof, allowed as pairs
         self.allow("cast-inside-corner", on=[getattr(self, f"bolt_boss_{i + 1}") for i in range(len(HEAD_BOLTS))],
@@ -275,16 +288,23 @@ class BlockCasting(Part):
         plug = thread.metric(GALLERY_PLUG.split()[-1])  # the front's mouth opens on the oil pump's plate (its gland)
         self.gallery_rear_at = Datum.frame(at=(BLOCK_REAR * mm, GALLERY_Y * mm, GALLERY_Z * mm), normal="+x")
         self.gallery_rear_tap = Holes(hole.tapped(plug), depth=14 * mm).through(self.gallery_rear_at)
-        # the feeds: from each main bore's crown (the upper shell's oil hole) straight to the gallery's axis
-        dy, dz = -GALLERY_Y, MAIN_BORE / 2 - GALLERY_Z
-        r = math.hypot(dy, dz)
-        for i, x in enumerate(MAIN_X):
-            at = Datum.frame(at=(x * mm, 0 * mm, MAIN_BORE / 2 * mm), normal=(0, dy / r, dz / r))
+        # the feeds: each drilled from outside, down through the boss and the gallery to its main bore's crown (the upper
+        # shell's oil hole), a seat milled square to it for its plug, its mouth tapped (`feed_line`)
+        seats = []
+        for i in range(len(MAIN_X)):
+            seat, out, length = feed_line(i)
+            at = Datum.frame(at=tuple(c * mm for c in seat), normal=out)
             setattr(self, f"feed_at_{i + 1}", at)
-            setattr(self, f"feed_{i + 1}", Holes(FEED_D * mm).through(at))
-        self.allow("cnc-hole-entry", on=[getattr(self, f"feed_{i + 1}") for i in range(len(MAIN_X))],
-                   reason="known and not solved (issue #324): the bore's far side leaves no room for a straight drill; "
-                   "to be drilled from outside through the gallery, and plugged")
+            clear = Datum.frame(at=tuple((c + FEED_SEAT_D * o) * mm for c, o in zip(seat, out)), normal=out)
+            setattr(self, f"feed_seat_at_{i + 1}", clear)
+            seats.append(Extrude(Sketch.circle(FEED_SEAT_D / 2 * mm).on(clear), FEED_SEAT_D * mm, cut=True))
+            setattr(self, f"feed_seat_{i + 1}", seats[-1])
+            # on past the crown until its whole round is through into the bore, which it meets leaning
+            past = FEED_D / 2 * math.hypot(out[0], out[1]) / out[2] + 0.5
+            setattr(self, f"feed_{i + 1}", Holes(FEED_D * mm, depth=(length + past) * mm, until="all").through(at))
+            setattr(self, f"feed_tap_{i + 1}", Holes(hole.tapped(thread.metric(FEED_PLUG.split()[-1])),
+                                                     depth=9 * mm).through(at))
+        self.allow("cnc-undercut", on=seats, reason="each milled square to its feed, in the leaning set-up that drills it")
         # the head's oil: at each end a cross drilling from the boss's face through the gallery to the riser, plugged
         # at its mouth (until="all": to its depth through the gallery on to the riser, as meant); the riser up from it
         # through the deck
@@ -309,6 +329,8 @@ class BlockCasting(Part):
         jy, jz, jd, jdepth = JACKET_INLET
         self.jacket_inlet = Holes(jd * mm, depth=jdepth * mm).through(
             frame(self, "jacket_inlet_at", BLOCK_FRONT, jy, jz, "-x"))
+        self.allow("hole-edge", on=self.jacket_inlet, with_=self.jacket, reason="the pump's outlet opens into the jacket "
+                   "through its round end by design")
         # the front face's taps: the oil pump's and the water pump's bolts, the timing rollers' bolts, the tensioner
         # spring's post, a timing cover's post
         front = [(y, z) for y, z in HOUSING_BOLTS]
@@ -348,13 +370,13 @@ class BlockCasting(Part):
         self.machined(self.body.start, self.body.end, deck, sump, self.main_bore, self.gallery_boss.side[GALLERY_BOSS_FACE],
                       *(getattr(self, f"bore_{i + 1}") for i in range(len(CYL_X))),
                       *(getattr(self, f"register_{i + 1}") for i in range(len(MAIN_X))),
-                      self.gallery_boss.start, self.gallery_boss.end, *(m.end for m in mounts))
+                      self.gallery_boss.start, self.gallery_boss.end, *(m.end for m in mounts), *seats)
         self.cored(self.jacket, self.barrels, *(getattr(self, f"bolt_boss{r}_{i + 1}") for r in ("",)
                                                 for i in range(len(HEAD_BOLTS))),
                    core="water jacket core")
         self.port("deck", deck)
-        self.allow("hole-edge", on=self.gallery, with_=[self.switch_port, *(getattr(self, f"feed_{i + 1}")
-                                                                          for i in range(len(MAIN_X))),
+        self.allow("hole-edge", on=self.gallery, with_=[self.switch_port, *(getattr(self, f"feed{w}_{i + 1}")
+                                                                          for i in range(len(MAIN_X)) for w in ("", "_tap")),
                                                        *(getattr(self, f"riser_cross_{i + 1}") for i in range(len(RISERS)))],
                    reason="the gallery is met by its feeds, the switch's port and the risers' cross drillings by design")
         self.cored(*(getattr(self, f"{name}_{i + 1}") for name in ("bay",) for i in range(len(BAYS))),

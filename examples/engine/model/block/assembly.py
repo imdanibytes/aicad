@@ -25,6 +25,7 @@ from model.block.dims import (
     DOWEL_HOLE,
     DOWEL_LEN,
     DOWELS,
+    FEED_PLUG,
     GALLERY_PLUG,
     GALLERY_Y,
     GALLERY_Z,
@@ -38,6 +39,7 @@ from model.block.dims import (
     UPPER,
     cap_width,
     cap_x,
+    feed_line,
 )
 from model.block.main_cap import MainCap
 from model.block.oil_pressure_switch import OilPressureSwitch
@@ -85,6 +87,14 @@ class Block(Assembly):
                             for x, _ in RISERS]
         self.riser_plugs = [ScrewPlug(rplug.name).at(x * mm, (SWITCH_FACE - rs) * mm, RISER_Z * mm, axis="+y")
                             for x, _ in RISERS]
+        fplug = screw_plug(FEED_PLUG)
+        fring = sealing_ring(fplug.ring)
+        at = []  # each main bearing feed's plug on its ring on its seat, square to the feed
+        for i in range(len(MAIN_X)):
+            seat, out, _ = feed_line(i)
+            at.append((tuple((c + fring.s.value * o) * mm for c, o in zip(seat, out)), tuple(-o for o in out)))
+        self.feed_rings = [SealingRing(fring.name).at(*p, axis=into) for p, into in at]
+        self.feed_plugs = [ScrewPlug(fplug.name).at(*p, axis=into) for p, into in at]
         self.switch = OilPressureSwitch().at(SWITCH_X * mm, SWITCH_FACE * mm, GALLERY_Z * mm, axis="-y")
         self.dowels = [DowelPin(DOWEL, length=DOWEL_LEN * mm).at(x * mm, y * mm, (DECK_Z - DOWEL_HOLE) * mm)
                        for x, y in DOWELS]

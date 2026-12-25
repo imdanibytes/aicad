@@ -675,27 +675,45 @@ def frame(name: str, portrait: bool = False) -> list:
     return out
 
 
-def note_prims(texts, name: str, portrait: bool = False) -> tuple[list, list]:
-    """`(prims, left)`: the drawing's notes (`Note`, spec §7) numbered `1. ...` down the strip left of the title block
-    and below the drawing area, each cut to its room (`fit_text`); `left`, those the strip has no line for."""
+def _note_places(name: str, portrait: bool) -> tuple[float, list]:
+    """The room (mm) and the baselines' heights of the drawing's notes: the strip left of the title block and below the
+    drawing area; on a sheet the title block fills across (A4 upright), the one line kept clear above it."""
     fx0, fy0, fx1, _ = frame_box(name, portrait)
     room = fx1 - TITLE_W - fx0 - 2 * PAD
-    lines = int((TITLE_H + PAD - 2) // NOTE_PITCH)
-    if room < 20 or not texts:
-        return [], list(texts)
-    out = []
-    for i, t in enumerate(texts[:lines]):
-        y = fy0 + TITLE_H + PAD - NOTE_PITCH * (i + 1)
-        out.append(Text((fx0 + PAD, y), fit_text(f"{i + 1}. {t}", SMALL, room), SMALL, "start"))
-    return out, list(texts[lines:])
+    if room < 20:
+        return fx1 - fx0 - 2 * PAD, [fy0 + TITLE_H + (PAD - SMALL) / 2]
+    return room, [fy0 + TITLE_H + PAD - NOTE_PITCH * (i + 1) for i in range(int((TITLE_H + PAD - 2) // NOTE_PITCH))]
+
+
+def note_prims(texts, name: str, portrait: bool = False) -> tuple[list, list]:
+    """`(prims, left)`: the drawing's notes (`Note`, spec §7) numbered `1. ...` down their places (`_note_places`), each
+    cut to its room (`fit_text`); `left`, those there is no line for."""
+    x, (room, places) = frame_box(name, portrait)[0] + PAD, _note_places(name, portrait)
+    return ([Text((x, y), fit_text(f"{i}. {t}", SMALL, room), SMALL, "start") for i, (t, y) in enumerate(zip(texts, places), 1)],
+            list(texts)[len(places):])
+
+
+def noted(sheet: Sheet, texts, gaps=()) -> Sheet:
+    """`sheet` with the drawing's own notes (`texts`) and then what it leaves undimensioned (`gaps`, #319: the shop gets
+    the sheet, not the command's words) written on it (`note_prims`). The gaps have a line at least, their last holding
+    all there is no line for; a note with none is said in the sheet's `notes`."""
+    portrait = sheet.width < sheet.height
+    lines = len(_note_places(sheet.size, portrait)[1])
+    kept, left = list(texts)[:lines - bool(gaps)], list(texts)[lines - bool(gaps):]
+    rows = [[g] for g in gaps[:lines - len(kept)]]
+    if rows:
+        rows[-1] += gaps[len(rows):]
+    told = [f"missing sizes: {'; '.join(row)}" for row in rows]
+    written, _ = note_prims(kept + told, sheet.size, portrait)
+    return replace(sheet, frame=canonical([*sheet.frame, *written]),
+                   notes=(*sheet.notes, *(f"note not drawn (no room left of the title block): {t}" for t in left)))
 
 
 def compose(items, fields: dict, *, projection: str = "first", sheet: str | None = None, scale=None,
-            notes=(), largest: float | None = None, drawn_notes=(), dims=(), auto=()) -> Sheet:
+            notes=(), largest: float | None = None, dims=(), auto=()) -> Sheet:
     """The `Sheet`: the sheet and scale `choose`n for `items`, the views laid out and centred in the drawing area, the
-    frame and the title block (`fields`, with the scale, size and sheet filled in), and the drawing's own notes
-    (`drawn_notes`, `note_prims`). `largest`: the part's largest size, mm (default the largest side of the
-    orthographic views drawn at the sheet's scale). `dims`: the declared dimensions' records, kept on the sheet; `auto`
+    frame and the title block (`fields`, with the scale, size and sheet filled in). `largest`: the part's largest size, mm
+    (default the largest side of the orthographic views drawn at the sheet's scale). `dims`: the declared dimensions' records, kept on the sheet; `auto`
     the automatic ones' (`kernel.drawing_auto`)."""
     if largest is None:
         boxes = [it.view.box for it in items if it.scale is None and it.key != "iso" and it.view.box is not None]
@@ -732,7 +750,5 @@ def compose(items, fields: dict, *, projection: str = "first", sheet: str | None
     _, fy0, fx1, _ = frame_box(name, portrait)
     filled = {**fields, "scale": scale_text(s), "size": f"{name}{' portrait' if portrait else ''}",
               "sheet": "1/1", "units": "mm", "projection": projection}
-    written, left = note_prims(list(drawn_notes), name, portrait)
-    notes = tuple(notes) + tuple(f"note not drawn (no room left of the title block): {t}" for t in left)
-    prims = canonical(frame(name, portrait) + title_block(filled, fx1, fy0) + written)
+    prims = canonical(frame(name, portrait) + title_block(filled, fx1, fy0))
     return Sheet(name, w, h, scale_text(s), views, prims, 1, 1, notes, tuple(dims), tuple(auto))

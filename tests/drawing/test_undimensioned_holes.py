@@ -31,6 +31,9 @@ from aicad import (
     mm,
     xyz,
 )
+from aicad.diagnostics import Diagnostic
+from aicad.drawing import sheet as sheets
+from aicad.drawing import text as text_metrics
 from aicad.drawing.dimension import (
     DimMark,
     dim_prims,
@@ -38,8 +41,8 @@ from aicad.drawing.dimension import (
     split_limits,
     text_width,
 )
-from aicad.drawing.lint import CODE
-from aicad.drawing.model import Text
+from aicad.drawing.lint import CODE, gaps
+from aicad.drawing.model import Unsized, Sheet, Text
 from aicad.drawing.kernel import drawing_assembly as da
 from aicad.drawing.kernel.drawing import part_drawing
 from aicad.drawing.kernel.drawing_export import _drawn_leniently
@@ -484,3 +487,56 @@ def test_a_leaning_hole_is_located_where_its_axis_meets_the_face():
     [row] = hole_rows(node, shop_frame(node, r.profile), r.profile, {})[0]
     assert (row.x, row.y, row.z) == pytest.approx((50 - 15 * 0.2126, 30, 10), abs=1e-3)
     assert row.depth == "thru, drilled 12° off square toward -X"
+
+
+# --- #319: what a drawing leaves out is said on the sheet, which is all the shop gets -------------------------------
+
+
+def _written(sheet) -> list:
+    return [p.text for p in sheet.frame if isinstance(p, Text) and "missing sizes" in p.text]
+
+
+def test_a_cut_no_size_describes_is_named_on_the_sheet():
+    class Slanted(Part):
+        process, material = "cnc", "aluminium_6061"
+
+        def build(self):
+            self.body = Box(80 * mm, 50 * mm, 25 * mm)
+            self.way = Datum.frame(at=(0 * mm, 0 * mm, 40 * mm), normal=(0.2126, 0, 1))
+            self.cut = Extrude(Sketch.circle(4 * mm).on(self.way), 60 * mm, cut=True)
+
+    _, sheet, _ = _drawn(Slanted)
+    assert _written(sheet) == ["1. missing sizes: slanted.cut: located and sized by its box; its shape is not dimensioned (view top)"]
+
+
+def test_a_whole_drawing_says_nothing_is_missing():
+    class Plate(Part):
+        process, material = "cnc", "aluminium_6061"
+
+        def build(self):
+            self.body = Box(80 * mm, 50 * mm, 10 * mm)
+
+    assert _written(_drawn(Plate)[1]) == []
+
+
+def test_more_gaps_than_lines_share_the_last_and_notes_give_way():
+    for size, portrait, lines in (("A3", False, 8), ("A4", True, 1)):
+        w, h = sheets.size_of(size, portrait)
+        empty = Sheet(size, w, h, "1:1", (), ())
+        got = sheets.noted(empty, ["deburr"] * 20, ["p.a: not sized", "p.b: not located"])
+        texts = [p.text for p in got.frame]
+        last = min(got.frame, key=lambda p: p.at[1]).text
+        assert len(texts) == lines and last == f"{lines}. missing sizes: p.a: not sized; p.b: not located"
+        assert sum("no room left" in n for n in got.notes) == 21 - lines
+        assert len({p.at for p in got.frame}) == lines
+        x0, y0, x1, _ = sheets.drawing_area(size, portrait)
+        assert all(x0 <= p.at[0] and p.at[1] + p.height < y0 and
+                   p.at[0] + text_metrics.width(p.text, p.height) <= x1 for p in got.frame)
+
+
+def test_a_gap_is_told_once_and_its_neighbours_name_does_not_hide_it():
+    findings = [Diagnostic("info", "undimensioned-feature", "p", f"p.{n}: not sized") for n in ("cut", "cut2")]
+    notes = ["right left out", Unsized("not placed: the cut p.cut2[0]: no tool of it was kept", "top")]
+    dims = [{"expr": "p.a.d", "view": "front", "placed": "not placed"}, {"expr": "p.b.d", "view": "front", "placed": "drawn"}]
+    assert gaps(findings, notes, dims) == ["the cut p.cut2[0]: no tool of it was kept (view top)", "p.a.d (view front)",
+                                           "p.cut: not sized"]

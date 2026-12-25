@@ -325,6 +325,18 @@ class PlacedView:
     box: tuple | None
 
 
+class Unsized(str):
+    """A note of something the drawing leaves the shop without (a cut's shape, a hole no view sees end on), said on the
+    sheet itself too (`sheet.noted`); `view` where it is seen."""
+
+    view: str | None = None
+
+    def __new__(cls, note: str, view: str | None = None):
+        got = super().__new__(cls, note)
+        got.view = view
+        return got
+
+
 @dataclass(frozen=True)
 class Sheet:
     """One drawing sheet, in sheet mm with (0, 0) at its lower left: its `size` (`A3`), `width` and `height` (as

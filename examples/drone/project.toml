@@ -1,10 +1,34 @@
-# The rotors of a small four-rotor drone, printed in PA12 nylon by laser sintering, which prints a thin twisted blade with no
-# supports. PA 2200's figures (EOS, ISO 527, flat in the bed), as Shapeways' sheet gives them: https://www.shapeways.com/wp-content/
-# uploads/sites/3/2021/10/Material-Data-sheet-Nylon-12-PA2200.pdf. Its tensile strength, 48MPa, stands for a yield.
+# A small four-rotor drone that carries a camera. Its propellers, clamps, legs, canopy and camera bracket are printed in PA12 nylon
+# by laser sintering, which prints a thin twisted blade with no supports; its plates, tubes and motor mounts are 6061-T6.
 [project]
 process = "sls"
 material = "pa12"
 
+[tasks]
+target = "parts/drone.py"
+
+# PA 2200's figures (EOS, ISO 527, flat in the bed), as Shapeways' sheet gives them: https://www.shapeways.com/wp-content/
+# uploads/sites/3/2021/10/Material-Data-sheet-Nylon-12-PA2200.pdf. Its tensile strength, 48MPa, stands for a yield.
 [materials.pa12]
 modulus = 1650
 yield_strength = 48
+poisson = 0.4
+
+# The battery's pack: its mass is given (`weighs`), so only its look and its wrapping's figures come from here.
+[materials.pc_abs_pack]
+extends = "abs"
+
+# The motor's 61g over its drawn body.
+[materials.motor_2216]
+extends = "steel"
+density = "2.98g/cm3"
+
+[materials.gap_filler]
+extends = "tpu"
+density = "2.5g/cm3"
+conductivity = 3
+
+# A board with its parts on it: four layers of 35µm copper through 1.6mm carry this along it.
+[materials.populated_board]
+extends = "fr4"
+conductivity = 20

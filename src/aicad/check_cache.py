@@ -392,9 +392,11 @@ def _users(klass: type) -> bool:
 
 
 def _class_attrs(klass: type, ctx: _Context) -> list:
-    """Every attribute `klass` itself defines: data by value, a method by name; not the line it starts at."""
+    """Every attribute `klass` itself defines: data by value, a method by name; not the line it starts at, nor the empty
+    `__annotations__` Python gives a class with none the first time anything reads them."""
     return [[name, _canon(v, ctx)] for name, v in sorted(vars(klass).items())
-            if name not in ("__dict__", "__weakref__", "__firstlineno__", "_defining_module")]
+            if name not in ("__dict__", "__weakref__", "__firstlineno__", "_defining_module")
+            and (name != "__annotations__" or v)]
 
 
 def _sorted(values, ctx: _Context, form=_canon) -> list:

@@ -15,6 +15,7 @@ import pytest
 from hypothesis import strategies as st
 
 from aicad.cache import BuildCache
+from aicad.check_cache import _class_attrs, _Context
 from aicad.project import build_file
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "machine_scale"
@@ -75,6 +76,21 @@ def scale(tmp_path_factory):
         return cached
 
     return edit
+
+
+def test_reading_a_class_s_annotations_leaves_its_key_as_it_was():
+    """Python writes an empty `__annotations__` into a class with none when it is first read, in one process and not
+    in another: a check worker that read them would find another tree than the build it works for."""
+    class Plain:
+        width = 3
+
+    class Noted:
+        width: int = 3
+
+    before = _class_attrs(Plain, _Context(None))
+    assert Plain.__annotations__ == {} and "__annotations__" in vars(Plain)
+    assert _class_attrs(Plain, _Context(None)) == before
+    assert "__annotations__" in [name for name, _ in _class_attrs(Noted, _Context(None))]
 
 
 def test_a_panel_edit_replays_every_interference_check(scale):

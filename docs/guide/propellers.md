@@ -58,4 +58,4 @@ Every answer is a range, and a check holds its worse end. The sums are blade ele
 
 The kit does not read noise, sideways flight and wind, the frame's arms and the other propellers in the air, ducts, water, fatigue, knocks, or the corner where a blade meets its hub. It says how the blades ring, and leaves it to you to keep the frame away from that. Spin a new propeller up behind a guard before you stand near it.
 
-[examples/drone/](../../examples/drone/) is the pair above, with the other blades that were considered. A boat's propeller, shape only, is in [examples/organic/](../../examples/organic/).
+[examples/drone/](../../examples/drone/) is the pair above, with the other blades that were considered (`parts/rotors.py`), and a whole drone on larger blades (`parts/drone.py`). A boat's propeller, shape only, is in [examples/organic/](../../examples/organic/).

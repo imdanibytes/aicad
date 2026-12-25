@@ -337,6 +337,7 @@ class HeadCasting(Part):
         self.cover_taps = Holes(hole.tapped(M6, thread_length=12 * mm), depth=15 * mm, at=cover_taps_at_o).through(cover_taps_at_f)
         # the oil: each side's riser from the face to its gallery, the gallery along under the journals (drilled from
         # its end, plugged), a feed from it up into each journal's bore
+        seats = []
         for side, key, (rx, ry) in ((1, "in", OIL_RISER[0]), (-1, "ex", OIL_RISER[1])):
             gy = cam_y(side) + side * OIL_DY
             x0, n = (HEAD_REAR, "+x") if rx > 0 else (HEAD_FRONT, "-x")
@@ -355,12 +356,14 @@ class HeadCasting(Part):
             plug = thread.metric(OIL_PLUG.split()[-1])
             setattr(self, f"oil_gallery_tap_{key}", Holes(hole.tapped(plug), depth=12 * mm).through(
                 getattr(self, f"oil_gallery_at_{key}")))
-            setattr(self, f"oil_cross_tap_{key}", Holes(hole.tapped(plug), depth=12 * mm).through(
+            setattr(self, f"oil_cross_tap_{key}", Holes(hole.tapped(plug), depth=9 * mm).through(
                 named_frame(self, f"oil_cross_tap_at_{key}", rx, side * oil_side_y(), OIL_Z, "+y" if side > 0 else "-y")))
-            # a spot face round the cross drilling's mouth for the plug's sealing ring (`oil_side_y`)
+            # a seat milled round the cross drilling's mouth for the plug's sealing ring (`oil_side_y`)
             spot = OUTLINE[3][0] + 0.1
-            setattr(self, f"oil_spot_{key}", Holes(18 * mm, depth=(spot - oil_side_y()) * mm).through(
-                named_frame(self, f"oil_spot_at_{key}", rx, side * spot, OIL_Z, "+y" if side > 0 else "-y")))
+            seats.append(Extrude(Sketch.circle(9 * mm).on(named_frame(
+                self, f"oil_spot_at_{key}", rx, side * spot, OIL_Z, "+y" if side > 0 else "-y")),
+                (spot - oil_side_y()) * mm, cut=True))
+            setattr(self, f"oil_spot_{key}", seats[-1])
             self.allow("hole-edge", on=getattr(self, f"oil_spot_{key}"), with_=self.body, reason="a milled seat, open "
                        "at the head's end and under the side face's lower edge; the ring bears inside both")
             self.allow("hole-edge", on=[getattr(self, f"oil_gallery_tap_{key}"), getattr(self, f"oil_cross_tap_{key}")],
@@ -382,7 +385,7 @@ class HeadCasting(Part):
         n = len(OUTLINE)
         face, top = self.body.side[2 * n - 1], self.body.side[n - 1]
         self.machined(self.body.start, self.body.end, face, top, self.body.side[0], self.body.side[2 * n - 2],
-                      *saddles, *bores, self.cam_slot_in, self.cam_slot_ex,
+                      *saddles, *bores, *seats, self.cam_slot_in, self.cam_slot_ex,
                       *(getattr(self, f"bolt_relief_{i + 1}") for i in range(4)),
                       *(getattr(self, f"chamber_{i + 1}{r}") for i in range(len(CYL_X)) for r in ("", "_roof_in",
                                                                                                "_roof_ex")))

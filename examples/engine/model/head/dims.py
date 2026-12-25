@@ -14,11 +14,12 @@ TOP_Z = 345.0           # the cam cover's face: 10mm over the camshafts' journal
 # wall holds the shafts round, under the cover's gasket
 FLOOR_Z = 293.0         # the valley's floor: the lobes' circles (26mm radius) pass it by 2.6mm
 # the outside, a section across x: (y, z) on the +y side, mirrored. The manifolds' faces (z 199 to 270, machined
-# square: the intake's mouths reach 260.4), then out under the rails to the valley's width and on out to the top, where
-# the mould parts: everything outside, the cam cover's lugs too, is drawn down from it, narrower toward the face
+# square: the intake's mouths reach 260.4), then out under the rails, clear of the injectors' tunnels, and on out to
+# the top, where the mould parts: everything outside, the cam cover's lugs too, is drawn down from it, narrower toward
+# the face
 MANIFOLD_Y = 62.0       # the manifolds' faces, each side
 MANIFOLD_TOP = 270.0    # their top edge
-OUTLINE = ((MANIFOLD_Y, HEAD_Z), (MANIFOLD_Y, MANIFOLD_TOP), (92.0, 280.0), (93.5, TOP_Z))
+OUTLINE = ((MANIFOLD_Y, HEAD_Z), (MANIFOLD_Y, MANIFOLD_TOP), (88.8, 281.0), (93.5, TOP_Z))
 VALLEY_Y = 86.0         # the valley's half width at the top (drafted 1.5deg narrower toward its floor)
 VALLEY_X = 183.0        # its ends: the front and rear walls 5mm thick
 VALLEY_DRAFT = 1.5      # deg

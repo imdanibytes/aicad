@@ -24,23 +24,23 @@ def _envelope(unit, shape):
     whole way out. The cylinder holds every tooth, so the sweep reads no less than the thread. A part that gives a
     `sweep_tube()` (`(inner radius, outer radius, length)` mm along its own +z from its origin: a coil spring, GitHub
     #68) is read as that tube in its place."""
+    if "_sweep_envelope" not in unit.__dict__:  # None: its own shape, which `Built.shape` makes anew
+        unit.__dict__["_sweep_envelope"] = _filled(unit, shape)
+    found = unit.__dict__["_sweep_envelope"]
+    return shape if found is None else found
+
+
+def _filled(unit, shape):
+    """The tube or the filled threads `_envelope` reads `unit` as; None for a part with neither."""
     from aicad.thread.kernel.thread_checks import _direction
     from aicad.thread.feature import Thread
 
     tube_of = optional(unit.part, "sweep_tube")
     if callable(tube_of):
-        found = unit.__dict__.get("_sweep_envelope")
-        if found is None:
-            inner, outer, length = tube_of()
-            found = _tube(unit.to_world((0.0, 0.0, 0.0)), _turn((0.0, 0.0, 1.0), unit.placement), inner, outer, length)
-            unit.__dict__["_sweep_envelope"] = found
-        return found
+        return _tube(unit.to_world((0.0, 0.0, 0.0)), _turn((0.0, 0.0, 1.0), unit.placement), *tube_of())
     threads = [f for f in getattr(unit.part, "features", ()) if isinstance(f, Thread)]
     if not threads or not hasattr(unit, "drilled"):
-        return shape
-    found = unit.__dict__.get("_sweep_envelope")  # the unit's own shape each time: `Built.shape` is made anew
-    if found is not None:
-        return found
+        return None
     out = shape
     for t in threads:
         frame = unit.drilled.get((t, None))
@@ -56,7 +56,6 @@ def _envelope(unit, shape):
         # its bore) leaves the bore open to what slides through it
         core = BRepPrimAPI_MakeCylinder(axis, _mm(t.spec.minor_d) / 2 - TUBE_IN, length).Shape()
         out = nd_fuse(out, nd_cut(crest, core).Shape()).Shape()
-    unit.__dict__["_sweep_envelope"] = out
     return out
 
 

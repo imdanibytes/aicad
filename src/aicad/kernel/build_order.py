@@ -546,8 +546,10 @@ def _how(ctx, k, gone, done, kinds, joins, said, screwed=False) -> str:
             return f"{GUIDE_VERBS[kind][0 if male else 1]} {owner[unit]}"
     if screwed:  # its screws say how it is held
         return ""
+    near = g.near(mine, sorted(u for u in owner if u in g.kids and u not in gone))
+    fits = {b for a, b in near if touch_of(g, a, b) is not None}
     for p, units, *_ in done:
-        if any(touch_of(g, a, b) is not None for a in mine for b in units if b in g.kids and b not in gone):
+        if fits & units:
             return f"fitted to {p} (a rod in its bore)"
     return ""
 

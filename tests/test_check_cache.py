@@ -595,3 +595,25 @@ def test_a_random_edit_never_replays_a_stale_result(edits):
             _write(root, state)
             cached = _build(root, BuildCache.for_root(root))  # a new process's: the entries read back from disk
             assert _results(cached) == _results(_build(root)), (step, textwrap.shorten(str(cached), 400))
+
+
+def test_a_part_patterns_key_does_not_grow_with_its_instances():
+    """#303: each instance's path was written out, in every key that held the pattern: 4,000 pegs took 41s to check."""
+    from aicad import Assembly, Box, Part, build
+
+    class Peg(Part):
+        def build(self):
+            self.body = Box(2 * mm, 2 * mm, 2 * mm)
+
+    class Pegs(Assembly):
+        count = 3
+
+        def build(self):
+            self.pegs = Peg().at_each([(5 * k * mm, 0 * mm, 0 * mm) for k in range(self.count)])
+
+    def key(cls):
+        top = build(cls(), checks=False).built.part
+        return json.dumps(_canon(top.pegs, _Context(top)))
+
+    three, ten = key(Pegs), key(type("Pegs", (Pegs,), {"count": 10}))
+    assert three != ten and len(ten) <= len(three) + 1  # how many there are, and no more

@@ -132,19 +132,18 @@ def bnd_arrays(boxes) -> tuple[np.ndarray, np.ndarray] | None:
     return np.array(rows, dtype=float).reshape(-1, 6), np.array(gaps, dtype=float)
 
 
-def bnd_meeting(boxes_a, boxes_b=None, arrays_b=None) -> list[tuple[int, int]]:
+def bnd_meeting(boxes_a, boxes_b=None) -> list[tuple[int, int]]:
     """The pairs `(i, j)` with `not boxes_a[i].IsOut(boxes_b[j])` (`Bnd_Box`es; `boxes_b` None: one set against
     itself, `i < j`), in the double loop's order. `IsOut`'s test is every axis apart by no more than the two gaps'
     sum (`a.lo - b.hi <= ga + gb`), touching included. With a void, whole or open box, or under `_FEW` pairs,
-    `IsOut` pair by pair. `arrays_b`: `bnd_arrays(boxes_b)`, made once by a caller that reads the same set again and
-    again (`states.guides`: every child at each step of a build order)."""
+    `IsOut` pair by pair."""
     same = boxes_b is None
     xs = list(boxes_a)
     ys = xs if same else list(boxes_b)
     if len(xs) * len(ys) < _FEW:
         return [(i, j) for i, x in enumerate(xs) for j, y in enumerate(ys) if (not same or i < j) and not x.IsOut(y)]
     arr_a = bnd_arrays(xs)
-    arr_b = arr_a if same else (bnd_arrays(ys) if arrays_b is None else arrays_b)
+    arr_b = arr_a if same else bnd_arrays(ys)
     if arr_a is None or arr_b is None:
         return [(i, j) for i, x in enumerate(xs) for j, y in enumerate(ys) if (not same or i < j) and not x.IsOut(y)]
     if same:

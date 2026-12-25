@@ -20,7 +20,7 @@ from OCP.GeomAbs import (
 from OCP.GProp import GProp_GProps
 from OCP.IntTools import IntTools_Context
 from OCP.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Pnt2d
-from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_IN, TopAbs_OUT, TopAbs_REVERSED, TopAbs_SHELL, TopAbs_SOLID, TopAbs_VERTEX
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_IN, TopAbs_ON, TopAbs_OUT, TopAbs_REVERSED, TopAbs_SHELL, TopAbs_SOLID, TopAbs_VERTEX
 from OCP.TopExp import TopExp
 from OCP.TopoDS import TopoDS, TopoDS_Edge, TopoDS_Face, TopoDS_Shape, TopoDS_Shell, TopoDS_Solid, TopoDS_Vertex
 
@@ -341,6 +341,11 @@ def smooth_edges(shape: TopoDS_Shape, edges, angle: float = SMOOTH_ANGLE) -> set
         if smooth:
             out.Add(edge)
     return out
+
+
+def on_face(face, point) -> bool:
+    """Whether `point` (x, y, z) lies on `face` (in, or on its boundary)."""
+    return BRepClass_FaceClassifier(face, gp_Pnt(*point), 1e-6).State() in (TopAbs_IN, TopAbs_ON)
 
 
 def pierced_at(face: TopoDS_Face, walls, point, radius: float, tol: float = 1e-6) -> bool:

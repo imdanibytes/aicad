@@ -39,7 +39,8 @@ def _statics(node, decl, call) -> Statics:
 
 def _spring_fix(st: Statics, fixes: list, rows: list, lefts: tuple) -> str:
     """The one change to each spring, as its own initial tension and rate where it has them (an extension
-    spring's), and every coordinate's residual after it."""
+    spring's, its free length following its coils so that its loops stay as they are), and every coordinate's residual
+    after it."""
     by = {rel(st.node, m): m for m in st.members}
     out = []
     for name, df0, dk in fixes:
@@ -47,10 +48,16 @@ def _spring_fix(st: Statics, fixes: list, rows: list, lefts: tuple) -> str:
         ref = next(s[3] for r in rows for per in r.springs for s in per if s[0] == name)
         if isinstance(spec, ExtensionSpec):
             f0, k, l0 = spec.initial.value, spec.rate.value, spec.free.value
-            new_f0 = f0 + df0 + dk * (l0 - ref)
+            shortest = min(s[3] for r in rows for per in r.springs for s in per if s[0] == name)
             coils = spec.active * k / (k + dk) if k + dk > 0 else math.inf
+            free = l0 + (coils - spec.active) * spec.d.value
+            if free >= shortest:
+                out.append(f"{name}: a rate of {k + dk:.4f}N/mm, which this wire and coil do not give in the {shortest:.1f}mm "
+                           f"it is hooked over at its shortest: a thinner wire or a larger coil")
+                continue
+            new_f0 = f0 + k * (free - l0) + df0 + dk * (free - ref)
             out.append(f"{name}: initial tension {f0:.2f} to {new_f0:.2f}N and rate {k:.4f} to {k + dk:.4f}N/mm "
-                       f"({spec.active:g} to {coils:.1f} active coils, its free length {l0:.1f}mm kept)")
+                       f"({spec.active:g} to {coils:.1f} active coils, its free length {l0:.1f} to {free:.1f}mm)")
         else:
             out.append(f"{name}: its force {df0:+.2f}N at {ref:.1f}mm and its rate {dk:+.3f}N/mm")
     after = ", ".join(f"{left:.1%} on {c.name}" for c, left in zip(st.coordinates, lefts) if left is not None)

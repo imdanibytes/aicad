@@ -415,7 +415,7 @@ class Lamp(Assembly):
     tilt: Angle = 0 * deg
     DRAW_SPRINGS = False  # the probe's drawn springs: here members instead (`spring_lower`, `spring_upper`)
     CABLE = True  # its cable from the head to the foot (`SpringsOnly`: without it)
-    UPPER_SPRING = SPECS["upper"]  # E5: `Rebalanced` changes it
+    LOWER_SPRING, UPPER_SPRING = SPECS["lower"], SPECS["upper"]  # E5: `Rebalanced` changes them
 
     def build(self):
         self.base = Base()
@@ -485,7 +485,7 @@ class Lamp(Assembly):
             setattr(self, f"spring_{name}", ExtensionSpring(spec=spec, length=body * mm).at(
                 ax * mm, y * mm, az * mm, axis=(dx / L, 0, dz / L)))
         # the springs as members, hooked on their dowels: re-solved between them at every pose
-        self.spring_lower = mech.ExtensionSpring(SPECS["lower"], self.base.hook, self.l1a.hook, pin=4 * mm)
+        self.spring_lower = mech.ExtensionSpring(self.LOWER_SPRING, self.base.hook, self.l1a.hook, pin=4 * mm)
         self.spring_upper = mech.ExtensionSpring(self.UPPER_SPRING, self.elbow_end.hook, self.l2a.hook, pin=4 * mm)
         if not self.CABLE:
             self.port("shoulder_motion", self.lower)
@@ -634,7 +634,8 @@ class Balanced(SpringsOnly):
 
 
 class Rebalanced(Balanced):
-    """The upper spring changed as `balance_ok` names (initial tension 7.46 to 6.50N, 51 to 52.3 active coils for a
-    rate of 0.4039N/mm, its free length kept)."""
+    """Both springs changed as `balance_ok` names: the lower's initial tension 9.88 to 24.91N, its active coils 34 to 43.7
+    (0.5185N/mm) and its free length 70.2 to 83.8mm; the upper's 7.46 to 7.70N, 51 to 54 (0.3909N/mm), 80 to 83.6mm."""
 
-    UPPER_SPRING = mech.ExtensionSpec(1.2 * mm, 10 * mm, 52.3, initial=6.50 * N, free=SPECS["upper"].free)
+    LOWER_SPRING = mech.ExtensionSpec(1.4 * mm, 12 * mm, 43.7, initial=24.91 * N, free=83.8 * mm)
+    UPPER_SPRING = mech.ExtensionSpec(1.2 * mm, 10 * mm, 54.0, initial=7.70 * N, free=83.6 * mm)

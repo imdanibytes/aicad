@@ -565,8 +565,14 @@ class LugOnAPlate(Assembly):
         self.other = DraftedLug().at(40 * mm, 0 * mm, 0 * mm)
 
 
+@pytest.fixture
+def unfitted(monkeypatch):
+    """A taper's far edge left the offset curve it is where no spline fits it (`ruled_draft.offset_edge`)."""
+    monkeypatch.setattr("aicad.kernel.ruled_draft.FIT", 1e-15)
+
+
 @pytest.mark.parametrize("design", [DraftedLug, LugOnAPlate])
-def test_a_drafted_ellipse_is_written_whole(design, tmp_path):
+def test_a_drafted_ellipse_is_written_whole(design, unfitted, tmp_path):
     """Its far edge is an offset curve, which the writer drops with both its faces (OCCT-1083)."""
     r = build(design(), checks=False)
     out = export(r, "step", out_dir=str(tmp_path))
@@ -582,7 +588,7 @@ def _read_volume(path) -> float:
     return sum(map(volume, solids_of(reader.OneShape())))
 
 
-def test_a_step_file_short_of_a_face_is_refused(monkeypatch, tmp_path):
+def test_a_step_file_short_of_a_face_is_refused(monkeypatch, unfitted, tmp_path):
     from aicad.kernel import step_body
 
     monkeypatch.setattr(step_body, "UNSAID", ())

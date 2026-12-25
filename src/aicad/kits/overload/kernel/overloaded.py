@@ -16,11 +16,12 @@ from aicad.core.units import mm
 from aicad.kernel.measure.base import check_result
 from aicad.kits.overload.ccx_run import OFF, OVER, WORKING, OverloadCase, overloaded
 from aicad.kits.solid.kernel.running import built_of, cases_of, read_joint
-from aicad.kits.solid.kernel.steady_solved import SHARES
 from aicad.kits.solid.kernel.study import MORE
 from aicad.kits.solid.peaks import highest, unread
 from aicad.materials import value
 from aicad.process import project_materials
+
+SHARES = (1.0, 0.7)  # the elements of the two meshes, as shares of a stress's first: a strain needs the walls' own size
 
 
 @dataclass(frozen=True)

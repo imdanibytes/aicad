@@ -16,7 +16,7 @@ from aicad.analysis.elements import NotSolved
 TOL = 1e-8
 MOST = 1500  # iterations
 FAR = 1000.0  # times the load: a buckling further off is none
-BALANCED = 3e-3  # a mode's imbalance: its eigenvalue is out by the square of this
+BALANCED = 1e-2  # a mode's imbalance: its eigenvalue is out by some ten times the square of this
 
 
 class _Coarsest:

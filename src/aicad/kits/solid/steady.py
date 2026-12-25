@@ -26,7 +26,7 @@ _KERNEL = "aicad.kits.solid.kernel.steady_solved"
 
 class _Figure:
     """The plugin of both: the one facet it `writes` of the assembly at `scope`, from the view `figures` (its kernel's:
-    the figure on two meshes and what it rests on in words, or why there is none)."""
+    the figure on the last two meshes and what it rests on in words, or why there is none)."""
 
     version = 1
     reads = ()

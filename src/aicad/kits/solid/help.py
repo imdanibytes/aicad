@@ -48,7 +48,7 @@ def solid_text() -> str:
         "    def checks(self):",
         "        yield solid.modes(self.arm, held=[self.arm.foot])     # as built, its screws tightened",
         "        yield solid.buckling(self.arm, held=[self.arm.foot])",
-        "Each is solved on two meshes; what they differ by is the figure's range. Buckling is linear: elastic, as drawn,",
+        "Each is solved on finer meshes until two agree to 2%; what they differ by is the range. Buckling is linear: elastic, as drawn,",
         "with no crookedness, so a slender part needs a wide margin on it.",
         "",
         "Not read: yielding (the answer is elastic), a life of several sims or a number of cycles, impact, a slider's",

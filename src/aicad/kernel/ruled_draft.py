@@ -9,7 +9,7 @@ along the neutral plane's normal `n` stays on it: its normal is square to `n` ev
   plane by `|h|·tan(angle)` into the material (out of it for a negative angle): `Geom_OffsetCurve` of the low rim's
   curve, and of the same curve moved to the high rim, so the two offsets keep the rim's parameter and every ruling
   between them stands exactly `angle` off `n`;
-- the drafted face is the ruled face between the two offsets (`BRepFill.Face_s`);
+- the drafted face is the ruled face between the two offsets (`ruled_face`);
 - a face across a rim off the neutral plane (a boss's top, a pocket's floor) must be a plane square to `n`; it is
   rebuilt with the offset edges in place of the old ones (`_rebuilt_cap`);
 - the faces are sewn back into one solid with every other face of the body.
@@ -33,11 +33,11 @@ from OCP.BRepBuilderAPI import (
     BRepBuilderAPI_MakeWire,
     BRepBuilderAPI_Sewing,
 )
-from OCP.BRepFill import BRepFill
-from OCP.GeomAbs import GeomAbs_C2
+from OCP.BRepFill import BRepFill_Generator
+from OCP.GeomAbs import GeomAbs_C1
 from OCP.GeomConvert import GeomConvert_ApproxCurve
 from OCP.BRepTools import BRepTools, BRepTools_WireExplorer
-from OCP.Geom import Geom_OffsetCurve, Geom_TrimmedCurve
+from OCP.Geom import Geom_Circle, Geom_Line, Geom_OffsetCurve, Geom_TrimmedCurve
 from OCP.GeomAPI import GeomAPI_ProjectPointOnCurve
 from OCP.gp import gp_Dir, gp_Pnt, gp_Vec
 from OCP.ShapeFix import ShapeFix_Face, ShapeFix_Solid
@@ -127,19 +127,41 @@ class _Face:
         return normal
 
 
-def _offset_edge(curve, first: float, last: float, d: float, n: gp_Dir):
+def offset_edge(curve, first: float, last: float, d: float, n: gp_Dir):
     """The edge on `curve`'s offset by `d` (`Geom_OffsetCurve` about `n`) over [first, last], fitted as a B-spline to
     `FIT`: the ruled face converts an offset curve to a B-spline itself, loosely (a sharp spline nose, the mouse's
-    base, read 0.1deg off its draft)."""
+    base, read 0.1deg off its draft). Fitted tangent, not to the curvature: a cubic spline's offset has a step in its
+    curvature at each knot, which a smoother fit chased with ever more spans and missed (#257)."""
     trimmed = Geom_TrimmedCurve(curve, first, last)
     if not d:
         return BRepBuilderAPI_MakeEdge(trimmed, first, last).Edge()
+    if isinstance(curve, (Geom_Line, Geom_Circle)):  # its offset is one too: beside it, or about the same centre
+        p, along = gp_Pnt(), gp_Vec()
+        curve.D1(first, p, along)
+        out = along.Normalized().Crossed(gp_Vec(n)) * d
+        if isinstance(curve, Geom_Line):
+            return BRepBuilderAPI_MakeEdge(curve.Translated(out), first, last).Edge()
+        circle = curve.Circ()
+        grown = circle.Radius() + d * (1 if out.Dot(gp_Vec(circle.Location(), p)) * d > 0 else -1)
+        if grown > 0:
+            return BRepBuilderAPI_MakeEdge(Geom_Circle(circle.Position(), grown), first, last).Edge()
     offset = Geom_OffsetCurve(trimmed, d, n)
-    approx = GeomConvert_ApproxCurve(offset, FIT, GeomAbs_C2, 400, 9)
+    approx = GeomConvert_ApproxCurve(offset, FIT, GeomAbs_C1, 400, 9)
     if approx.IsDone() and approx.HasResult() and approx.MaxError() <= FIT:
         fitted = approx.Curve()
         return BRepBuilderAPI_MakeEdge(fitted, fitted.FirstParameter(), fitted.LastParameter()).Edge()
     return BRepBuilderAPI_MakeEdge(offset, first, last).Edge()
+
+
+def ruled_face(foot, head):
+    """The face ruled from the edge `foot` to the edge `head`: a plane between two lines, a cone or a cylinder between two arcs about
+    one axis (`BRepFill.Face_s` makes a B-spline of each, on which a G2 fillet's blends meet up to 8deg off tangent)."""
+    maker = BRepFill_Generator()
+    for edge in (foot, head):
+        maker.AddWire(BRepBuilderAPI_MakeWire(edge).Wire())
+    maker.Perform()
+    [face] = faces_of(maker.Shell())
+    return face
 
 
 def _moved(curve, by):
@@ -242,10 +264,10 @@ def ruled_draft(target: TaggedShape, labelled: list[tuple[str, FaceKey]], angle:
         d_hi = -out_sign * sign * abs(f.hi) * tan
         if f.lo < -FLAT and f.hi > FLAT:
             raise KernelOpError(feature, f"{head}: the neutral plane crosses {f.label}: Split it there first")
-        new_lo = _offset_edge(base, first, last, d_lo, ndir)
-        new_hi = _offset_edge(top, first, last, d_hi, ndir)
+        new_lo = offset_edge(base, first, last, d_lo, ndir)
+        new_hi = offset_edge(top, first, last, d_hi, ndir)
         try:
-            face = BRepFill.Face_s(new_lo, new_hi)
+            face = ruled_face(new_lo, new_hi)
         except Exception as err:
             raise KernelOpError(feature, f"{head}: {f.label}'s drafted face could not be built") from err
         drafted[f.key] = face

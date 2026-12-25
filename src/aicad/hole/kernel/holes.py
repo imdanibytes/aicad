@@ -36,7 +36,7 @@ from aicad.kernel.sweeps import revolve
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.kernel.walls import (
     EXIT_MARGIN, HOLE_SECOND_WALL_FIX, NAMED_BEYOND, RAY_STEP, AxialRays, faces_named, ring_starts, second_wall,
-    second_wall_notes, wall_end,
+    second_wall_notes, wall_end, wall_reach,
 )
 from aicad.hole.checks import BRIDGE_SPAN
 from aicad.process import print_direction_of, printer_settings, process_of
@@ -51,7 +51,8 @@ CLIP = "clip"  # the key of a teardrop's clip face
 # designing-for-fdm/resources/numbers.md), as `aicad.hole.checks.FDM_BRIDGE`; a clip's mount roof (W2: the
 # overhang lint's `_overhang`, by `kernel.lint._roof_span`) is judged by it too
 CLIP_BRIDGE_MAX = BRIDGE_SPAN.value
-SLOT_RUN = 1000.0  # mm: a slot runs out of any part aicad builds (through all material in its direction)
+SLOT_RUN = 1000.0  # mm: a slot that runs through all material in its direction (`until="all"`) runs out of any part
+SLOT_RAYS = (-0.96, -0.5, 0.0, 0.5, 0.96)  # of half a slot's width and depth: where the rays that find its way out start
 SLOT_DIRS = {"+u": (1, 0), "-u": (-1, 0), "+v": (0, 1), "-v": (0, -1)}  # a nut trap's slot, on the drilled face
 BRIDGE = "bridge"  # the key of a nut trap's sacrificial layer's top face (D1, `is_bridge_layer`)
 STOPS_CODE = "hole-stops-at-wall"  # info: a through spec hole stopped short of more material on its axis
@@ -167,7 +168,7 @@ def spec_holes(target: TaggedShape, frame, feature, profile, notes: list | None 
         x0, y0, z0, x1, y1, z1 = bounds(target.shape)
         everything = math.dist((x0, y0, z0), (x1, y1, z1)) + 2
     tools, places, said, axes, rays, met = [], [], {}, [], None, {}
-    offsets = 0
+    offsets, slots = 0, None
     for f, i in drilled:
         try:
             outline = hole_outline(f, resolved, feature.teardrop, direction, feature._source)
@@ -207,8 +208,10 @@ def spec_holes(target: TaggedShape, frame, feature, profile, notes: list | None 
             elif resolved.slot is not None:  # a slotted clearance hole
                 tool = slotted_tool(feature, f, centre, segments, blind, i, outline)
             elif feature.spec.purpose == "nut_trap":
+                run, note = _slot_run(rays, target, f, centre, segments, feature)
+                slots = slots or note
                 tool = nut_trap_tool(feature, f, centre, segments, blind, i, resolved, direction,
-                                     printer_settings(profile).layer_height.value)
+                                     printer_settings(profile).layer_height.value, run)
             elif outline.toward is not None:
                 tool = _prism_tool(feature, f, centre, segments, blind, i, outline)
             else:
@@ -223,7 +226,7 @@ def spec_holes(target: TaggedShape, frame, feature, profile, notes: list | None 
         if resolved.thread.warning is not None:
             said.setdefault(PRINTED_THREAD_SMALL, resolved.thread.warning)
     if notes is not None:
-        notes.extend((feature, code, message) for code, message in said.items())
+        notes.extend((feature, code, message) for code, message in (*said.items(), *([(STOPS_CODE, slots)] if slots else ())))
         notes.extend(second_wall_notes(feature, met, offsets, f"{feature.spec} (depth={feature.depth:g}mm)"
                                        if blind else "", HOLE_SECOND_WALL_FIX))
     return result
@@ -400,6 +403,34 @@ def _second_wall(rays: AxialRays, target: TaggedShape, f: Frame, centre: Vec, se
     if met is None:
         return None
     return met[0][0], faces_named(target.table, (face for _, face in met), face_name)
+
+
+def _slot_run(rays: AxialRays, target: TaggedShape, f: Frame, centre: Vec, segments, feature) -> tuple[float, str | None]:
+    """How far a nut trap's slot runs from its pocket's centre: out of the material it starts in and no further, as a hole
+    with no depth does (`walls.wall_reach`, its rays all over the slot's section), and the note where the part has more
+    material beyond; far past the part with `until="all"`, or where its rays meet no material."""
+    from aicad.kernel.explain import face_name
+
+    slot, all_the_way = feature.spec.slot, (SLOT_RUN, None)
+    if slot is None or feature.until == "all":
+        return all_the_way
+    *head, pocket, _ = segments
+    su, sv = SLOT_DIRS[slot]
+    top = head[0].length if head else 0.0
+    out = tuple(su * a + sv * b for a, b in zip(f.u, f.v))
+    starts = [tuple(c + across * pocket.d / 2 * (sv * a - su * b) - (top + deep * pocket.length) * n + RAY_STEP * o
+                    for c, a, b, n, o in zip(centre, f.u, f.v, f.n, out))
+              for across in SLOT_RAYS for deep in ((1 + x) / 2 for x in SLOT_RAYS)]
+    wall = wall_reach(rays, starts, out, min(pocket.d, pocket.length))
+    if wall is None:
+        return all_the_way
+    if not wall.beyond:
+        return wall.length, None
+    depth, faces = wall.beyond[0][0], faces_named(target.table, (face for _, face in wall.beyond), face_name)
+    return wall.length, (
+        f"{feature.spec}'s slot stops where it first comes out, {round(wall.depth, 2):g}mm from the screw's axis; the part "
+        f"has more material {round(depth - wall.depth, 2):g}mm further that way{faces}: the nut goes in from the gap between "
+        f'them; give until="all" to run the slot (and the bore) through it all')
 
 
 def _seam_plate(feature) -> str | None:
@@ -697,7 +728,7 @@ def _prism_tool(feature, f: Frame, centre: Vec, segments: list, blind: bool, ind
 
 
 def nut_trap_tool(feature, f: Frame, centre: Vec, segments: list, blind: bool, index, resolved, direction,
-                  layer: float) -> TaggedShape:
+                  layer: float, run: float) -> TaggedShape:
     """A nut trap's tool (D1): the bore to a buried pocket (`inset`), the hex pocket, a slot out of the part, and
     the clearance bore on through, along −n from `centre`. The hex turns a flat toward the print direction across a
     horizontal FDM axis (that roof keyed `CLIP` up to `CLIP_BRIDGE_MAX`: a short bridge), else two flats run along
@@ -758,7 +789,7 @@ def nut_trap_tool(feature, f: Frame, centre: Vec, segments: list, blind: bool, i
         tools.append(_revolved_tool(feature, f, centre, [dataclasses.replace(head[0], length=inset +
                                                                              pocket.length / 2)], False, index))
     if spec.slot is not None:
-        tools.append(_slot_tool(feature, frame, spec.slot, pocket, index,
+        tools.append(_slot_tool(feature, frame, spec.slot, pocket, run, index,
                                 _unit(direction) if resolved.rules.teardrop else None))
     start = tuple(c + (inset + pocket.length + gap) * a for c, a in zip(centre, axis))
     rest = _revolved_tool(feature, f, start, [dataclasses.replace(bore, length=bore.length - gap)], blind, index)
@@ -775,17 +806,16 @@ def _bridge_top(tool: TaggedShape, tag: Tag) -> TaggedShape:
                                              for k, tags in tool.table.faces.items()}))
 
 
-def _slot_tool(feature, frame: Frame, slot: str, pocket, index, up: Vec | None = None) -> TaggedShape:
+def _slot_tool(feature, frame: Frame, slot: str, pocket, run: float, index, up: Vec | None = None) -> TaggedShape:
     """A nut trap's drop-in slot: the pocket's across-flats wide, its depth deep, from the pocket's centre out
-    along `slot` far past the part (`SLOT_RUN`: through all material that way, not stopped at the part's first face);
-    every face tagged `slot`. With `up` (an FDM part's print
+    along `slot` over `run` (`_slot_run`); every face tagged `slot`. With `up` (an FDM part's print
     direction), the face that prints as the slot's ceiling is keyed `CLIP` when the slot spans at most
     `CLIP_BRIDGE_MAX` under it (a short bridge, as a teardrop's clip)."""
     su, sv = SLOT_DIRS[slot]
     w = pocket.d / 2
     pu, pv = -sv, su
-    corners = [(pu * w, pv * w), (pu * w + su * SLOT_RUN, pv * w + sv * SLOT_RUN),
-               (-pu * w + su * SLOT_RUN, -pv * w + sv * SLOT_RUN), (-pu * w, -pv * w)]
+    corners = [(pu * w, pv * w), (pu * w + su * run, pv * w + sv * run),
+               (-pu * w + su * run, -pv * w + sv * run), (-pu * w, -pv * w)]
     keyed = [(f"s{k}", _line(frame, corners[k], corners[(k + 1) % 4])) for k in range(4)]
     shape, roles = _prism(feature, _section(frame, keyed, feature), tuple(-c * pocket.length for c in frame.n), None,
                           "hole")

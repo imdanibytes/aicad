@@ -104,8 +104,8 @@ screw, an insert or a bearing are `fitting-parts`.
   flat faces up the print: its roof is a short bridge, not a point.
 - **A captive nut**, buried in the part, gets its slot to slide in by:
   `hole.nut_trap(M3, slot="+v", inset=4 * mm)`, the slot in the drilled
-  face's frame, running out through all the material that way (keep the
-  part's other features out of it), its pocket `inset` below the face; the
+  face's frame, stopping where it first comes out (`until="all"` on the
+  `Holes` runs it through everything that way), its pocket `inset` below the face; the
   hex's flats turn to the slot's sides so the nut slides in. A slot that
   opens upward, away from the bed, prints with no overhang.
 

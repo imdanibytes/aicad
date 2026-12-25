@@ -8,6 +8,8 @@ the part's own (`aicad.process.pull_direction_of`, `[cast] pull_direction` by de
   (`aicad.kits.formed.kernel.formed`), in a sand mould of two parts, the cope and the drag, drawn along the pull. A part's
   class may give its own (`mould = Mould.two_plate(pull, parting=...)`: a parting surface that steps), and
   `self.mould_slide(..., toward=)` names a loose piece. A sharp inside corner is a hot spot that shrinks and cracks.
+- `cast-closed-pocket` (error), shared too: a pocket shut inside the part as cast, before its holes are drilled: its core has
+  no print to stand on and its sand no way out.
 - `cast-hole-tilt` (warning): a `Holes` feature whose holes run a little off the part's axes, more than 0.01deg and
   under 10deg: drilled through a drafted face, a hole takes the face's normal (the vise's nut, first drilled 1.5deg off
   its screw). A larger tilt is taken as meant; drill square through a `Datum.frame`.
@@ -28,7 +30,8 @@ from aicad.kernel.faces import FaceKey
 from aicad.kernel.common import findings_lint
 from aicad.kits.formed.kernel.formed import Formed, Words
 
-CODES = ("cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "cast-hole-tilt", "cast-look")
+CODES = ("cast-draft", "cast-undercut", "cast-closed-pocket", "cast-thin-wall", "cast-inside-corner", "cast-hole-tilt",
+         "cast-look")
 TILT = (0.01, 10.0)  # deg: a hole this far off the part's nearest axis was drilled along a drafted face's normal
 LEVELS = {"warning": WARNING, "info": INFO}
 GROWN_WALL = " (a grown body's: raise its Grow's min_member=, or a Grow.hole's wall=)"
@@ -64,6 +67,10 @@ def _made(node, profile) -> list[Diagnostic]:
               "open it to the pull direction, machine it (self.machined(...)), name the core that forms it "
               "(self.cored(..., core=\"sand core\")) or the loose piece (self.mould_slide(..., toward=..., name=\"loose "
               "piece\")), or give the part's own parting (mould = Mould.two_plate(pull, parting=...))"))
+    out += formed.closed_pockets(Words(
+        "a core inside it has no print to stand on, and its sand can't be shaken out",
+        "open it: a core print through the outside (plugged after, if it must be shut), or a passage to the cavity beside "
+        "it; a hole drilled into it later comes after the core has to be out"))
     out += formed.thin_walls(Words(
         wall_citation(material, project),
         lambda faces: f"thicken it{GROWN_WALL if _grown(faces) else ''}, or allow('cast-thin-wall', on=..., reason=...) "

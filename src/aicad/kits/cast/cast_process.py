@@ -21,6 +21,12 @@ CAST_LINTS = (
         "open it to the pull direction, machine it, or allow('cast-undercut', on=..., reason=...) naming the core",
     ),
     LintInfo(
+        "cast-closed-pocket", "error", ("cast",),
+        "a pocket shut inside a cast part before its holes are drilled (Part.cored() faces too): the faces joined edge to "
+        "edge that no cast or machined face joins to the outside",
+        "open it: a core print through the outside, plugged after if it must be shut, or a passage to the cavity beside it",
+    ),
+    LintInfo(
         "cast-thin-wall", "warning", ("cast",),
         "a cast wall under [cast] min_wall (4mm; grey iron 3 to 6mm, Bowmanville Foundry), read by rays from each "
         "cast face into the material to the cast face facing back that they leave by (drafted walls too)",
@@ -52,12 +58,12 @@ CAST_LINTS = (
 
 # sand cast, then machined where `Part.machined()` marks and where `Holes` drill (`aicad.kits.cast.kernel.cast_lints`)
 CAST = Process("cast", "sand casting (machined where marked: machined(), and its holes drilled)", "cast",
-               ("cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "cast-hole-tilt",
+               ("cast-draft", "cast-undercut", "cast-closed-pocket", "cast-thin-wall", "cast-inside-corner", "cast-hole-tilt",
                 "cast-look", "hole-edge"),
                lints_module="aicad.kits.cast.kernel.cast_lints", lint_infos=CAST_LINTS, machined=True, plate=True,
                blank_only=True, part_check="aicad.kits.formed.mould:mould_of",
                pack="aicad.kits.cast.kernel.fab_cast", drawing="aicad.kits.cast.kernel.fab_cast:drawing_notes",
-               scopable=("cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "cast-hole-tilt",
+               scopable=("cast-draft", "cast-undercut", "cast-closed-pocket", "cast-thin-wall", "cast-inside-corner", "cast-hole-tilt",
                          "hole-edge"),
                blank="aicad.kits.cast.kernel.cast_lints:blank", grow="aicad.kits.cast.cast_rules:grow_rules")
 

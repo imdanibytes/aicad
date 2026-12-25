@@ -178,16 +178,9 @@ STOPPING = frozenset({
     "invalid-size", "unknown-hardware", "unknown-reference", "missing-frame", "bad-profile",
     # a part's `process` or `material` names none aicad or the project knows (`aicad.process`)
     "unknown-process", "unknown-material",
-    # a grown body's form that cannot be drawn (`aicad.grow.form`): a keep outside the space, nothing in it,
-    # a region in several pieces, an unknown form
-    "grow-keep", "grow-empty", "grow-pieces", "grow-form",
     # a grown body on a part whose process gives no rules for one (`Process.grow`), or whose material no strength
     # (`aicad.process.grow_rules_of`)
     "grow-process",
-    # a grown body's force at a port against the load the port states (`aicad.kernel.grow.apply`)
-    "grow-load-direction",
-    # a grown body's load or support outside its space, in an avoid or in a stated hole's bore (`aicad.grow.layout`)
-    "grow-load-outside", "grow-support-outside",
     # a Wrap's sketch or anchor that runs off the face it is laid on (freeform round two, `kernel.wrap`)
     "off-face",
     # a STEP file that gives a part no body (`aicad.kernel.step_import`): not STEP, no solid, several, a face not found

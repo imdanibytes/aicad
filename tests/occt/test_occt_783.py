@@ -3,7 +3,7 @@ every corner of the floor is wider than 3mm (its least radius 3.27mm); at 2mm it
 
 What: a flanged grown body's pocket tool (`data/occt_783_tool.brep.gz`, the engine mount's pocket, saved by
 `BRepTools.Write_s` before the fix): a planar outline of lines and tangent arcs (its convex corners r3.77) at x = -1,
-swept 28.5mm along +x with every side drafted 1deg inward (`kernel/grow/draft.py` `drafted`), `BRepCheck` valid;
+swept 28.5mm along +x with every side drafted 1deg inward (`kits/grown/kernel/draft.py` `drafted`), `BRepCheck` valid;
 every edge of its floor (the planar face at x = 27.5) filleted.
 Expected: a valid solid at 3mm (the floor's convex corners are r3.77 less 28.5 tan 1deg, 3.27mm).
 Actual: `IsDone` but `BRepCheck_Analyzer` invalid at 3mm; valid at 2mm.
@@ -27,8 +27,8 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS, TopoDS_Shape
 
 ENTRY = "OCCT-783"
-GUARD = ("kernel/grow/apply.py `_pocket_region` (a pocket drawn as periodic splines) and `_floor_filleted` (the fillet "
-         "retried smaller), and grow/flange.py `radius` (the pockets' corners widened by the draft)")
+GUARD = ("kits/grown/kernel/apply.py `_pocket_region` (a pocket drawn as periodic splines) and `_floor_filleted` (the fillet "
+         "retried smaller), and kits/grown/kernel/flange.py `radius` (the pockets' corners widened by the draft)")
 DATA = Path(__file__).parent / "data"
 FLOOR_X = 27.5
 

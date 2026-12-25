@@ -64,7 +64,7 @@ def _pairs(value) -> bool:
                                             for x in value)
 
 
-# a `Process`'s fields by type (`_field_problem`): every field but `lint_infos`, `features`, `exports`, `places`,
+# a `Process`'s fields by type (`_field_problem`): every field but `lint_infos`, `exports`, `places`,
 # `reach` and `gear_backlash` (checked on their own)
 _TEXT = ("kind", "description", "colour", "unframed")  # a string
 _FLAGS = ("in_house", "printed", "plate", "own_axes", "tolerance", "print_pose", "turned", "unlisted_holes",
@@ -130,10 +130,8 @@ def invalid(kit) -> str | None:
         flags = [i.flag for i in p.lint_infos if i.flag is not None and i.flag not in _FLAGS]
         if flags:
             return f"process {p.kind!r}: a lint's flag {flags[0]!r} is none of a Process's flags ({', '.join(_FLAGS)})"
-        for name in ("features", "exports"):
-            pairs = getattr(p, name)
-            if not _pairs(pairs):
-                return f"process {p.kind!r}: {name} is a tuple of (name, 'module:function') pairs"
+        if not _pairs(p.exports):
+            return f"process {p.kind!r}: exports is a tuple of (name, 'module:function') pairs"
         problem = _field_problem(p)
         if problem is not None:
             return f"process {p.kind!r}: {problem}"

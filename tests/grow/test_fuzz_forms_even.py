@@ -17,12 +17,13 @@ from hypothesis import strategies as st
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
-from aicad.core.grow_types import Brief2D, GrowError, GrowRules
-from aicad.grow import biarc, check_plane, form
-from aicad.grow import plane_fe as fe
-from aicad.grow.draft_outline import _ends
-from aicad.grow.even import ON, WORSE, evening
-from aicad.grow.layout import layout
+from aicad.core.grow_types import GrowRules
+from aicad.kits.grown.grown_types import Brief2D, GrowError
+from aicad.kits.grown.kernel import biarc, check_plane, form
+from aicad.kits.grown.kernel import plane_fe as fe
+from aicad.kits.grown.kernel.draft_outline import _ends
+from aicad.kits.grown.kernel.even import ON, WORSE, evening
+from aicad.kits.grown.kernel.layout import layout
 from tests.grow.test_even import mirror
 from tests.grow.test_forms_even import circle, rect, ring
 from tests.grow.test_fuzz_even import H, cases

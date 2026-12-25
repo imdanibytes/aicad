@@ -1,4 +1,4 @@
-"""`grown_ok`'s reading (grown bodies spec §6, plan T5) on hand-made bodies: `aicad.kernel.grow.check.read` given a
+"""`grown_ok`'s reading (grown bodies spec §6, plan T5) on hand-made bodies: `aicad.kits.grown.kernel.check.read` given a
 layout and the body's sections, so each rule is seen alone: an orthotropic material's allowables along each member's
 line, compression members' buckling, and signed contacts that only push."""
 import math
@@ -7,8 +7,8 @@ import pytest
 from shapely.geometry import LineString
 
 from aicad import Part
-from aicad.core.grow_types import Brief2D, GrownMember, Layout
-from aicad.kernel.grow.check import read
+from aicad.kits.grown.grown_types import Brief2D, GrownMember, Layout
+from aicad.kits.grown.kernel.check import read
 from aicad.process import grow_rules_of
 from aicad.profile import Profile
 

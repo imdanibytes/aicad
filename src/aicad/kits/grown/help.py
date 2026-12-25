@@ -35,7 +35,7 @@ def grow_text() -> str:
     kt = GrowRules.__dataclass_fields__["edge_kt"].default
     return "\n".join([
         "Grown bodies: a part's body laid out from the loads it carries, then drawn in a form the process can make",
-        "(from aicad import Grow; step A: planar, the layout in a plane and the body its region swept through a",
+        "(from aicad.kits.grown import Grow; step A: planar, the layout in a plane and the body its region swept through a",
         "thickness). aicad help Grow gives the signature; examples/engine's main caps, cam caps and mounts are grown.",
         "",
         "The brief: what the body must do, never its shape",

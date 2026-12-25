@@ -96,8 +96,9 @@ from shapely.geometry import LineString, Point, Polygon
 from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
-from aicad.core.grow_types import Brief2D, GrowError, GrownMember, GrowRules, Layout
-from aicad.grow.symmetry import (
+from aicad.core.grow_types import GrowRules
+from aicad.kits.grown.grown_types import Brief2D, GrowError, GrownMember, Layout
+from aicad.kits.grown.kernel.symmetry import (
     SYM_TOL,
     Symmetry,
     _brief_parts,

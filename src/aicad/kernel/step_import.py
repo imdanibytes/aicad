@@ -22,7 +22,7 @@ from aicad.kernel.faces import (
 )
 from aicad.kernel.frames import Frame, face_frame, placement_transform
 from aicad.kernel.nondestructive import nd_fuse
-from aicad.kernel.op_guards import _box, _kernel_errors, _noise
+from aicad.kernel.op_guards import _box, kernel_errors, _noise
 from aicad.kernel.ops import moved
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.kernel.tighten import seat_on_cones
@@ -63,7 +63,7 @@ def _solids(feature: StepFile) -> list:
         raise _refuse(feature, "changed while the part was building; build again")
     if b"ISO-10303-21" not in data[:1024]:
         raise _refuse(feature, "is not a STEP file (it does not open with ISO-10303-21)")
-    with quiet(), _kernel_errors(feature, f"{feature.file} could not be read"):
+    with quiet(), kernel_errors(feature, f"{feature.file} could not be read"):
         reader = STEPControl_Reader()
         if reader.ReadFile(str(feature.full_path)) != IFSelect_RetDone:
             raise _refuse(feature, "could not be read: it is cut short or not valid STEP")
@@ -176,7 +176,7 @@ def _bores(shape) -> int:
 def step_solid(feature: StepFile, frame: Frame, notes: list | None) -> TaggedShape:
     """The file's solid placed on `frame`, its faces tagged; its `step-file` note in `notes`."""
     solids = _solids(feature)
-    with _kernel_errors(feature, f"{feature.file} could not be used"):
+    with kernel_errors(feature, f"{feature.file} could not be used"):
         shape = _sound(feature, _picked(feature, solids))
         plain = TaggedShape(shape, TagTable({FaceKey(f): frozenset() for f in faces_of(shape)}))
         shape = moved(plain, placement_transform(frame)).shape

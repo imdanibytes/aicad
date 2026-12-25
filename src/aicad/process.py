@@ -176,13 +176,6 @@ class Process:
       (`check_parts`), raising `bad-profile` for its process's own class settings (a mould, a board's grain).
     - `places`: the decimals its drawings print sizes to: a sawn or planed part to the millimetre, sheet metal to
       0.1mm, a machined part to 0.001mm (`kernel.drawing_auto.places_of`).
-    - `features`: the feature classes its kit adds, each `("module:Class", "module:function")`: the class, and the
-      kernel function that applies one, called as `(feature, body, datums, roles)` (`aicad.kernel.feature_apply`; its
-      helpers `face_set`, `local_frame` read the refs) and returning the new body. A class that subclasses a core
-      feature and is applied as it (a `Rib`, an `Extrude`) needs no entry. A feature class may also say how the core
-      reads the faces it makes: `DERIVED_ROLES`, the roles of its faces that are derived (no nominal frame:
-      `aicad.kernel.feature_apply`), and `KEEP_ENDS`, the roles whose faces' end edges a coplanar merge keeps
-      (`aicad.kernel.ops`: a flange's leg and bend).
     - `drawing`: `"module:function"` called as `(root, node, parent, bom, profile)` for every part on its drawing,
       whatever its process (`drawing_hooks`, `aicad.drawing.kernel.drawing`), giving `(notes, covered)`: the notes its
       sheet carries, none for a part the hook does not note (each hook says which: its own process's parts, a casting's
@@ -265,7 +258,6 @@ class Process:
     unframed: str = "printed"
     part_check: str | None = None
     places: int = 3  # the decimals its drawings print sizes to (drawings, round two: timber and wood 0, sheet 1)
-    features: tuple = ()
     drawing: str | None = None
     view: str | None = None
     exports: tuple = ()

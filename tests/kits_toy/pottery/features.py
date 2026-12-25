@@ -1,5 +1,5 @@
 """The pottery kit's feature: `FootRing`, the ring a pot stands on, added under a planar face (its base) and applied by
-the slipcast process's `features` hook (`tests.kits_toy.pottery.kernel.apply_foot`). Pure Python: never imports OCP or
+`tests.kits_toy.pottery.kernel.apply_foot`. Pure Python: never imports OCP or
 `aicad.kernel`."""
 from aicad.core.graph import Feature, ModelError, Ref
 from aicad.core.units import Quantity, positive
@@ -11,6 +11,7 @@ class FootRing(Feature):
     REFERENCE = "the ring a pot stands on, under its base: pottery.FootRing(self.pot.bottom, 60*mm, 6*mm, 4*mm)"
 
     ROLES = ("ring",)
+    applied_by = "tests.kits_toy.pottery.kernel:apply_foot"
     DERIVED_ROLES = frozenset(ROLES)
 
     def __init__(self, face: Ref, diameter: Quantity, width: Quantity, height: Quantity):

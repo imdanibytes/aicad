@@ -41,7 +41,7 @@ from aicad.kernel.faces import (
 from aicad.kernel.frames import Frame
 from aicad.kernel.history import propagate, shapes_of
 from aicad.kernel.nondestructive import section_of
-from aicad.kernel.op_guards import _kernel_errors, shape_or_raise
+from aicad.kernel.op_guards import kernel_errors, shape_or_raise
 from aicad.kernel.ruled_draft import _require_drafted, ruled_along, ruled_draft
 from aicad.kernel.tagged import KernelOpError, TaggedShape, drop_tilted_frames
 from aicad.refs.faceset import FaceSet
@@ -109,7 +109,7 @@ def split_faces(target: TaggedShape, faces: list[tuple[str, FaceSet]], plane: Fr
     `feature-failed`, never a silent result."""
     head = "split failed"
     labelled = _labelled(faces)
-    with _kernel_errors(feature, head):
+    with kernel_errors(feature, head):
         misses = [f"{at_label} misses {label} ({explain.explain_split_miss(key.face, plane)})"
                   for label, key in labelled if not _crossed(key.face, plane)]
         if misses:
@@ -461,7 +461,7 @@ def draft(target: TaggedShape, faces: list[tuple[str, FaceSet]], angle: float, n
         raise KernelOpError(feature, "a 0deg draft changes nothing", code="no-effect")
     labelled = _labelled(faces)
     n = neutral.n
-    with _kernel_errors(feature, head):
+    with kernel_errors(feature, head):
         sides: dict[FaceKey, float] = {}
         curved = [(label, key) for label, key in labelled if not is_planar(key.face)]
         for label, key in curved:

@@ -7,9 +7,10 @@ import pytest
 
 from aicad import Part
 from aicad import kit as registry
-from aicad.core.grow_types import Brief2D, GrowRules
+from aicad.core.grow_types import GrowRules
+from aicad.kits.grown.grown_types import Brief2D
 from aicad.core.units import deg, mm
-from aicad.grow.layout import layout
+from aicad.kits.grown.kernel.layout import layout
 from aicad.kit import Kit
 from aicad.materials import DENSITY_UNIT, Material, Value
 from aicad.process import Process, grow_plane, grow_rules_of, processes

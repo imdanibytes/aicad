@@ -13,23 +13,9 @@ import pytest
 from OCP.BRep import BRep_Tool
 from OCP.TopLoc import TopLoc_Location
 
-from aicad import (
-    Assembly,
-    Box,
-    Cut,
-    Cylinder,
-    Datum,
-    Grow,
-    Holes,
-    N,
-    Part,
-    Sketch,
-    Tool,
-    build,
-    build_file,
-    mm,
-    no_interference,
-)
+from aicad import (Assembly, Box, Cut, Cylinder, Datum, Holes, N, Part, Sketch, Tool, build, build_file, mm,
+                   no_interference)
+from aicad.kits.grown import Grow
 from aicad import _build as B
 from aicad.cache import BuildCache
 from aicad.kernel import evaluate as E
@@ -395,7 +381,8 @@ class GrownPair(Assembly):
 
 
 _GROWN_PAIR_SRC = """
-from aicad import Assembly, Datum, Grow, Holes, N, Part, Sketch, mm, no_interference
+from aicad import Assembly, Datum, Holes, N, Part, Sketch, mm, no_interference
+from aicad.kits.grown import Grow
 
 
 class GrownTab(Part):

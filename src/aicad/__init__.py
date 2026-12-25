@@ -40,7 +40,6 @@ _LAZY = {
                    "aicad.core.features"),
     **dict.fromkeys(("Spine",), "aicad.core.spine"),  # path sweeps: a sweep's 3D path
     **dict.fromkeys(("Skin",), "aicad.core.freeform"),  # organic shapes: a skin through rings, formulas, blobs
-    **dict.fromkeys(("Grow",), "aicad.core.grow"),  # grown bodies: a body laid out from its loads, drawn in a form
     **dict.fromkeys(("StepFile",), "aicad.step_file"),
     **dict.fromkeys(("Sketch",), "aicad.core.sketch"),
     **dict.fromkeys(("Thread",), "aicad.thread.feature"),
@@ -71,7 +70,7 @@ _LAZY = {
 
 __all__ = [
     "A", "Angle", "Assembly", "Auto", "BEARING_608", "Bearing", "Bolt", "Box", "BuildResult", "Built", "Chamfer", "CheckResult", "Choice", "Constrained", "build_variants", "variant", "Count", "Flag", "Combine", "Knit", "Offset", "Surface", "Thicken", "Trim", "Connector", "Contact", "Cut", "Cylinder",
-    "D_SHAFT_6", "Datum", "Detail", "Diagnostic", "Dim", "Draft", "Extrude", "Fillet", "Force", "Grow", "HelicalSweep", "Holes", "Hz", "Insert", "JACK_712A", "KEYSTONE_204", "KEYSTONE_209", "KEYSTONE_228", "KEYSTONE_238",
+    "D_SHAFT_6", "Datum", "Detail", "Diagnostic", "Dim", "Draft", "Extrude", "Fillet", "Force", "HelicalSweep", "Holes", "Hz", "Insert", "JACK_712A", "KEYSTONE_204", "KEYSTONE_209", "KEYSTONE_228", "KEYSTONE_238",
     "KEYSTONE_290", "KEYSTONE_291", "KEYSTONE_5240", "KEYSTONE_5241", "KEYSTONE_5250", "KEYSTONE_5251", "Length", "Layup", "Loft", "MPa", "M2", "M2_5", "M2_5_HEATSET", "M2_HEATSET", "M3", "M3_FLAT", "M3_HEATSET", "M4", "M4_FLAT", "M4_HEATSET", "M5", "M5_FLAT", "M6", "M6_FLAT", "M8", "M10", "M12", "Moved", "N", "Note", "PANEL_M8", "PANEL_M12", "Part",
     "PanelPart", "Pin", "Pose", "Power", "Pressure", "Relation", "Revolve", "SHAFT_1_4", "Section", "Shaft", "Shell", "Shift", "SignedLength", "Sketch", "Skin", "Spine", "Split", "Stack", "StepFile", "Sweep", "Thread", "Tolerance", "Tool", "Torque", "UNC1_4_20", "UNC3_8_16", "UNC6_32", "USB_C", "WOOD_10", "WOOD_10_PAN", "WOOD_12", "WOOD_12_PAN", "WOOD_6", "WOOD_6_PAN", "Wrap",
     "WOOD_8", "WOOD_8_PAN", "WoodScrew", "any_of", "apart", "attach", "ball_key", "bar", "build", "build_order", "buy", "centre_of_mass", "check", "clearance", "cards", "cm", "deg", "drill", "evaluate", "fit", "fits", "format_result", "g", "gap", "grid", "grip_ok", "grips_ok", "hex_key", "hole", "hypot", "inch",

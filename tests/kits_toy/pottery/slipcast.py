@@ -4,7 +4,7 @@
 
 Slip casting: liquid clay poured into a plaster mould, which draws water from it and builds a wall; the rest is poured
 out, the piece released, dried, and fired in a kiln, where it shrinks. The hooks it uses: `lints`/`lints_module`/
-`lint_infos` (`slip-wall`), `scopable` (so `allow(..., on=)` narrows it), `features` (`FootRing`), `drawing` (the
+`lint_infos` (`slip-wall`), `scopable` (so `allow(..., on=)` narrows it), `drawing` (the
 kiln note), `blank` (the BOM's words), `bom` (the slip to mix), `pack` (the fab pack's `slipcast.md`), `part_file`,
 `places` and `colour`; its settings section, `[slipcast]` (`settings.py`: the least wall, the shrinkage), read by
 its hooks through `profile.settings("slipcast")`."""
@@ -26,7 +26,6 @@ SLIPCAST = Process(
     "slipcast", "slip casting: clay slip poured into a plaster mould, drained, released and fired in a kiln",
     "slipcast", ("slip-wall",), lints_module=KERNEL, lint_infos=LINTS, scopable=("slip-wall",), part_file="step", places=1,
     colour="#C8A27A",  # a fired buff stoneware
-    features=(("tests.kits_toy.pottery.features:FootRing", f"{KERNEL}:apply_foot"),),
     drawing=f"{KERNEL}:drawing_notes", blank=f"{KERNEL}:blank", unframed="slip cast", bom=f"{KERNEL}:bom_rows",
     pack=KERNEL)
 

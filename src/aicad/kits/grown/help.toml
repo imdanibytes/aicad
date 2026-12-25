@@ -1,0 +1,9 @@
+# aicad kit help (aicad.help.kit_files): what aicad help, aicad help <name>, --find and the MCP resources read of this kit
+format = 1
+prefix = "grown"
+
+[[topic]]
+name = "grow"
+page = "aicad.kits.grown.help:grow_text"
+summary = "grown bodies: Grow's brief, the layout, forms, flat or flanged, each process's rules, grown_ok's reads"
+resource = "grown bodies: a part's body grown from its brief (space, keep, avoid, loads, supports), forms, flanged sections, the process's rules and grown_ok's reads (the text of aicad help grow)"

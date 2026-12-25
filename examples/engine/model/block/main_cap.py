@@ -42,7 +42,8 @@ iron's strength in compression used, the thrust taken by the register sides; the
 Drawn from the parting plane at x -width/2 (`pull_direction` +x: the pattern draws out along the crank's axis, the
 grown sides drafted by [cast] draft). As cast everywhere but where it meets something: the columns' faces (the joint
 face, the register sides and the bolt seats, drawn square: undrafted) and the bore, line bored with the block."""
-from aicad import M10, Datum, Extrude, Grow, Holes, Length, N, Part, Sketch, hole, mm
+from aicad import M10, Datum, Extrude, Holes, Length, N, Part, Sketch, hole, mm
+from aicad.kits.grown import Grow
 from model.block.dims import CAP_BOLT_Y, CAP_H, CAP_SEAT_Y
 from model.dims import BORE_FIT, GRADES, MAIN_BORE, PEAK_GAS_FORCE
 

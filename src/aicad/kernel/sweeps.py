@@ -57,7 +57,7 @@ from aicad.kernel.faces import (
 from aicad.kernel.frames import cap_frame, face_frame  # noqa: F401  (cap_frame: sweeps' public name for it)
 from aicad.kernel.history import shapes_of
 from aicad.kernel.ops import CONE_MIN_DR, _primitive_cone, _prism
-from aicad.kernel.op_guards import _kernel_errors, _require_positive, shape_or_raise
+from aicad.kernel.op_guards import kernel_errors, _require_positive, shape_or_raise
 from aicad.kernel.sketch import (  # noqa: F401  (closing_depth, check_sections: sweeps' public names for them)
     SketchFace, check_sections, closing_depth, sketch_face,
 )
@@ -145,7 +145,7 @@ def tapered_prism(
         err = KernelOpError(feature, head)
         raise err.explained(head, f"taper {taper:g}deg is too small for the kernel to tilt a face (the smallest is "
                                   f"{MIN_TAPER:.2g}deg); use 0deg or a larger taper")
-    with _kernel_errors(feature, head):
+    with kernel_errors(feature, head):
         n = tuple(direction * c for c in sf.frame.n)
         prism, roles = _prism(feature, sf, tuple(depth * c for c in n), index, head)
         if taper == 0:
@@ -366,7 +366,7 @@ def twisted_prism(feature: Hashable, sf: SketchFace, depth: float, twist: float,
     for a through cut)."""
     if head is None:
         head = f"extrude depth={depth:g}mm twist={twist:g}deg{' herringbone' if herringbone else ''} failed"
-    with _kernel_errors(feature, head):
+    with kernel_errors(feature, head):
         if herringbone:
             return _herringbone(feature, sf, depth, twist, index, head)
         op = _twist_sweep(feature, sf, depth, twist, head, direction)
@@ -467,7 +467,7 @@ def _tapered_circle(feature: Hashable, sf: SketchFace, depth: float, taper: floa
         raise err.explained(head, f"taper {taper:g}deg changes the radius by only {abs(dr):.2g}mm over "
                                   f"{depth:g}mm, too little for the kernel to make a cone; use 0deg or a larger taper")
     names = _Names(feature, head, "cone")
-    with _kernel_errors(feature, head):
+    with kernel_errors(feature, head):
         shape, roles = _primitive_cone(feature, sf, depth, taper, direction, index)
         for face in faces_of(shape):
             names.name(face, roles[FaceKey(face)])
@@ -555,7 +555,7 @@ def revolve(
     f = sf.frame
     point, direction = (f.point(offset, 0), f.v) if axis == "v" else (f.point(0, offset), f.u)
     line = gp_Ax1(gp_Pnt(*point), gp_Dir(*direction))
-    with _kernel_errors(feature, head):
+    with kernel_errors(feature, head):
         try:
             op = BRepPrimAPI_MakeRevol(sf.face, line, 2 * math.pi if angle == 360 else math.radians(angle))
             shape = shape_or_raise(op, feature, head)
@@ -749,7 +749,7 @@ def loft(feature: Hashable, sections: list[SketchFace], ruled: bool, *, keyed: b
         raise KernelOpError(feature, f"{head}: keyed sides need every section to have the edge keys {keys}")
     check_sections(feature, sections)
     ruled = ruled or len(sections) == 2
-    with _kernel_errors(feature, head):
+    with kernel_errors(feature, head):
         built = _aligned_circles(sections)
         wires, keys = _section_wires(feature, head, built, keyed)
         op = _thru(wires, ruled, keyed)
@@ -1302,7 +1302,7 @@ def sweep(feature: Hashable, spine_wire: TopoDS_Wire, sections: list[tuple[float
         listed = ", ".join(f"{len(s.edges)} at {at:g}mm" for at, s in sections)
         raise KernelOpError(feature, f"{head}: its sections have different numbers of edges ({listed}): a sweep "
                                      f"blends each section's edges into the next's, one to one")
-    with _kernel_errors(feature, head):
+    with kernel_errors(feature, head):
         if len(sections) == 1 or smooth:
             pieces = [(_pipe(spine_wire, sections, track, len(sections) > 1), sections[0][1])]
         else:

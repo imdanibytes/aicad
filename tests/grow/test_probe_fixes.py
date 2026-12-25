@@ -24,22 +24,24 @@ import shapely
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder
 
-from aicad import Datum, Grow, Holes, Length, N, Part, Sketch, build, mm
+from aicad import Datum, Holes, Length, N, Part, Sketch, build, mm
+from aicad.kits.grown import Grow
 from aicad.actions import ACTIONS, run
-from aicad.core.grow import GrowKeep
-from aicad.core.grow_types import Brief2D, GrownLoop, GrowRules, Region
-from aicad.grow import check_plane, draft_outline, forms_even
-from aicad.grow import flange as grow_flange
-from aicad.grow import form as grow_form
-from aicad.grow.draft_outline import _corners, split_at_keeps
-from aicad.grow.forms_even import _end_of, _snap_loop, _sweep
-from aicad.grow.symmetry import SymmetryMap
+from aicad.kits.grown.grow import GrowKeep
+from aicad.core.grow_types import GrowRules
+from aicad.kits.grown.grown_types import Brief2D, GrownLoop, Region
+from aicad.kits.grown.kernel import check_plane, draft_outline, forms_even
+from aicad.kits.grown.kernel import flange as grow_flange
+from aicad.kits.grown.kernel import form as grow_form
+from aicad.kits.grown.kernel.draft_outline import _corners, split_at_keeps
+from aicad.kits.grown.kernel.forms_even import _end_of, _snap_loop, _sweep
+from aicad.kits.grown.kernel.symmetry import SymmetryMap
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import is_valid, volume, volume_props
 from aicad.kernel.feature_apply import local_frame
 from aicad.kernel.frames import Frame
-from aicad.kernel.grow import apply
-from aicad.kernel.grow.draft import drafted
+from aicad.kits.grown.kernel import apply
+from aicad.kits.grown.kernel.draft import drafted
 from aicad.kernel.measure_expr import measure
 from aicad.kernel.ops import extrude
 from aicad.materials import DENSITY_UNIT, PROJECT, Material, Value
@@ -411,7 +413,7 @@ def test_cast_aluminium_is_built_in_with_its_sources():
 
 
 def test_the_grow_help_tells_stock_and_pin():
-    from aicad.help.grown_bodies import grow_text
+    from aicad.kits.grown.help import grow_text
 
     text = grow_text()
     for said in ("stock=", "Grow.pin(centre, r)", "grow-support-outside", "as built"):
@@ -482,7 +484,7 @@ def test_a_jog_in_a_fit_is_opened_over_its_two_arcs():
 def test_circles_made_to_touch_meet_when_rounding_leaves_them_a_hair_apart(miss):
     # the engine's front cam cap on GitHub's runners: its fillet's far circle, made to touch the bore's (`_centres`),
     # missed it by a rounding there and the drafted sides "did not meet"
-    from aicad.grow.draft_outline import _crossings
+    from aicad.kits.grown.kernel.draft_outline import _crossings
 
     big = ("C", np.array([0.0, 0.0]), 12.831646233636132)
     centre = np.array([13.95116302, 1.16835377])
@@ -496,7 +498,7 @@ def test_circles_made_to_touch_meet_when_rounding_leaves_them_a_hair_apart(miss)
 
 
 def test_circles_or_a_line_clear_of_a_circle_do_not_meet():
-    from aicad.grow.draft_outline import _crossings
+    from aicad.kits.grown.kernel.draft_outline import _crossings
 
     big = ("C", np.array([0.0, 0.0]), 10.0)
     assert _crossings(big, ("C", np.array([12.0, 0.0]), 1.0)) == []
@@ -510,7 +512,7 @@ def test_a_drafted_fillet_gives_way_to_the_machined_side_it_runs_into(nudge, mir
     """A fillet's far circle overlaps the machined side it touches, crossing it as far before the join as after: the
     far outline takes the crossing on the fillet, so the machined side stays whole. Taking the nearer of the two was a
     tie the last bit decided: the main cap drew one of two outlines, by machine (its machined ring and fillet)."""
-    from aicad.grow.draft_outline import _joins
+    from aicad.kits.grown.kernel.draft_outline import _joins
 
     big, r, d = 32.0, 6.0, 0.35
     if line:   # the machined side is the x axis, its body below

@@ -52,14 +52,15 @@ from shapely.ops import unary_union
 
 from aicad.analysis.kernel.backbone_reader import material_at
 from aicad.check_run import covering
-from aicad.core.grow import Grow
-from aicad.core.grow_types import Brief2D, GrowRules, Layout, Region
-from aicad.grow import check_plane, flange
-from aicad.grow.form import FIT, region_polygon, taper_allowance
-from aicad.grow.symmetry import _parse_fixes
+from aicad.kits.grown.grow import Grow
+from aicad.core.grow_types import GrowRules
+from aicad.kits.grown.grown_types import Brief2D, Layout, Region
+from aicad.kits.grown.kernel import check_plane, flange
+from aicad.kits.grown.kernel.form import FIT, region_polygon, taper_allowance
+from aicad.kits.grown.kernel.symmetry import _parse_fixes
 from aicad.kernel.faces import bounds, faces_of, exact_volume
 from aicad.kernel.frames import Frame
-from aicad.kernel.grow.apply import (
+from aicad.kits.grown.kernel.apply import (
     Grown,
     grown,
     grown_how,
@@ -458,7 +459,7 @@ def _at_temperature(g: Grown, part, profile) -> Grown:
 
 
 def run_grown_ok(node, decl, call):
-    """`GrownOk`'s measurer (`aicad.checks.Measured`): the `Grow` solved as built (`kernel.grow.apply.grown`, from
+    """`GrownOk`'s measurer (`aicad.checks.Measured`): the `Grow` solved as built (`kits.grown.kernel.apply.grown`, from
     its cache), read back (`read`), and judged against its margin."""
     feature = decl.grow
     g = _at_temperature(built_grown(node, feature, call.profile), node.part, call.profile)
@@ -597,11 +598,23 @@ def density_of(node, profile) -> float | None:
     return found.value if found is not None else None
 
 
-def how_of(node, feature) -> dict | None:
-    """Inspect's `grown` for a feature of the built part `node`: `grown_how` of a `Grow` (its mass the part's body as
-    built), else None. Read under the active profile: inspect's is the build's, so a project's materials hold."""
-    if not isinstance(feature, Grow):
-        return None
+def how_of(node, feature: Grow) -> dict:
+    """`grown_how` of a `Grow` of the built part `node`, its mass the part's body as built. Read under the active
+    profile: inspect's is the build's, so a project's materials hold."""
     profile = active_profile()
     built = exact_volume(node.local_body.shape) if node.local_body is not None else None
     return grown_how(built_grown(node, feature, profile), density_of(node, profile), built)
+
+
+def inspected(node, feature: Grow) -> dict:
+    """What `aicad inspect` adds for a `Grow` (`Grow.inspected_by`): `grown` (`how_of`) and its `lines`, its form and
+    size against its envelope, then each member."""
+    grown = how_of(node, feature)
+    size = (f"{grown['mass']} against the envelope's {grown['envelope_mass']}" if "mass" in grown
+            else f"{grown['volume']:g}mm3 against the envelope's {grown['envelope_volume']:g}mm3")
+    lines = [f"  grown  {grown['form']}, {len(grown['members'])} members, {size}"]
+    for k, m in enumerate(grown["members"]):
+        kind = "tension" if m["force"] > 0 else "compression"
+        lines.append(f"    member {k}  ({m['from'][0]:g}, {m['from'][1]:g}) to ({m['to'][0]:g}, {m['to'][1]:g})  "
+                     f"{kind} {abs(m['force']):g}N  {m['width']:g}mm wide")
+    return {"grown": grown, "lines": lines}

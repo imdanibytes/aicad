@@ -1,15 +1,15 @@
 """The core's forms drawn from the evened outline (grown bodies spec §5c item 3), and the brief's holes drawn exact
 (§5b item 4). Pure numerics (numpy, scipy, shapely): never imports OCP.
 
-Each form first draws its region as `aicad.grow.form` does (the members' union, closed, opened, clipped to the
-space, its openings ruled), then `even`s it (`aicad.grow.even`: the free edges moved until the stress along them is
+Each form first draws its region as `aicad.kits.grown.kernel.form` does (the members' union, closed, opened, clipped to the
+space, its openings ruled), then `even`s it (`aicad.kits.grown.kernel.even`: the free edges moved until the stress along them is
 even, the keeps, the holes, the avoids and the space's limit fixed, the brief's symmetry kept), then fits its outline
 in its own way. Under a taper the far face is evened (the thinnest section, the one `grown_ok` reads) and the near
 face drawn `thickness · tan(taper)` outside it (mitred, the erosion's inverse); soft's and smooth's evened outline is
 then opened and closed to the form's own radii (`_tidy`), so the mesh's ripples where a free edge meets a fixed one
 go:
 
-- **soft**: each free run of the evened outline fitted with tangent-continuous lines and arcs (`aicad.grow.biarc`),
+- **soft**: each free run of the evened outline fitted with tangent-continuous lines and arcs (`aicad.kits.grown.kernel.biarc`),
   each run on the space's, an avoid's or a keep's outline fitted exact as before (`form._fit_open`); a free run joins
   a forced one tangent where the evened outline already meets it within `JOIN_DEG`, else at the corner it makes. So
   the outline is straight or smoothly curving, a corner only where the free edge meets a fixed face at an angle;
@@ -36,17 +36,11 @@ from shapely.geometry import LineString, Polygon
 from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
-from aicad.core.grow_types import (
-    Brief2D,
-    GrowError,
-    GrownLoop,
-    GrowRules,
-    Layout,
-    Region,
-)
-from aicad.grow import biarc, draft_outline
-from aicad.grow import even as grow_even
-from aicad.grow import form as F
+from aicad.core.grow_types import GrowRules
+from aicad.kits.grown.grown_types import Brief2D, GrowError, GrownLoop, Layout, Region
+from aicad.kits.grown.kernel import biarc, draft_outline
+from aicad.kits.grown.kernel import even as grow_even
+from aicad.kits.grown.kernel import form as F
 
 ROUNDS = 80          # evening's rounds for a form
 JOIN_DEG = 30.0      # a free run meeting a forced one within this is joined to it tangent

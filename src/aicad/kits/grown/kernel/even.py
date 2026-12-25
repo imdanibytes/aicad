@@ -65,10 +65,11 @@ from scipy.spatial import cKDTree
 from shapely.geometry import Point, Polygon
 from shapely.ops import unary_union
 
-from aicad.core.grow_types import Brief2D, GrowError, GrowRules
-from aicad.grow import flange, plane_fe
-from aicad.grow.layout import _geometry, brief_symmetry
-from aicad.grow.symmetry import Symmetry
+from aicad.core.grow_types import GrowRules
+from aicad.kits.grown.grown_types import Brief2D, GrowError
+from aicad.kits.grown.kernel import flange, plane_fe
+from aicad.kits.grown.kernel.layout import _geometry, brief_symmetry
+from aicad.kits.grown.kernel.symmetry import Symmetry
 
 ON = 0.02           # mm: a point this near the space's limit, an avoid, a keep or fixed geometry is on it (fixed)
 BAND = 3.0          # x h: free points this near a fixed one are moved but not measured
@@ -196,7 +197,7 @@ def evening(region_polygon, brief: Brief2D, rules: GrowRules, *, fixed=(), symme
     (none kept), or a `Symmetry` or its maps; `h` the mesh's edge size (default `plane_fe`'s for the input), `step`
     the largest move a round (default h); `tol` the spread to stop at; `max_iter` the rounds. `flanged`: a flanged
     section's `Flanged` (None flat; `form.draw(flanged=)` passes its own down through the evened forms): each round solved as that section, its pockets made afresh
-    from the round's outline (`aicad.grow.flange`), so the stress evened is the rims' (spec §5d). Raises GrowError
+    from the round's outline (`aicad.kits.grown.kernel.flange`), so the stress evened is the rims' (spec §5d). Raises GrowError
     where the input cannot be solved."""
     poly = plane_fe.as_region(region_polygon)
     h = float(h) if h is not None else flange.mesh_h(poly, flanged)

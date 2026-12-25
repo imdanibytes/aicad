@@ -48,10 +48,8 @@ from aicad.core.boolean import Cut, Meeting
 from aicad.core.datums import Datum, DatumPattern
 from aicad.core.features import Extrude, Hole, Holes, Loft, Revolve, Shell, Split, Sweep, _EdgeFeature
 from aicad.core.graph import Feature, FeatureInstance, Ref, SelectorRef, role_listing
-from aicad.core.grow import Grow
 from aicad.core.part import Part, PartPattern, Port
-from aicad.step_file import StepFile
-from aicad.errors import AicadError
+from aicad.errors import AicadError, UnknownRoleError
 from aicad.tree import part_state
 
 __all__ = ["UnknownPathError", "resolve", "resolve_from_root", "role_listing", "valid_paths"]
@@ -268,16 +266,15 @@ def _role(root: Part, feature: Feature, index: int | None, segment: Segment) -> 
         raise _NotThere(f"{owner} has no face {name!r} (faces: {role_listing(feature)})")
     if bracket is None:
         return getattr(feature, name) if isinstance(feature, Split) else Ref(feature, name, index=index)
-    if isinstance(feature, Grow) and name in ("keep", "side"):
-        return _grow_role(feature, name, bracket, index, owner)
-    if isinstance(feature, StepFile) and name == "faces":
-        if bracket not in feature.points:
-            raise _NotThere(f"{owner}.faces has no {bracket!r} (named faces: {', '.join(feature.points) or 'none'})")
-        return feature.faces[bracket]
+    try:
+        keyed = feature.role_ref(name, bracket)
+    except UnknownRoleError as err:
+        raise _NotThere(err.message) from err
+    if keyed is not None:
+        return keyed
     if name != "side" or not isinstance(feature, (Extrude, Revolve, Loft, Sweep)):
         raise _NotThere(f"{owner}.{name} takes no [...]: a key names one face of an Extrude's, Revolve's, Loft's or "
-                        f"Sweep's side (side[+u]), or a Grow's keep[i] or side[k]; {owner}.{name} names all its "
-                        "faces")
+                        f"Sweep's side (side[+u]); {owner}.{name} names all its faces")
     if isinstance(feature, (Loft, Sweep)) and not feature.keyed:
         raise _NotThere(f"{owner}.side has no key {bracket!r}: its sections have different keys, so its sides are "
                         "only side")
@@ -290,19 +287,6 @@ def _role(root: Part, feature: Feature, index: int | None, segment: Segment) -> 
     if key is None:
         raise _NotThere(f"{owner}.side has no key {bracket!r} (keys: {', '.join(map(str, keys))})")
     return Ref(feature, "side", key=key, index=index)
-
-
-def _grow_role(feature: Grow, name: str, bracket: str, index: int | None, owner: str) -> Ref:
-    """A `Grow`'s keyed face: `keep[i]` (the side faces on keep i's outline) or `side[k]` (region segment k's face,
-    as its lints and `query` print it)."""
-    n = len(feature.keeps)
-    if not re.fullmatch(r"\d+", bracket.strip()):
-        raise _NotThere(f"{owner}.{name}[...] takes a whole number, as in {owner}.{name}[0], got {bracket!r}")
-    k = int(bracket)
-    if name == "keep" and k >= n:
-        raise _NotThere(f"{owner}.keep has {n} keep{'s' if n != 1 else ''}"
-                        + (f": keep[0] to keep[{n - 1}]" if n else " (keep=[])") + f", not keep[{k}]")
-    return Ref(feature, name, key=k, index=index)
 
 
 def _parse_all(text: str) -> list[Segment]:

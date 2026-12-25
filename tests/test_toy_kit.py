@@ -137,7 +137,7 @@ def test_its_process_is_gone_once_its_block_ends():
 
 
 def test_its_feature(pots):
-    """A `FootRing` under the pot's base, applied by the process's `features` hook: the ring's faces carry its role,
+    """A `FootRing` under the pot's base, applied by its class's `applied_by`: the ring's faces carry its role,
     and the body gains the annulus's volume."""
     from aicad.kernel.faces import volume
 

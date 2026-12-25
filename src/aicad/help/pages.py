@@ -503,10 +503,6 @@ _CORE_TOPICS = (
      "part traits: what a part is to the engineering checks (rail, carriage, foot, ...), for parts of your own",
      ("part traits: what a part is to the engineering checks (rail, carriage, foot, ...), for parts of your own "
       "(aicad help traits)")),
-    ("grow", "aicad.help.grown_bodies:grow_text",
-     "grown bodies: Grow's brief, the layout, forms, flat or flanged, each process's rules, grown_ok's reads",
-     ("grown bodies: a part's body grown from its brief (space, keep, avoid, loads, supports), forms, flanged "
-      "sections, the process's rules and grown_ok's reads (the text of aicad help grow)")),
     ("analyses", "aicad.analysis.help:analyses_text",
      "the analysis layer: its facets, their writers and fallbacks, the checks that read them, and the kits",
      ("the analysis layer: facets (temperature, modulus), their writers and fallbacks, and the checks that read them "

@@ -1,4 +1,4 @@
-"""Flanged sections (grown bodies spec §5d): a web with full-thickness rims along its edges, `aicad.grow.flange`,
+"""Flanged sections (grown bodies spec §5d): a web with full-thickness rims along its edges, `aicad.kits.grown.kernel.flange`,
 `plane_fe.solve(web=)`, `Grow(section=)`, the process's default, the pocketed solid and `grown_ok`'s web and rims.
 
 - The plane-stress solve with each element at its own thickness reads a cantilever's bending as beam theory does: an
@@ -20,10 +20,12 @@ import numpy as np
 import pytest
 from shapely.geometry import Polygon, box
 
-from aicad import Datum, Grow, N, Sketch, mm
-from aicad.core.grow_types import Brief2D, Flanged, GrowRules
+from aicad import Datum, N, Sketch, mm
+from aicad.kits.grown import Grow
+from aicad.core.grow_types import GrowRules
+from aicad.kits.grown.grown_types import Brief2D, Flanged
 from aicad.errors import AicadError
-from aicad.grow import check_plane, flange, plane_fe
+from aicad.kits.grown.kernel import check_plane, flange, plane_fe
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import is_valid, volume
 from aicad.kernel.measure import run_checks
@@ -192,7 +194,7 @@ def caps():
 
 
 def test_a_flanged_cap_is_one_solid_with_its_pockets_lighter_than_its_flat_twin(caps):
-    from aicad.kernel.grow.apply import volumes
+    from aicad.kits.grown.kernel.apply import volumes
 
     flanged, flat = caps
     g = _grown(flanged)
@@ -219,7 +221,7 @@ def test_a_web_too_thin_fails_naming_the_web(caps):
     """Half the sized web (4mm of 8mm) keeps its pockets and is overstressed (its margin about 2.5). Much thinner, the
     pockets run so deep that their drafted walls widen `radius` past the room between the rims: none is left and
     the section reads flat."""
-    from aicad.kernel.grow.check import far_section
+    from aicad.kits.grown.kernel.check import far_section
 
     g = _grown(caps[0])
     thin = dataclasses.replace(g.flanged, web=g.flanged.web / 2)
@@ -261,7 +263,7 @@ def test_flanged_grown_ok_reads_exact_volume_and_leaves_shared_body_unchanged(ca
     from aicad.cache import BuildCache
     from aicad.kernel import serialize as S
     from aicad.kernel.faces import faces_of, volume_props
-    from aicad.kernel.grow.check import density_of, how_of
+    from aicad.kits.grown.kernel.check import density_of, how_of
 
     class Pair(Assembly):
         def build(self):

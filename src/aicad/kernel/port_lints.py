@@ -45,7 +45,7 @@ from aicad.kernel.faces import plane_normal
 from aicad.kernel.faces import exact_volume
 from aicad.kernel.lint_common import Vec, _EPS, _basis, _placed, tight_bounds, into_axis, _unit, walk
 from aicad.kernel.nondestructive import nd_common, nd_fuse
-from aicad.kernel.op_guards import _kernel_errors
+from aicad.kernel.op_guards import kernel_errors
 from aicad.kernel.op_guards import _noise
 from aicad.process import processes
 from aicad.process import print_direction_of
@@ -663,7 +663,7 @@ def _standing_area(shape, u: Vec, v: Vec, n: Vec, lo, hi, w0: float, feature, so
             slab = nd_common(slab, clip).Shape()
         if not solids:
             return _overlap(shape, slab, feature) / _SLAB
-        with _kernel_errors(feature, f"{feature}: measuring what overlaps the port's face failed"):
+        with kernel_errors(feature, f"{feature}: measuring what overlaps the port's face failed"):
             common = nd_common(shape, slab).Shape()
         if not faces_of(common):
             return 0.0
@@ -679,7 +679,7 @@ def _standing_area(shape, u: Vec, v: Vec, n: Vec, lo, hi, w0: float, feature, so
 
 def _overlap(a, b, feature) -> float:
     """vol(a ∩ b) of two placed bodies."""
-    with _kernel_errors(feature, f"{feature}: measuring what overlaps the port's face failed"):
+    with kernel_errors(feature, f"{feature}: measuring what overlaps the port's face failed"):
         common = nd_common(a, b).Shape()
         return exact_volume(common) if faces_of(common) else 0.0
 
@@ -1125,14 +1125,14 @@ def _between(faces: list, qfaces: list, n: Vec, gap: float, feature):
         rise = BRepPrimAPI_MakePrism(face, up).Shape()
         for qface in qfaces:
             fall = BRepPrimAPI_MakePrism(qface, down).Shape()
-            with _kernel_errors(feature, f"{feature}: measuring what overlaps the port's face failed"):
+            with kernel_errors(feature, f"{feature}: measuring what overlaps the port's face failed"):
                 common = nd_common(rise, fall).Shape()
             if not faces_of(common):
                 continue
             if out is None:
                 out = common
             else:
-                with _kernel_errors(feature, f"{feature}: measuring what overlaps the port's face failed"):
+                with kernel_errors(feature, f"{feature}: measuring what overlaps the port's face failed"):
                     out = nd_fuse(out, common).Shape()
     return out
 
@@ -1312,7 +1312,7 @@ def _opening(asm: Built, tool: Built, profile: Profile) -> list[Diagnostic]:
     loc = into_axis(a, _basis(a)[0])
     seat_w = _dot(seat, a)
     diags, hit = [], set()
-    with _kernel_errors(part, f"{part.path}: sweeping the tool along its approach failed"):
+    with kernel_errors(part, f"{part.path}: sweeping the tool along its approach failed"):
         swept = _swept(shape, tuple(c * reach for c in a))
         for node in others:
             common = nd_common(swept, node.body.shape).Shape()

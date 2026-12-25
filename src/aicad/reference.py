@@ -26,7 +26,6 @@ from aicad.core.features import (
 from aicad.core.flats import WrenchFlats
 from aicad.core.freeform import Skin
 from aicad.core.graph import Feature
-from aicad.core.grow import Grow
 from aicad.core.multibody import Combine, Knit, Offset, Surface, Thicken, Trim
 from aicad.core.placement import AXIS_NAMES, Placeable, axis_frame
 from aicad.core.sketch import Sketch
@@ -38,7 +37,7 @@ from aicad.thread.feature import Thread
 # The core's public features, in the order the reference lists them (`tests/test_reference.py` checks
 # that every feature `aicad` exports is here); a kit's follow (`kit_features`).
 FEATURES: tuple[type[Feature], ...] = (Extrude, Box, Cylinder, Revolve, Loft, Sweep, Skin, HelicalSweep, Thread,
-                                        Holes, Fillet, Chamfer, Shell, Split, Draft, Wrap, WrenchFlats, Grow,
+                                        Holes, Fillet, Chamfer, Shell, Split, Draft, Wrap, WrenchFlats,
                                         StepFile, Surface, Offset, Trim, Thicken, Knit, Combine)
 
 
@@ -92,18 +91,6 @@ METHODS = {
                "faces[\"pad\"], by its centre as aicad query FILE \"faces(bracket)\" prints it or a point on it; "
                "shape only: checks that read features (hole depth and thread, screw_fits, drawing dimensions) see only "
                "what is added after it (info step-file); a file with no usable solid is bad-step-file"),
-    Grow: ("a body grown from its brief in a plane (Datum.frame or a face): space a Sketch placed .at(u, v) it may "
-           "fill; keep=[Grow.boss((u, v), sketch), Grow.ring((u, v), inner=, wall=, span=(a0, a1))] regions it must "
-           "hold; avoid=[sketches] it stays out of; loads=[Grow.force(at, (fu, fv)), Grow.bearing(centre, r, total, "
-           "toward=(du, dv)), Grow.pressure([p0, p1, ...], p)] or a list of such cases; supports=[Grow.fixed(at), "
-           "Grow.guided(at, \"u\" or \"v\"), Grow.contact(at, \"+u\" ... \"-v\") (one-sided: a seat or "
-           "register that only pushes)]; at is (u, v) or a port (its load= within 10deg of the force, else "
-           "grow-load-direction); members laid out as a truss sized to margin= over the process's allowables "
-           "(aicad.process.grow_rules_of), drawn form=\"soft\", \"boxy\" or \"smooth\" (None: soft) and swept "
-           "thickness along the plane's n, its sides drafted by the process's taper; min_member= and round= override "
-           "the process's; grown_ok checks it, each member's section read from the built body (holes and cuts "
-           "after it included) and the frame re-solved, strength and buckling along each member's line; inspect "
-           "shows its members and mass against its envelope's; never a pattern"),
     WrenchFlats: ("af: the width across flats, one of ISO 272's (or a size ISO 3318 makes a spanner for); flats=2 "
                   "(two opposite) or 6 (a hex); cut across the round about the placement's n (.on(face), .at(x, y, z), "
                   "unplaced the owner's origin along +z), length along +n, the first flat facing +u turned angle; an af "

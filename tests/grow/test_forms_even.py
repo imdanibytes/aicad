@@ -1,5 +1,5 @@
 """The forms drawn from the evened outline (grown bodies spec §5c item 3) and holes as interfaces (§5b item 4),
-`aicad.grow.forms_even` and `grown_ok`'s plane-stress read (`aicad.grow.check_plane`).
+`aicad.kits.grown.kernel.forms_even` and `grown_ok`'s plane-stress read (`aicad.kits.grown.kernel.check_plane`).
 
 - A stated hole's bore and ring come out as exact circles through every form, evened or not: its bore one loop of
   arcs on the hole's circle, its ring whole round it, read round and at its wall.
@@ -15,10 +15,11 @@ import numpy as np
 import pytest
 from shapely.geometry import Point, Polygon
 
-from aicad.core.grow_types import Brief2D, GrowRules
-from aicad.grow import check_plane, form
-from aicad.grow.draft_outline import _ends
-from aicad.grow.layout import layout
+from aicad.core.grow_types import GrowRules
+from aicad.kits.grown.grown_types import Brief2D
+from aicad.kits.grown.kernel import check_plane, form
+from aicad.kits.grown.kernel.draft_outline import _ends
+from aicad.kits.grown.kernel.layout import layout
 from tests.grow.test_even import IRON, arch_brief
 
 FORMS = ("soft", "boxy", "smooth")
@@ -162,7 +163,7 @@ def test_the_evened_main_cap_draws_the_same_under_another_machines_last_bits(mai
     """#64: the evened outline's last bits move with the platform's BLAS (the solve's), about 1e-12mm; the soft body
     drawn from it must move by as little, not by a micron (the booleans' crumbs, two vertices 1e-5mm apart whose edge
     the noise turns, swung the fit's points by 1e-3mm and the cap's read web buckling by 8e-5 on GitHub's runners)."""
-    from aicad.grow import even as grow_even
+    from aicad.kits.grown.kernel import even as grow_even
 
     brief, lay = main_cap
     exact = form.draw(lay, brief, GREY, "soft")

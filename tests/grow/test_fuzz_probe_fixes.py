@@ -1,4 +1,4 @@
-"""Fuzz the grown bodies after-probe's fixes: a stated hole's ring (`kernel.grow.apply.hole_ring`) holds its wall at the
+"""Fuzz the grown bodies after-probe's fixes: a stated hole's ring (`kits.grown.kernel.apply.hole_ring`) holds its wall at the
 thinnest, after the taper, from the finished bore whatever its stock; a run of arcs on a circle is read the way round
 it goes (`grow.forms_even._sweep`), however far it runs; a keep's corners (`grow.draft_outline._corners`) are its
 outline's turns, never a sampled circle's. `ci` profile in the suite; `--hypothesis-profile=fuzz` for the long run."""
@@ -8,10 +8,10 @@ import numpy as np
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad.core.grow import GrowKeep
-from aicad.grow.draft_outline import _corners
-from aicad.grow.forms_even import _sweep
-from aicad.kernel.grow.apply import hole_ring
+from aicad.kits.grown.grow import GrowKeep
+from aicad.kits.grown.kernel.draft_outline import _corners
+from aicad.kits.grown.kernel.forms_even import _sweep
+from aicad.kits.grown.kernel.apply import hole_ring
 
 
 @given(r=st.floats(1.0, 30.0), stock_f=st.floats(0.0, 0.9), wall=st.floats(1.0, 15.0), taper=st.floats(0.0, 1.0),

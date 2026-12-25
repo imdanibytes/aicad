@@ -4,7 +4,8 @@ import contextlib
 
 import pytest
 
-from aicad import Assembly, Box, Datum, Grow, N, Part, Sketch, mm
+from aicad import Assembly, Box, Datum, N, Part, Sketch, mm
+from aicad.kits.grown import Grow
 from aicad.cache import BuildCache, inherited, key_material, part_key, profile_reads
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import evaluate

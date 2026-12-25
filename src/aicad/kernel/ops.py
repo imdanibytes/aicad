@@ -36,7 +36,7 @@ from aicad.kernel.tighten import seat_on_cones
 from aicad.refs.tags import Tag, TagTable
 from .op_guards import (
     Vec, _box, _common_volume, _earlier_meeting, _explained, _instance_effects,
-    _kernel_errors, _new, _no_effect, _noise, _note_tool, _require_each_effect, _require_positive, _require_sound,
+    kernel_errors, _new, _no_effect, _noise, _note_tool, _require_each_effect, _require_positive, _require_sound,
     _require_within, shape_or_raise, _tool_volumes, cut, kernel_faults_of,
 )
 from .blend_ops import _PIECE_ROLES
@@ -88,7 +88,7 @@ def cylinder(
     "side"), `bottom_role` (the end at `at`), `top_role`; a role of None
     leaves that face untagged (a hole tool's ends)."""
     _require_positive(feature, r=r, h=h)
-    with _kernel_errors(feature, "cylinder failed"):
+    with kernel_errors(feature, "cylinder failed"):
         shape = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*at), gp_Dir(*axis)), r, h).Shape()
         roles = {}
         for face in faces_of(shape):
@@ -286,7 +286,7 @@ def _fuse_tools(group: list[TaggedShape], feature: Hashable) -> TaggedShape:
     table starts with no history, as a compound's would."""
     if len(group) == 1:
         return group[0]
-    with _kernel_errors(feature, "fusing overlapping tools failed"):
+    with kernel_errors(feature, "fusing overlapping tools failed"):
         op = nd_fuse(*(tool.shape for tool in group))
         shape = shape_or_raise(op, feature, "fusing overlapping tools failed", build=False, check=False)
         table = TagTable()
@@ -460,7 +460,7 @@ def extrude(feature: Hashable, sf: SketchFace, depth: float, *, index: int | Non
                 depth, taper):
             return sweeps.tapered_prism(feature, sf, depth, taper, index=index)
     head = f"extrude depth={depth:g}mm failed"
-    with _instance_named(feature, index), _kernel_errors(feature, head):
+    with _instance_named(feature, index), kernel_errors(feature, head):
         if sf.primitive is not None:
             shape, roles = _primitive_prism(feature, sf, depth, index)
         else:
@@ -506,7 +506,7 @@ def _through_reach(target: TaggedShape, face: SketchFace, taper: float, feature:
     if taper < 0 or whole <= 0:
         return whole
     length = whole + 1.0  # past the body's far side, however far the sketch plane lies from it
-    with _kernel_errors(feature, "extrude cut through failed"):
+    with kernel_errors(feature, "extrude cut through failed"):
         prism, _ = _prism(feature, face, tuple(-length * c for c in face.frame.n), None, "extrude cut through failed")
         try:
             under = _footprint_common(target.shape, prism)
@@ -557,7 +557,7 @@ def _cut_tool(face: SketchFace, depth: float | None, length: float | None, taper
             return sweeps.twisted_prism(feature, face, length, twist, index=index, direction=-1,
                                         head=f"{head} (twist={twist:g}deg)")
         if not taper:
-            with _kernel_errors(feature, head):
+            with kernel_errors(feature, head):
                 shape, roles = _prism(feature, face, tuple(-length * c for c in face.frame.n), index, head)
             return TaggedShape(shape, _prism_table(shape, roles))
         from aicad.kernel import sweeps  # sweeps builds on this module
@@ -820,7 +820,7 @@ def _deeper(target: TaggedShape, pockets, feature: Hashable, walled: dict, floor
         face, i = pockets[n]
         down = _down(face)
         long = _reach_below(target.shape, face.frame) + 1.0
-        with _instance_named(feature, i), _kernel_errors(feature, "extrude cut through failed"):
+        with _instance_named(feature, i), kernel_errors(feature, "extrude cut through failed"):
             prism, _ = _prism(feature, face, tuple(long * c for c in down), None, "extrude cut through failed")
         far = walls.piece_reach(target.shape, prism, face.frame.origin, down, wall.depth)
         if far is None or far <= wall.depth + 1e-6:
@@ -938,7 +938,7 @@ def fuse(a: TaggedShape, b: "TaggedShape | list[TaggedShape]", feature: Hashable
     feature, what)`, when given, guards the result in place of
     `_require_sound` (the helical guard's, G2a)."""
     tools = b if isinstance(b, list) else [b]
-    with _kernel_errors(feature, "boolean fuse failed"):
+    with kernel_errors(feature, "boolean fuse failed"):
         pave = intersected(a.shape, tools[0].shape) if len(tools) == 1 else None
         op = nd_fuse(a.shape, *(tool.shape for tool in tools), pave=pave)
         shape = shape_or_raise(op, feature, "boolean fuse failed", build=False, kind="fuse")
@@ -1023,7 +1023,7 @@ def _kept_edges(table: TagTable, shape) -> list[TopoDS_Edge]:
 
 @lru_cache(maxsize=None)
 def _class_roles(kind: type, name: str) -> frozenset:
-    """The roles a feature class names under `name` (`DERIVED_ROLES`, `KEEP_ENDS`: `aicad.process.Process.features`),
+    """The roles a feature class names under `name` (`DERIVED_ROLES`, `KEEP_ENDS`: `aicad.core.graph.Feature`),
     read up its bases (a `Hem` is a `Flange`); none for a class that names none."""
     for cls in kind.__mro__:
         if name in vars(cls):
@@ -1101,7 +1101,7 @@ def _cut(body: TaggedShape, shapes: list, tags: list[Tag]) -> tuple[TaggedShape,
     feature = tags[0].feature
     tools = [tagged_tool(s, t) for s, t in zip(shapes, tags)]
     before = body.shape
-    with _kernel_errors(feature, "boolean cut failed"):
+    with kernel_errors(feature, "boolean cut failed"):
         volumes = _tool_volumes(tools)
         effects = _instance_effects(before, tools, "cut", volumes)
         for n, tool in enumerate(tools):  # each tool removes something, as applied in list order

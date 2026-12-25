@@ -26,7 +26,7 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 
 ENTRY = "OCCT-780"
-GUARD = "kernel/grow/draft.py `drafted` (its own ruled sides, which could go back to DraftAngle)"
+GUARD = "kits/grown/kernel/draft.py `drafted` (its own ruled sides, which could go back to DraftAngle)"
 TAPER = 1.0
 
 OUTLINE = (

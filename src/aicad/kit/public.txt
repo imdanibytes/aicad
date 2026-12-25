@@ -20,6 +20,7 @@ aicad.core.part_joints
 aicad.core.placement
 aicad.core.relations
 aicad.core.sketch
+aicad.core.sketch_path
 aicad.core.thing
 aicad.core.units
 aicad.core.vec
@@ -110,6 +111,7 @@ aicad.kernel.evaluate
 aicad.kernel.export
 aicad.kernel.face_place
 aicad.kernel.faces
+aicad.kernel.feature_apply
 aicad.kernel.fields
 aicad.kernel.flexible_body
 aicad.kernel.frame_model
@@ -135,6 +137,7 @@ aicad.kernel.op_guards
 aicad.kernel.ops
 aicad.kernel.pmi
 aicad.kernel.related
+aicad.kernel.serialize
 aicad.kernel.sketch
 aicad.kernel.solve_store
 aicad.kernel.tagged

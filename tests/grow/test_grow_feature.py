@@ -5,27 +5,15 @@ import math
 
 import pytest
 
-from aicad import (
-    Datum,
-    Extrude,
-    Fillet,
-    Grow,
-    Holes,
-    Length,
-    Part,
-    Sketch,
-    deg,
-    kN,
-    mm,
-    xyz,
-)
+from aicad import Datum, Extrude, Fillet, Holes, Length, Part, Sketch, deg, kN, mm, xyz
+from aicad.kits.grown import Grow
 from aicad.errors import AicadError
-from aicad.grow import form
+from aicad.kits.grown.kernel import form
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import volume
 from aicad.kernel.feature_apply import local_frame
-from aicad.kernel.grow.apply import grown
-from aicad.kernel.grow.check import read
+from aicad.kits.grown.kernel.apply import grown
+from aicad.kits.grown.kernel.check import read
 from aicad.kernel.measure import run_checks
 from aicad.profile import Profile
 
@@ -143,7 +131,7 @@ def test_a_fillet_and_machining_on_a_keep_compose(cap):
 
 
 def test_inspect_how_shows_the_members(cap):
-    from aicad.kernel.grow.apply import grown_how
+    from aicad.kits.grown.kernel.apply import grown_how
 
     how = grown_how(_grown(cap), 7.2)
     assert how["form"] == "soft" and how["members"]
@@ -160,7 +148,7 @@ def test_grown_ok_is_added_and_passes(cap):
 
 def test_grown_ok_fails_naming_the_member_when_the_body_reads_thinner(cap, monkeypatch):
     """Every member read at a tenth of its drawn width: the check fails, naming the member and the width it needs."""
-    from aicad.kernel.grow import check
+    from aicad.kits.grown.kernel import check
 
     whole = check.width_of
     monkeypatch.setattr(check, "width_of", lambda *args: whole(*args) / 10)
@@ -204,7 +192,7 @@ def test_a_section_reads_the_same_however_its_curves_are_knotted():
     from OCP.gp import gp_Pnt
 
     from aicad.kernel.frames import Frame
-    from aicad.kernel.grow.check import _face_polygon, chord
+    from aicad.kits.grown.kernel.check import _face_polygon, chord
 
     def widths(knots):
         wavy = Array1_gp_Pnt(1, 41)
@@ -293,7 +281,7 @@ class Clamped(Cap):
 
 def test_contacts_become_signed_reactions_the_layout_uses_one_way():
     """A contact is the layout's signed support ("v+", "u-" ...): every reaction pushes the way its contact names."""
-    from aicad.kernel.grow.apply import brief_of
+    from aicad.kits.grown.kernel.apply import brief_of
 
     built = evaluate(Clamped())
     f = built.part.g
@@ -375,7 +363,7 @@ def test_a_side_running_on_past_a_machined_keep_is_split_and_stepped():
     drafted."""
     from OCP.BRepTools import BRepTools
 
-    from aicad.grow.draft_outline import split_at_keeps
+    from aicad.kits.grown.kernel.draft_outline import split_at_keeps
     from aicad.kernel.faces import is_valid
     from aicad.kernel.surfaces import normal
 
@@ -403,12 +391,13 @@ def test_the_store_keeps_the_whole_layout_and_its_key_covers_the_plain_types(cap
     from pathlib import Path
 
     from aicad.core import grow_types
-    from aicad.kernel.grow import apply
+    from aicad.kits.grown import grown_types
+    from aicad.kits.grown.kernel import apply
 
     g = _grown(cap)
     lay, region, flanged, why = apply._loaded(apply._dumped(g.layout, g.region))
     assert g.layout.reactions and lay == g.layout and region == g.region and flanged is None and why is None
-    assert Path(grow_types.__file__) in apply._SOURCES
+    assert {Path(grow_types.__file__), Path(grown_types.__file__)} <= set(apply._SOURCES)
     # and the drawn solid's key reads every kernel module it is made by, not `ops` alone (#170)
     assert {"ops.py", "op_guards.py", "nondestructive.py", "faces.py", "sketch.py"} <= {
         p.name for p in apply._SOLID_SOURCES}
@@ -450,7 +439,7 @@ class Drilled(Cap):
 def test_grown_ok_reads_the_built_body_so_a_hole_after_the_grow_fails_it(cap):
     """The check sections the body as built, every feature after the Grow included: a hole through the most loaded
     member's middle fails it, naming that member."""
-    from aicad.kernel.grow.check import body_sections
+    from aicad.kits.grown.kernel.check import body_sections
 
     built = evaluate(Drilled())
     g = _grown(built)
@@ -468,8 +457,8 @@ def test_a_members_section_is_its_own_not_its_neighbours(cap):
     """Each chord is clipped to the piece of the drawn region holding the member's line: the cap's members read their
     own drawn strip (no more than it, and no less than it narrowed by the draft's taper), not the keeps and the
     members beside them."""
-    from aicad.grow.form import region_polygon, taper_allowance
-    from aicad.kernel.grow.check import BAND, body_sections, width_of
+    from aicad.kits.grown.kernel.form import region_polygon, taper_allowance
+    from aicad.kits.grown.kernel.check import BAND, body_sections, width_of
 
     g = _grown(cap)
     extra = taper_allowance(g.brief, g.rules)
@@ -482,7 +471,8 @@ def test_a_members_section_is_its_own_not_its_neighbours(cap):
 
 def _two_struts(gap):
     """Two parallel 10mm members 100mm long, `gap` apart, each pulled at the margin 3 (a 10 x 10 section at 250MPa)."""
-    from aicad.core.grow_types import Brief2D, GrownMember, GrowRules, Layout
+    from aicad.core.grow_types import GrowRules
+    from aicad.kits.grown.grown_types import Brief2D, GrownMember, Layout
 
     f = 10 * 10 * 250 / 3
     y = 10 + gap
@@ -539,8 +529,9 @@ def test_a_flanged_struts_buckling_is_euler_on_its_true_section():
     out of the plane: 2 b t^3 / 12 + (w - 2b) t_w^3 / 12), not a solid strip's of the mean width."""
     from shapely.geometry import box
 
-    from aicad.core.grow_types import Brief2D, Flanged, GrownMember, GrowRules, Layout
-    from aicad.kernel.grow.check import section_depths
+    from aicad.core.grow_types import GrowRules
+    from aicad.kits.grown.grown_types import Brief2D, Flanged, GrownMember, Layout
+    from aicad.kits.grown.kernel.check import section_depths
 
     L, W, T, b, tw, f = 600.0, 20.0, 20.0, 4.0, 4.0, -1000.0
     lay = Layout((GrownMember(a=(0.0, 0.0), b=(L, 0.0), force=f, forces=(f,), width=W),), 0.0, 0.0, 0.0)
@@ -567,7 +558,8 @@ def test_a_member_whose_middle_lies_in_a_keep_is_a_tie_not_judged():
     strip reads; the members outside it are."""
     from shapely.geometry import box
 
-    from aicad.core.grow_types import Brief2D, GrownMember, GrowRules, Layout
+    from aicad.core.grow_types import GrowRules
+    from aicad.kits.grown.grown_types import Brief2D, GrownMember, Layout
 
     members = tuple(GrownMember(a=a, b=b, force=1000.0, forces=(1000.0,), width=4.0)
                     for a, b in (((0.0, 0.0), (40.0, 0.0)), ((40.0, 0.0), (60.0, 0.0)), ((60.0, 0.0), (100.0, 0.0))))
@@ -586,8 +578,8 @@ def test_the_far_face_holds_the_sized_widths_under_the_taper(cap):
     """The cast cap's 1deg draft narrows each member by 2 t tan(1deg) by its far face: the form draws them that much
     wider, so at the far face every member (but a tie inside a keep) still has its sized width and the process's least
     member."""
-    from aicad.grow.form import taper_allowance
-    from aicad.kernel.grow.check import BAND, body_sections, width_of
+    from aicad.kits.grown.kernel.form import taper_allowance
+    from aicad.kits.grown.kernel.check import BAND, body_sections, width_of
 
     g = _grown(cap)
     assert g.rules.taper_deg == 1.0
@@ -605,7 +597,7 @@ def test_the_far_face_holds_the_sized_widths_under_the_taper(cap):
 def test_the_volume_counts_the_taper(cap):
     """`volumes` counts the draft (Simpson's rule over the near, middle and far sections): within 0.2% of the
     solid's."""
-    from aicad.kernel.grow.apply import volumes
+    from aicad.kits.grown.kernel.apply import volumes
 
     body, envelope = volumes(_grown(cap))
     assert body == pytest.approx(volume(cap.local_body.shape), rel=2e-3)
@@ -617,7 +609,8 @@ def test_an_unread_case_after_a_read_one_keeps_each_under_its_own_index():
     case's least margin and worst member stay under its own index, so the check reports each as its own."""
     from shapely.geometry import LineString
 
-    from aicad.core.grow_types import Brief2D, GrownMember, GrowRules, Layout
+    from aicad.core.grow_types import GrowRules
+    from aicad.kits.grown.grown_types import Brief2D, GrownMember, Layout
 
     rules = GrowRules(min_member=1.0, min_gap=1.0, inside_r=0.0, outside_r=0.0, tension=250.0, compression=250.0,
                       modulus=200_000.0)

@@ -31,7 +31,7 @@ from aicad.kernel.shell_rounds import shell_past, thin_rounds
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.faceset import FaceSet
 from aicad.refs.tags import Tag, TagTable, between
-from .op_guards import _explained, _kernel_errors, _retried, shape_or_raise
+from .op_guards import _explained, kernel_errors, _retried, shape_or_raise
 
 
 # The roles of a split's pieces (`DERIVED_ROLES["split"]`): the faces on
@@ -176,7 +176,7 @@ def fillet(target: TaggedShape, edges: list[TopoDS_Edge], r: float, feature: Has
 
     with (_retried(head, again, target, edges, r, feature, trial),
           nullcontext() if trial else _explained(head, ("feature-failed",), _explain_fillet, target, edges, r),
-          _kernel_errors(feature, head)):
+          kernel_errors(feature, head)):
         op = BRepFilletAPI_MakeFillet(target.shape)
         if radii is None:
             for edge in edges:
@@ -196,7 +196,7 @@ def fillet(target: TaggedShape, edges: list[TopoDS_Edge], r: float, feature: Has
         g2_blend,
     )
 
-    with _kernel_errors(feature, f"fillet r={size} G2 failed"):
+    with kernel_errors(feature, f"fillet r={size} G2 failed"):
         return g2_blend(rolled, fillet_faces_of(rolled, feature), feature, r, pairs, notes)
 
 
@@ -209,7 +209,7 @@ def _healed(target: TaggedShape, edges: list[TopoDS_Edge], r: float, feature: Ha
 
     head = f"fillet r={r:g}mm failed"
     try:
-        with _kernel_errors(feature, head):
+        with kernel_errors(feature, head):
             op = BRepFilletAPI_MakeFillet(target.shape)
             for edge in edges:
                 op.Add(r, edge)
@@ -302,7 +302,7 @@ def chamfer(target: TaggedShape, edges: list[TopoDS_Edge], d: float, feature: Ha
     head = f"chamfer d={d:g}mm failed"
     with (_retried(head, chamfer, target, edges, d, feature, trial),
           nullcontext() if trial else _explained(head, ("feature-failed",), _explain_chamfer, target, edges, d),
-          _kernel_errors(feature, head)):
+          kernel_errors(feature, head)):
         op = BRepFilletAPI_MakeChamfer(target.shape)
         for edge in edges:
             op.Add(d, edge)
@@ -374,7 +374,7 @@ def _join_shell(target: TaggedShape, openings: FaceSet, thickness: float, featur
     from a face with a nominal frame get one too (`_inner_frames`).
     """
     with (_explained(head, ("feature-failed", "no-effect"), _explain_shell, target, thickness, openings),
-          _kernel_errors(feature, head)):
+          kernel_errors(feature, head)):
         removed = List_TopoDS_Shape()
         for key in openings:
             removed.Append(key.face)

@@ -38,7 +38,7 @@ from aicad.errors import AicadError
 from aicad.kernel.faces import faces_of, is_planar, plane_normal, surface_props, exact_volume
 from aicad.kernel.frames import Frame
 from aicad.kernel.ops import _cut, moved
-from aicad.kernel.op_guards import _kernel_errors, _noise
+from aicad.kernel.op_guards import kernel_errors, _noise
 from aicad.kernel.serialize import prune_frames, share_local, shared_local
 from aicad.kernel.tagged import KernelOpError, LocalBody
 from aicad.refs.tags import Tag
@@ -433,7 +433,7 @@ def evaluate_meeting(built, meeting: Meeting) -> MeetingResult:
     a_shape = a_node.own.shape
     b_shape = b_node.own.shape.Moved(TopLoc_Location(rel))
     names = (meeting.a.name, meeting.b.name)
-    with _kernel_errors(meeting, "meeting failed"):
+    with kernel_errors(meeting, "meeting failed"):
         overlap = nd_common(a_shape, b_shape).Shape()
         volume = exact_volume(overlap) if faces_of(overlap) else 0.0
         if volume > OVERLAP_MIN:
@@ -461,7 +461,7 @@ def evaluate_meeting(built, meeting: Meeting) -> MeetingResult:
             f"closest: a meeting needs them to overlap or touch",
             path=meeting.path, code="reference-cardinality", source=meeting._source,
         )
-    with _kernel_errors(meeting, "meeting failed"):
+    with kernel_errors(meeting, "meeting failed"):
         lo, hi = bounds_of(region)
         extents = tuple(max(h - l, 0.0) + 0.0 for l, h in zip(lo, hi))
         a_lo, a_hi = bounds_of(a_shape)
@@ -644,7 +644,7 @@ def meeting_region(built, ref: RegionRef, clearance: float = 0.0, cut: Cut | Non
         if result.boxed:
             out.append(box_solid(*_grown(a, b, clearance)))
         else:
-            with _kernel_errors(m, "meeting slab failed"):
+            with kernel_errors(m, "meeting slab failed"):
                 out.append(nd_common(result.region, box_solid(a, b)).Shape())
     return out
 
@@ -696,7 +696,7 @@ def _made(built, ref: RegionRef, result: MeetingResult, cut: Cut | None) -> list
     specs = ref.maker(geometry(built, ref.meeting, ref.also))
     if isinstance(specs, str):
         raise _made_refusal(ref, specs, cut)
-    with _kernel_errors(ref.meeting, "made region failed"):
+    with kernel_errors(ref.meeting, "made region failed"):
         return [solid_of(spec, ref.meeting) for spec in specs]
 
 
@@ -749,7 +749,7 @@ def _half(result: MeetingResult, ref: RegionRef, cut: Cut | None):
         p[ia], p[ib], p[k] = u, v, lo[k]
         return gp_Pnt(*p)
 
-    with _kernel_errors(m, "meeting half failed"):
+    with kernel_errors(m, "meeting half failed"):
         polygon = BRepBuilderAPI_MakePolygon(point(ca, cb), point(*third), point(oa, ob), True)
         face = BRepBuilderAPI_MakeFace(polygon.Wire()).Face()
         vector = [0.0, 0.0, 0.0]

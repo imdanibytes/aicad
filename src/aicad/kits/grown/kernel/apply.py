@@ -7,7 +7,7 @@ drawn region swept into a solid with its roles.
   angle from `toward`, a pressure shared to the points of its edge. A part direction (`"-z"`) is projected onto the
   plane and must lie in it (to `IN_PLANE`). A port's stated `load=` must agree with the load put at it to
   `LOAD_AGREES`, else `grow-load-direction`.
-- **The solve** (`grown`): the layout (`aicad.grow.layout`) and the region (`aicad.grow.form`), kept by
+- **The solve** (`grown`): the layout (`aicad.kits.grown.kernel.layout`) and the region (`aicad.kits.grown.kernel.form`), kept by
   the digest of the brief, the rules, the form and the solver's own source (`VERSION`: the layout's, the form's, the
   plain types' and this module's): in-process, and in the solve store's `grown/` (`aicad.kernel.solve_store`), the
   layout whole (its reactions too), so a rebuild of the part does not lay it out again and reads what a fresh solve
@@ -42,38 +42,34 @@ from shapely.geometry.polygon import orient
 
 from aicad.core import grow_types
 from aicad.core.graph import ModelError, Ref
-from aicad.core.grow import Grow, GrowKeep, GrowLoad
-from aicad.core.grow_types import (
-    Brief2D,
-    Flanged,
-    GrownLoop,
-    GrownMember,
-    GrowRules,
-    Layout,
-    Region,
-)
+from aicad.kits.grown import grown_types
+from aicad.kits.grown.grow import Grow, GrowKeep, GrowLoad
+from aicad.core.grow_types import GrowRules
+from aicad.kits.grown.grown_types import Brief2D, Flanged, GrownLoop, GrownMember, Layout, Region
 from aicad.core.part import Port
 from aicad.errors import AicadError
-from aicad.grow import check_plane
-from aicad.grow import flange as grow_flange
-from aicad.grow import form as grow_form
-from aicad.grow import layout as grow_layout
-from aicad.grow import plane_fe as grow_plane_fe
-from aicad.grow.draft_outline import (
+from aicad.kits.grown.kernel import check_plane
+from aicad.kits.grown.kernel import flange as grow_flange
+from aicad.kits.grown.kernel import form as grow_form
+from aicad.kits.grown.kernel import layout as grow_layout
+from aicad.kits.grown.kernel import plane_fe as grow_plane_fe
+from aicad.kits.grown.kernel.draft_outline import (
     keeps_of_segments,
     run_on_keeps,
     split_at_keeps,
 )
 from aicad.kernel import ops as ops_module
 from aicad.kernel import solve_store
+from aicad.kernel.feature_apply import join_solid, local_frame, placed_frames
 from aicad.kernel.frames import Frame
-from aicad.kernel.grow.draft import drafted, edge_of
-from aicad.kernel.op_guards import _kernel_errors, shape_or_raise
+from aicad.kits.grown.kernel.draft import drafted, edge_of
+from aicad.kernel.op_guards import kernel_errors, shape_or_raise
 from aicad.kernel.ops import cut_body, extrude
 from aicad.kernel.serialize import SerializeError, dump_tagged, load_tagged
 from aicad.kernel.sketch import SketchFace, sketch_face
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.process import grow_rules_of
+from aicad.profile import active_profile
 from aicad.refs.tags import Tag, TagTable
 
 CHORD = 0.001        # mm: a sketch's curves sampled this close (under the form's TOL/2, 0.005mm)
@@ -89,9 +85,8 @@ def _version(*files: Path) -> str:
     return hashlib.sha256(b"".join(p.read_bytes() for p in files)).hexdigest()[:16]
 
 
-# the solver's own sources: every module that lays out and draws a grown body, and this folder's
-_SOURCES = (Path(grow_types.__file__), *sorted(Path(grow_form.__file__).parent.glob("*.py")),
-            *sorted(Path(__file__).parent.glob("*.py")))
+# the solver's own sources: the plain data and every module of this folder, which lays a grown body out and draws it
+_SOURCES = (Path(grow_types.__file__), Path(grown_types.__file__), *sorted(Path(__file__).parent.glob("*.py")))
 VERSION = _version(*_SOURCES)
 _memo: dict = {}  # digest -> (Layout, Region): this process's solves
 
@@ -568,6 +563,19 @@ def _machined_keeps(feature: Grow) -> set:
     return out
 
 
+def apply(feature: Grow, body: TaggedShape | None, datums: dict, roles: dict, drilled: dict | None) -> TaggedShape:
+    """`body` with the feature's solid (`grown_solid`) fused on (`Grow.applied_by`). The plane's frame and its ports'
+    as it read them go in `drilled` (`recording`), where `grown_ok` reads them back, never off the finished body."""
+    def frame_of(ref):
+        return local_frame(body, datums, ref, feature, roles)
+
+    if drilled is not None:
+        frame_of = recording(feature, frame_of, drilled)
+    new = grown_solid(feature, frame_of, active_profile(),
+                      lambda solid, plane: placed_frames(solid, feature, plane, feature.thickness, "start", "end"))
+    return join_solid(body, new, feature, roles)
+
+
 def grown_solid(feature: Grow, frame_of, profile, place) -> TaggedShape:
     """The feature's solid in the part's own axes (see the module), its faces tagged `start`, `end`, `side[k]` and
     `keep[i]`; `start` and `end` framed on the plane by `place(solid, plane)` (the caller's, as an Extrude's are on its
@@ -582,7 +590,7 @@ sketch's frame)."""
     key = solid_key(g, machined)
     new = _stored_solid(feature, key)
     if new is None:
-        with _kernel_errors(feature, head):
+        with kernel_errors(feature, head):
             sf = region_face(feature, region, g.plane)
             if g.rules.taper_deg:
                 square = frozenset(milled)
@@ -732,7 +740,7 @@ def _floor_filleted(feature: Grow, tool: TaggedShape, r: float, head: str):
     message = f"{head}: a pocket's floor fillet ({r:g}mm) failed"
     for k in FILLET_STEPS:
         try:
-            with _kernel_errors(feature, message):
+            with kernel_errors(feature, message):
                 maker = BRepFilletAPI_MakeFillet(tool.shape)
                 explorer = TopExp_Explorer(floors[0], TopAbs_EDGE)
                 while explorer.More():

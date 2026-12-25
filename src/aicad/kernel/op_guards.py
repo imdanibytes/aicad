@@ -140,7 +140,7 @@ def _builder_status(op) -> str | None:
 
 
 @contextmanager
-def _kernel_errors(feature: Hashable, message: str):
+def kernel_errors(feature: Hashable, message: str):
     """Translate any raw OCCT exception raised inside the block (building,
     or later history queries such as Modified/Generated) into KernelOpError."""
     try:
@@ -510,7 +510,7 @@ def box(feature: Hashable, dx: float, dy: float, dz: float, at: Vec = (0, 0, 0),
     along its X/Y/Z axes). Roles by outward normal in that frame:
     top +Z, bottom -Z, front -Y, back +Y, left -X, right +X."""
     _require_positive(feature, dx=dx, dy=dy, dz=dz)
-    with _kernel_errors(feature, "box failed"):
+    with kernel_errors(feature, "box failed"):
         mb = BRepPrimAPI_MakeBox(frame if frame is not None else gp_Ax2(gp_Pnt(*at), gp_Dir(0, 0, 1), gp_Dir(1, 0, 0)), dx, dy, dz)
         shape = mb.Shape()
         # OCCT names faces differently (its "Front" is local +X, "Left" local -Y,
@@ -526,7 +526,7 @@ def box(feature: Hashable, dx: float, dy: float, dz: float, at: Vec = (0, 0, 0),
 def cut(target: TaggedShape, tool: TaggedShape, feature: Hashable, *, sound=None) -> TaggedShape:
     """`target` less `tool`, guarded (`_require_sound`, or `sound(before, tool, after, feature, what)`
     in its place: the helical guard's, G2a)."""
-    with _kernel_errors(feature, "boolean cut failed"):
+    with kernel_errors(feature, "boolean cut failed"):
         pave = intersected(target.shape, tool.shape)
         op = nd_cut(target.shape, tool.shape, pave=pave)
         shape = shape_or_raise(op, feature, "boolean cut failed", build=False, kind="cut")

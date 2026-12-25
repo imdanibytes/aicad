@@ -2,7 +2,7 @@
 read on first use, as a kit in `src/aicad/kits` writes them:
 
 - its lints module (`Process.lints_module`): `CODES` and `lint(code)`, the part's `slip-wall` findings;
-- `apply_foot`, the `FootRing` feature's (`Process.features`);
+- `apply_foot`, the `FootRing` feature's (its `applied_by`);
 - `drawing_notes`, its parts' sheet notes (`Process.drawing`): the mould and the kiln, the foot ring left unglazed;
 - `blank`, a made part's words in the BOM (`Process.blank`), and `bom_rows`, the slip to mix (`Process.bom`);
 - `INDEX`, `README` and `pack`, the fab pack's `slipcast.md` (`Process.pack`)."""
@@ -56,7 +56,7 @@ def lint(code: str):
     return {"slip-wall": _slip_wall}[code]
 
 
-def apply_foot(feature: FootRing, body: TaggedShape | None, datums: dict, roles: dict) -> TaggedShape:
+def apply_foot(feature: FootRing, body: TaggedShape | None, datums: dict, roles: dict, drilled: dict | None) -> TaggedShape:
     """`body` with `feature`'s foot ring fused on under the face it names, at the face's centre."""
     frame = local_frame(body, datums, feature.face, feature, roles)
     r = feature.diameter / 2

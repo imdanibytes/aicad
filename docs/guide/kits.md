@@ -103,7 +103,7 @@ core calls:
   prints. `scopable`: the codes that `allow(code, on=...)` narrows to a feature.
 - `pack`: a module with `INDEX` (its file name), `README` (`((file, what it holds), ...)`) and
   `pack(root, bom, out, profile) -> (text or None, listed in the README, gaps)`. It writes one file of the fab pack.
-- `features`, `drawing`, `view`, `blank`, `bom`, `exports`, `build`, `part_check`, `tapping`, `families`: each is
+- `drawing`, `view`, `blank`, `bom`, `exports`, `build`, `part_check`, `tapping`, `families`: each is
   documented in `aicad.process.Process`'s docstring with what it is called with.
 
 ## A settings section
@@ -156,6 +156,27 @@ class Rope(Part):
 
 The mechanisms kit's belts, drives and rail carriages come in this way, and `tests/structure/test_published_loads.py`
 has a rope and a hoist.
+
+## A feature of its own
+
+A kit's feature is a subclass of `aicad.core.graph.Feature`, recorded as any other. It says on its class what the core
+needs of it, and the core never asks which feature it is:
+
+```python fragment
+class FootRing(Feature):
+    ROLES = ("ring",)
+    DERIVED_ROLES = frozenset(ROLES)                # its faces have no nominal frame
+    applied_by = "clay_kit.kernel.foot:apply_foot"  # what makes it
+```
+
+- `apply_foot(feature, body, datums, roles, drilled)` gives the new body. It reads its references with
+  `aicad.kernel.feature_apply`'s `local_frame` and `face_set`, and fuses a solid of its own with `join_solid`.
+- `role_ref(role, key)` gives the face a path like `ring[2]` names. `inspected_by` adds to `aicad inspect`'s reply, and
+  `build_seconds` is a guess at how long one takes, for a feature that is slow to build.
+- `Kit(part_checks=("clay_kit.foot:foot_checks",))` brings checks to every part that has one.
+- `REFERENCE` is its line in `aicad help features`.
+
+The sheet kit's flanges and the grown kit's `Grow` come in this way, and `tests/kits_toy/pottery` has the foot ring.
 
 ## Lints
 

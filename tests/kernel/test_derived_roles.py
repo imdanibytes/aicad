@@ -100,7 +100,8 @@ HELIX_NAMES = {"swept_tool": "helical"}
 # outline's points
 SWEEP_HELPERS = {"scaled_section", "outline"}
 # what ops are made with, not ops
-OP_HELPERS = {"cut_holes", "kernel_faults_of", "merge_faces", "shape_or_raise", "tagged_tool", "trial_tools"}
+OP_HELPERS = {"cut_holes", "kernel_errors", "kernel_faults_of", "merge_faces", "shape_or_raise", "tagged_tool",
+              "trial_tools"}
 HELIX_HELPERS = {"helix_wire", "straight_wire", "meridian", "profile_area", "pappus", "axial_range", "join"}
 
 

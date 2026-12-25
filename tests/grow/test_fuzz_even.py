@@ -1,4 +1,4 @@
-"""Fuzz evening (grown bodies spec §5c item 2, `aicad.grow.even`): random cap-like arches (a random underside
+"""Fuzz evening (grown bodies spec §5c item 2, `aicad.kits.grown.kernel.even`): random cap-like arches (a random underside
 between two kept columns, now and then a nodule on it; a bore avoided; a bearing load, now and then tilted, which
 breaks the mirror; random tension and compression allowables) evened for a few rounds. Evening never moves the fixed
 geometry (every input vertex on a keep, the avoid or the space's limit is on the output's outline, every keep whole),
@@ -14,8 +14,8 @@ from shapely.geometry import Point, Polygon
 from shapely.ops import unary_union
 
 from aicad.core.grow_types import GrowRules
-from aicad.grow import plane_fe as fe
-from aicad.grow.even import ON, evening
+from aicad.kits.grown.kernel import plane_fe as fe
+from aicad.kits.grown.kernel.even import ON, evening
 from tests.grow.test_even import BORE, COLUMN, arch, arch_brief, mirror
 
 H = 2.0          # a coarse mesh: the properties hold at any size

@@ -66,8 +66,9 @@ from shapely.geometry import MultiPolygon, Polygon
 from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
-from aicad.core.grow_types import Brief2D, GrowError, GrowRules
-from aicad.grow.symmetry import _parse_fixes
+from aicad.core.grow_types import GrowRules
+from aicad.kits.grown.grown_types import Brief2D, GrowError
+from aicad.kits.grown.kernel.symmetry import _parse_fixes
 
 NU = 0.3            # Poisson's ratio where the rules give none (a metal's)
 DIVISIONS = 40      # the default edge size h: the square root of the region's area over this

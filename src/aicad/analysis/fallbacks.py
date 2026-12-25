@@ -166,8 +166,8 @@ KIT = register(Kit(
            KitView("strength", "aicad.analysis.kernel.backbone_reader:strengths"),
            KitView("heat", "aicad.analysis.kernel.backbone_reader:heats")),
     readers=(
-        Reader("screw_fits(load=), grown_ok", ("strength[part]", "modulus[part]"),
+        Reader("screw_fits(load=)", ("strength[part]", "modulus[part]"),
                "each part's strength at its temperature, and its stiffness where the check reads one",
-               ("aicad.hole.kernel.hole_checks", "aicad.kernel.grow.check")),
+               ("aicad.hole.kernel.hole_checks",)),
     ),
 ))

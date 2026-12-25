@@ -318,7 +318,7 @@ def test_a_feature_the_sheet_kit_has_no_operation_for_is_named():
         path = "plate/bead"
 
     with pytest.raises(KitError, match="the sheet kit has no operation for a Bead"):
-        apply(Bead(), object(), {}, {})
+        apply(Bead(), object(), {}, {}, None)
 
 
 @pytest.mark.parametrize("d, warned", [(1.59, True), (1.6, False), (1.601, False), (1.61, False)])

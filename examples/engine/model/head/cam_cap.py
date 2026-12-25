@@ -41,7 +41,6 @@ from aicad import (
     Box,
     Datum,
     Extrude,
-    Grow,
     Holes,
     Length,
     N,
@@ -50,6 +49,7 @@ from aicad import (
     hole,
     mm,
 )
+from aicad.kits.grown import Grow
 from model.dims import VALVE_ANGLE
 from model.head.dims import CAP_BOLT_DY, CAP_H, SADDLE_HALF
 from model.valvetrain.dims import (

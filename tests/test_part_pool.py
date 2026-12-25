@@ -139,20 +139,17 @@ def test_a_build_under_the_minimum_stays_serial(machine, spread, monkeypatch):
 
 
 def test_an_estimate_is_the_last_measured_time_else_the_features_default():
-    class Feature:
-        pass
-
-    class Grow:
-        pass
+    from aicad.core.graph import Feature
+    from aicad.kits.grown import Grow
 
     class Part:
         path = "m.a"
-        features = [Feature(), Grow()]
+        features = [Feature, Grow]
 
     assert part_pool.estimate(Part(), {"m.a": 2.5}) == 2.5
-    assert part_pool.estimate(Part(), {}) == part_pool.DEFAULTS["Grow"]
-    Part.features = [Feature()]
-    assert part_pool.estimate(Part(), {"m.a": "x"}) == part_pool.DEFAULT
+    assert part_pool.estimate(Part(), {}) == Grow.build_seconds > Feature.build_seconds
+    Part.features = [Feature]
+    assert part_pool.estimate(Part(), {"m.a": "x"}) == Feature.build_seconds
 
 
 # --- the property ----------------------------------------------------------------------------------------------------

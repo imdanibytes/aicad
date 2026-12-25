@@ -360,6 +360,16 @@ class Feature(Node, PatternMixin):
     _within: "Feature | None" = None  # a feature of the body it acts on (`within()`)
 
     ROLES: tuple[str, ...] = ()
+    # A kit's feature: the kernel function that applies it, `"module:function"`, called as `(feature, body, datums,
+    # roles, drilled)` and giving the new body (`aicad.kernel.feature_apply`, whose `local_frame`, `face_set` and
+    # `join_solid` it builds with; a frame its checks read back it keeps in `drilled`, by `(feature, a name)`). A
+    # subclass is applied as its base (a `Hem` as the `Flange` it is). `DERIVED_ROLES` names the roles whose faces
+    # have no nominal frame, `KEEP_ENDS` those whose faces' end edges a coplanar merge keeps.
+    applied_by: str | None = None
+    # what `aicad inspect` adds for it, `"module:function"` of `(node, feature)`: a dict for the reply, its `lines` the
+    # text's; the seconds one takes to build, a guess for a build never timed (`aicad.kernel.part_pool`)
+    inspected_by: str | None = None
+    build_seconds: float = 0.3
     # Set once the owning part's `record()` completes: from then on the
     # feature graph is fixed, and `.on()`, `.through()` or any attribute
     # assignment raises `frozen-feature`. `Part._reset()` clears it.
@@ -469,6 +479,11 @@ class Feature(Node, PatternMixin):
         """Every face role of this feature by name, keyed sides spelled out
         (`side[+u]`): the declared ones unless a feature knows more."""
         return self.declared_roles()
+
+    def role_ref(self, role: str, key: str) -> "Ref | None":
+        """The face `role[key]` as a path writes it (`keep[0]`), or None for a role that takes no key of its own.
+        A key it does not have is an `UnknownRoleError` saying which it has."""
+        return None
 
     def aliases(self) -> dict[str, str]:
         """Alternative role names, alias -> canonical (none yet)."""

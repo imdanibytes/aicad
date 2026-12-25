@@ -41,15 +41,9 @@ from shapely.geometry import LineString, MultiPolygon, Point, Polygon
 from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
-from aicad.core.grow_types import (
-    Brief2D,
-    GrowFormError,
-    GrownLoop,
-    GrowRules,
-    Layout,
-    Region,
-)
-from aicad.grow.layout import brief_symmetry
+from aicad.core.grow_types import GrowRules
+from aicad.kits.grown.grown_types import Brief2D, GrowFormError, GrownLoop, Layout, Region
+from aicad.kits.grown.kernel.layout import brief_symmetry
 
 TOL = 0.01      # mm: what `draw` promises (inside space and out of avoid, keeps contained)
 FIT = 0.004     # mm: a rebuilt loop's largest distance from the boolean outline
@@ -642,7 +636,7 @@ FORMS = {"soft": soft, "boxy": boxy, "smooth": smooth}
 
 def taper_allowance(brief: Brief2D, rules: GrowRules) -> float:
     """What the taper takes off a member's width by the far face (mm): the drafted side moves in `thickness ·
-    tan(taper)` on each side of it (`kernel.grow.draft`)."""
+    tan(taper)` on each side of it (`kits.grown.kernel.draft`)."""
     return 2 * brief.thickness * math.tan(math.radians(rules.taper_deg))
 
 
@@ -654,7 +648,7 @@ def draw(layout: Layout, brief: Brief2D, rules: GrowRules, form: str, *, even: b
     wider by `taper_allowance`, so the far face holds the sized widths and the process's least member (an opening
     only widens away from the plane, so `min_gap` holds at the near face, as drawn).
 
-    `even` (the default): the core's forms draw from the evened outline (`aicad.grow.forms_even`, spec §5c item 3);
+    `even` (the default): the core's forms draw from the evened outline (`aicad.kits.grown.kernel.forms_even`, spec §5c item 3);
     False draws the members' union as it is. Either way each declared hole (`Brief2D.holes`) is drawn last as exact
     circles, its ring and its bore (`forms_even.exact_holes`). `flanged`: a flanged section's `Flanged` (spec §5d),
     passed to the evened forms, which solve it, so the stress they even is the rims'; None a flat section's. `strict`
@@ -1369,4 +1363,4 @@ def _smooth_loop(ring, forced, allowed, keep, body, step, deviation) -> GrownLoo
 
 
 # last: forms_even reads this module's names (the evened forms and holes `draw` and `_region` call)
-from aicad.grow import forms_even
+from aicad.kits.grown.kernel import forms_even

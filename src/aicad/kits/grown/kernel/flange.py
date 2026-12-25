@@ -50,9 +50,10 @@ import shapely
 from shapely.geometry import Polygon
 from shapely.ops import unary_union
 
-from aicad.core.grow_types import Brief2D, Flanged, GrowError, GrowRules
-from aicad.grow import plane_fe
-from aicad.grow.layout import brief_symmetry
+from aicad.core.grow_types import GrowRules
+from aicad.kits.grown.grown_types import Brief2D, Flanged, GrowError
+from aicad.kits.grown.kernel import plane_fe
+from aicad.kits.grown.kernel.layout import brief_symmetry
 
 WEB_STEPS = (1.0, 1.25, 1.5, 2.0, 2.5, 3.0)              # x min_member: the web thicknesses the sizer tries
 RIM_STEPS = (1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0)    # x min_member: the rim widths it tries
@@ -391,7 +392,7 @@ def cyclic_runs(mask: np.ndarray) -> list:
 
 
 FLOOR_FILLET = 0.8  # a pocket floor's fillet at most this x the pocket's depth
-FILLET_MAX = 1.1    # the floor fillet's largest try, x the inside radius (`kernel.grow.apply.FILLET_STEPS`)
+FILLET_MAX = 1.1    # the floor fillet's largest try, x the inside radius (`kits.grown.kernel.apply.FILLET_STEPS`)
 
 
 def candidates(brief: Brief2D, rules: GrowRules) -> list:

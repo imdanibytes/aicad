@@ -20,7 +20,7 @@ The spread follows the check workers' setting (`AICAD_CHECK_WORKERS`, `auto` up 
 import time
 from dataclasses import dataclass
 
-from aicad.core.graph import walk
+from aicad.core.graph import Feature, walk
 from aicad.core.part import Assembly
 from aicad.kernel import check_pool
 from aicad.kernel.evaluate import _cached_body
@@ -35,8 +35,6 @@ from aicad.run_context import part_work as WORK  # noqa: F401
 
 MIN_ENV = "AICAD_PART_MIN_SECONDS"  # MIN_PARALLEL's override (tests set 0)
 MIN_PARALLEL = 30.0  # s: the estimated bodies to build below which a build stays serial
-DEFAULTS = {"Grow": 120.0}  # s: a part's estimate by its slowest feature's type, never measured
-DEFAULT = 0.3  # s: any other part's
 TIMES = "part-times.json"  # under the project's .aicad: the last seconds of each part body built, by path
 POLL = 0.05  # s: how often the parent reads a worker's file while it waits
 
@@ -60,11 +58,11 @@ class BodyDone:
 
 
 def estimate(part, times: dict) -> float:
-    """A body's seconds: its last measured (`times`, by path), else its slowest feature type's default."""
+    """A body's seconds: its last measured (`times`, by path), else its slowest feature's guess (`Feature.build_seconds`)."""
     got = times.get(part.path)
     if isinstance(got, (int, float)) and not isinstance(got, bool) and got >= 0:
         return float(got)
-    return max((DEFAULTS.get(type(f).__name__, DEFAULT) for f in part.features), default=DEFAULT)
+    return max((f.build_seconds for f in part.features), default=Feature.build_seconds)
 
 
 def _keyed(part, cache, memo: dict) -> str | None:

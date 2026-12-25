@@ -1,4 +1,4 @@
-"""The grown body's forms (`aicad.grow.form`, plan T2) on hand-made layouts: a two-member V and a five-member
+"""The grown body's forms (`aicad.kits.grown.kernel.form`, plan T2) on hand-made layouts: a two-member V and a five-member
 cap-like arch, drawn soft, boxy and smooth. The shared cases and the region's checks live here; the fuzz tests in
 `test_fuzz_grow_form.py` use them."""
 import math
@@ -9,17 +9,10 @@ import shapely
 from shapely.geometry import Polygon
 from shapely.ops import unary_union
 
-from aicad.core.grow_types import (
-    Brief2D,
-    GrowFormError,
-    GrownLoop,
-    GrownMember,
-    GrowRules,
-    Layout,
-    Region,
-)
-from aicad.grow import form
-from aicad.grow.form import FORMS, TOL, draw, loop_points, region_polygon
+from aicad.core.grow_types import GrowRules
+from aicad.kits.grown.grown_types import Brief2D, GrowFormError, GrownLoop, GrownMember, Layout, Region
+from aicad.kits.grown.kernel import form
+from aicad.kits.grown.kernel.form import FORMS, TOL, draw, loop_points, region_polygon
 
 
 def member(a, b, width, force=1000.0) -> GrownMember:
@@ -435,7 +428,7 @@ def truss13():
 
 def cantilever160():
     """The reviewers' 160 x 80 cantilever: a tip load carried to two wall supports, laid out by the layout."""
-    from aicad.grow.layout import layout
+    from aicad.kits.grown.kernel.layout import layout
     brief = Brief2D(space=([(0, 0), (160, 0), (160, 80), (0, 80)],), keep=([(150, 30), (160, 30), (160, 50),
                     (150, 50)],), avoid=(), cases=((((160, 40), (0, -5000)),),),
                     supports=(((0, 10), "uv"), ((0, 70), "uv")), thickness=10.0, margin=2.0)
@@ -502,7 +495,7 @@ def test_a_free_crumb_between_forced_runs_is_fitted_with_them():
     """Where a joint blend meets the bore, its booleans left two vertices a fraction of a micrometre past `_ON`: a
     0.04mm free run, splined, met the bore arc at a kink the cap's 1deg draft over 20mm turned back (the smooth cap's
     side[11]). A free run under `SHORT` between forced edges is forced; a longer one stays free."""
-    from aicad.grow.form import SHORT, _noise_forced
+    from aicad.kits.grown.kernel.form import SHORT, _noise_forced
 
     edge = np.array([True, True, False, False, True, True, False, False, False, True])
     lengths = np.array([1.0, 1.0, 0.02, 0.02, 1.0, 1.0, 0.5, 0.5, 0.5, 1.0])
@@ -517,7 +510,7 @@ def test_a_free_crumb_between_forced_runs_is_fitted_with_them():
 def test_a_spline_crumb_is_tidied_away():
     """An open spline under `SHORT` runs on into a spline beside it, else becomes its chord and is joined as a line
     crumb: no 0.04mm side left for a draft to close."""
-    from aicad.grow.form import SHORT, _tidy
+    from aicad.kits.grown.kernel.form import SHORT, _tidy
 
     crumb = ("spline", ((10.0, 0.0), (10.01, 0.005), (10.02, 0.004), (10.04, 0.0)), False)
     long_spline = ("spline", ((0.0, 0.0), (5.0, 1.0), (10.0, 0.0)), False)
@@ -554,7 +547,7 @@ def test_a_curve_drawn_as_short_lines_is_not_tidied_into_a_chord():
     """A curve the fit drew as 0.03mm lines round a keep's corner (the fuzz's truss): joined one by one as crumbs,
     each neighbour turned a little off the outline and together they cut the corner by 0.013mm, past TOL. A run of
     short segments as long as SHORT is kept."""
-    from aicad.grow.form import _tidy
+    from aicad.kits.grown.kernel.form import _tidy
 
     a = np.radians(np.linspace(0, 90, 41))
     arc = 0.3 * np.column_stack([np.cos(a), np.sin(a)])   # 0.012mm chords, 0.47mm in all

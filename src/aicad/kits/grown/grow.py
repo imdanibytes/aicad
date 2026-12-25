@@ -11,8 +11,8 @@
 
 Everything lies in the plane's (u, v): a point is `(u, v)` (two lengths) or a port of the part (its frame's origin,
 projected onto the plane), a sketch is placed in the plane by `.at(u, v)` (or `.at(u, v, turn=)`), a force is
-`(fu, fv)`. The members are laid out (`aicad.grow.layout`) and the region drawn in the form
-(`aicad.grow.form`); the kernel sweeps it `thickness` along the plane's normal, drafted by the process's taper
+`(fu, fv)`. The members are laid out (`aicad.kits.grown.kernel.layout`) and the region drawn in the form
+(`aicad.kits.grown.kernel.form`); the kernel sweeps it `thickness` along the plane's normal, drafted by the process's taper
 (narrower away from the plane). The process's rules (`aicad.process.grow_rules_of`, in the plane at the thickness) set
 the thinnest member, the corner radii, the taper and the allowables; `min_member=` and `round=` override its thinnest
 member and its corner radii.
@@ -26,6 +26,7 @@ mould draws its faces). Each `Grow` brings its own check, `grown_ok`
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
+import re
 from dataclasses import dataclass, field
 from numbers import Real
 
@@ -162,7 +163,7 @@ class KeepRef(Ref):
         n = len(self.node.keeps)
         if isinstance(i, bool) or not isinstance(i, int) or not 0 <= i < n:
             raise UnknownRoleError(f"{self.node.path}.keep has {n} keep{'s' if n != 1 else ''}: keep[0] to "
-                                   f"keep[{n - 1}], got {value_text(i)}" if n else
+                                   f"keep[{n - 1}], not keep[{value_text(i)}]" if n else
                                    f"{self.node.path} keeps nothing (keep=[]), so it has no keep[{value_text(i)}]",
                                    source=caller_source())
         return Ref(self.node, "keep", key=i, index=self.index)
@@ -183,6 +184,22 @@ class Grow(SelfPlaced, Feature):
 
     _place_instead = 'its plane places it; to repeat one, pattern a part holding it'
     ROLES = ("start", "end", "side", "keep", "pocket")
+    applied_by = "aicad.kits.grown.kernel.apply:apply"
+    inspected_by = "aicad.kits.grown.kernel.check:inspected"
+    build_seconds = 120.0
+    REFERENCE = (
+        "a body grown from its brief in a plane (Datum.frame or a face): space a Sketch placed .at(u, v) it may "
+        "fill; keep=[Grow.boss((u, v), sketch), Grow.ring((u, v), inner=, wall=, span=(a0, a1))] regions it must "
+        "hold; avoid=[sketches] it stays out of; loads=[Grow.force(at, (fu, fv)), Grow.bearing(centre, r, total, "
+        "toward=(du, dv)), Grow.pressure([p0, p1, ...], p)] or a list of such cases; supports=[Grow.fixed(at), "
+        "Grow.guided(at, \"u\" or \"v\"), Grow.contact(at, \"+u\" ... \"-v\") (one-sided: a seat or "
+        "register that only pushes)]; at is (u, v) or a port (its load= within 10deg of the force, else "
+        "grow-load-direction); members laid out as a truss sized to margin= over the process's allowables "
+        "(aicad.process.grow_rules_of), drawn form=\"soft\", \"boxy\" or \"smooth\" (None: soft) and swept "
+        "thickness along the plane's n, its sides drafted by the process's taper; min_member= and round= override "
+        "the process's; grown_ok checks it, each member's section read from the built body (holes and cuts "
+        "after it included) and the frame re-solved, strength and buckling along each member's line; inspect "
+        "shows its members and mass against its envelope's; never a pattern")
 
     def __init__(self, plane, *, thickness: Quantity, space: Sketch, keep: list = (), avoid: list = (),
                  loads: list, supports: list, form: str | None = None, margin: float = 3,
@@ -385,6 +402,16 @@ class Grow(SelfPlaced, Feature):
     def role_names(self) -> list[str]:
         return ["start", "end", "side", *(f"keep[{i}]" for i in range(len(self.keeps))), "pocket"]
 
+    def role_ref(self, role: str, key: str) -> Ref:
+        """`keep[i]`, or `side[k]`: region segment k's face, as its lints and `query` print it."""
+        if role not in ("keep", "side"):
+            raise UnknownRoleError(f"{self.path}.{role} takes no [...]: a key names one of a Grow's keep[i] or side[k]; "
+                                   f"{self.path}.{role} names all its faces")
+        if not re.fullmatch(r"\d+", key.strip()):
+            raise UnknownRoleError(f"{self.path}.{role}[...] takes a whole number, as in {self.path}.{role}[0], got "
+                                   f"{key!r}")
+        return self.keep[int(key)] if role == "keep" else Ref(self, "side", key=int(key))
+
     def ports(self) -> list:
         """Every port the brief names, in order."""
         points = [k.at for k in self.keeps] + [x.at for case in self.cases for x in case] + \
@@ -428,9 +455,9 @@ class GrownOk(Declaration):
     """A `Grow`'s own check (grown bodies spec §6), added to its part's checks automatically (`grown_checks`): the
     drawn region's members re-read (each one's width measured across the region along its line, times the
     thickness) and re-solved as a frame for each load case; every member's axial stress within the allowable over
-    the margin. Measured by `aicad.kernel.grow.check`."""
+    the margin. Measured by `aicad.kits.grown.kernel.check`."""
 
-    measured_by = Measured("aicad.kernel.grow.check:run_grown_ok")
+    measured_by = Measured("aicad.kits.grown.kernel.check:run_grown_ok")
     scope = "part"
 
     grow: object = None

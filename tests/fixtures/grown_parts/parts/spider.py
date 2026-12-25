@@ -5,7 +5,8 @@ A brief closed under turns of 120deg (but with one torque direction, so not unde
 3-fold symmetric (C3), not mirror symmetric."""
 import math
 
-from aicad import Datum, Grow, Length, N, Part, Sketch, mm
+from aicad import Datum, Length, N, Part, Sketch, mm
+from aicad.kits.grown import Grow
 
 R_BOLT = 50.0
 ANGLES = (0.0, 120.0, 240.0)

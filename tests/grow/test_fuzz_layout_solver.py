@@ -8,8 +8,9 @@ import scipy.sparse as sp
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad.core.grow_types import Brief2D, GrowRules
-from aicad.grow import layout as grow_layout
+from aicad.core.grow_types import GrowRules
+from aicad.kits.grown.grown_types import Brief2D
+from aicad.kits.grown.kernel import layout as grow_layout
 from tests.grow.test_fuzz_layout_symmetry import IRON, RULE, bearing_cap, briefs
 
 EVEN = GrowRules(min_member=1.0, min_gap=1.0, inside_r=0.0, outside_r=0.0, tension=200.0, compression=200.0,

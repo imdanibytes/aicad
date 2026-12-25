@@ -36,7 +36,7 @@ from scipy.interpolate import make_interp_spline
 from aicad.kernel.common import bspline_surface, xyz_array
 from aicad.kernel.embedded import require_apart
 from aicad.kernel.faces import FaceKey, faces_of
-from aicad.kernel.op_guards import _kernel_errors, shape_or_raise
+from aicad.kernel.op_guards import kernel_errors, shape_or_raise
 from aicad.kernel.sweeps import _Names
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag
@@ -112,7 +112,7 @@ def _caps(op, rings) -> tuple:
 def skin(feature: Hashable, rings: tuple, inner: tuple | None = None, open: str | None = None,
          run: tuple[int, int] | None = None) -> TaggedShape:
     head = "skin failed"
-    with _kernel_errors(feature, head):
+    with kernel_errors(feature, head):
         if run is not None:
             return _run_of(feature, head, rings, *run)
         op, at = _thru(feature, head, rings, "")

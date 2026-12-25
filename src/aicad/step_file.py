@@ -76,5 +76,8 @@ class StepFile(Feature, SinglePlacement):
                                    source=caller_source())
         return Ref(self, "faces", key=key, index=index)
 
+    def role_ref(self, role: str, key: str) -> Ref | None:
+        return self.faces[key] if role == "faces" else None
+
     def role_names(self) -> list[str]:
         return [*self.ROLES, *(f"faces[{name}]" for name in self.points)]

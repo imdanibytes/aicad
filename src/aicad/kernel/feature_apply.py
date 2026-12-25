@@ -28,12 +28,12 @@ from aicad.kernel.ops import (
 )
 from aicad.kernel.bodywork import apply_bodies
 from aicad.kernel.blend_ops import chamfer, fillet, shell
-from aicad.kernel.op_guards import _kernel_errors, _note_tool, cut as cut_body, trial_tools
+from aicad.kernel.op_guards import kernel_errors, _note_tool, cut as cut_body, trial_tools
 from aicad.kernel import faceops, helix, sweeps
 from aicad.kernel.sketch import sketch_face
 from aicad.kernel.tagged import KernelOpError, TaggedShape, is_stale
 from aicad.errors import ADDRESSING, AicadError
-from aicad.process import named, processes
+from aicad.process import named
 from aicad.profile import active_profile
 from aicad.refs.faceset import (
     FaceSet, ReferenceCardinalityError, ReferenceDiagnostic, SelectorError, UnknownReferenceError, resolve,
@@ -42,9 +42,7 @@ from aicad.refs.tags import Tag
 from aicad.thread.feature import Thread
 from aicad.core.flats import WrenchFlats
 from aicad.core.freeform import Skin
-from aicad.core.grow import Grow
 from aicad.step_file import StepFile
-from aicad.kernel.grow.apply import grown_solid, recording
 from aicad.kernel.step_import import step_solid
 from aicad.core.wording import and_list as _listed
 
@@ -387,7 +385,7 @@ def _is_derived(tag: Tag) -> bool:
     """A face made by a derived op (holes, fillet, chamfer, shell, a cut
     extrude), which has no primitive nominal frame: its feature's op lists
     its role in `ops.DERIVED_ROLES`, or a kit's feature class lists it in
-    its `DERIVED_ROLES` (`aicad.process.Process.features`), or it names the
+    its `DERIVED_ROLES` (`aicad.core.graph.Feature`), or it names the
     faces it came from (`source`)."""
     if tag.source is not None:
         return True
@@ -580,7 +578,7 @@ def _sketch_face_of(kind: str, dims: dict, frame: Frame, feature):
         raise KernelOpError(feature, err.message, code=err.code) from err
 
 
-def _placed_frames(
+def placed_frames(
     new: TaggedShape, feature: Feature, frame: Frame, height: float, start: str, end: str, index: int | None = None,
     turn: float = 0.0,
 ) -> TaggedShape:
@@ -698,7 +696,7 @@ def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict, rol
                 body = extrude_cut(body, sf, feature.depth, feature, index=index, taper=feature.taper,
                                    twist=feature.twist, through=feature.through, notes=said)
                 continue
-            new = _placed_frames(extrude(feature, sf, feature.depth, index=index, taper=feature.taper,
+            new = placed_frames(extrude(feature, sf, feature.depth, index=index, taper=feature.taper,
                                          twist=feature.twist, herringbone=feature.herringbone), feature, frame,
                                  feature.depth, "start", "end", index, turn=_end_turn(feature))
             _note_tool(feature, index, new.shape)
@@ -748,7 +746,7 @@ def _apply_until(feature: Extrude, body: TaggedShape | None, datums: dict, roles
     following = feature.until == "next"  # an add's: the faces each instance's section meets first (`walls`)
     if not following:
         targets = _until_faces(feature, body, roles)
-        with _kernel_errors(feature, head):
+        with kernel_errors(feature, head):
             moved = upto.offset_faces(targets, feature.offset, feature, head)
     before = body
     for index, placement in placed:
@@ -758,7 +756,7 @@ def _apply_until(feature: Extrude, body: TaggedShape | None, datums: dict, roles
         if following:
             from aicad.kernel.walls import next_faces
 
-            with _instance_named(feature, index), _kernel_errors(feature, head):
+            with _instance_named(feature, index), kernel_errors(feature, head):
                 targets = next_faces(before.shape, sf, direction)
                 if not targets:
                     raise KernelOpError(feature, head).explained(
@@ -770,7 +768,7 @@ def _apply_until(feature: Extrude, body: TaggedShape | None, datums: dict, roles
             prism = _cut_tool(sf, length, length, feature.taper, feature, index, head)
         else:
             prism = extrude(feature, sf, length, index=index, taper=feature.taper)
-        with _instance_named(feature, index), _kernel_errors(feature, head):
+        with _instance_named(feature, index), kernel_errors(feature, head):
             tool = upto.until_tool(feature, prism, sf, moved, feature.offset, direction, length, index, label, head)
         _note_tool(feature, index, tool.shape)
         if feature.cut:
@@ -808,19 +806,19 @@ def _apply_text(feature: Extrude, body: TaggedShape | None, datums: dict, roles:
     moved = None
     if feature.until is not None:
         targets = _until_faces(feature, body, roles)
-        with _kernel_errors(feature, head):
+        with kernel_errors(feature, head):
             moved = upto.offset_faces(targets, feature.offset, feature, head)
     tools = []
     before = body
     for index, placement in placed:
         frame = _instance_frame(before, datums, placement, feature, roles)
-        with _kernel_errors(feature, head):
+        with kernel_errors(feature, head):
             glyphs = lettering.glyph_faces(dims["text"], dims["size"], dims["font"], frame)
         here = SimpleNamespace(frame=frame)
         length = feature.depth if moved is None else upto.needed_length(here, moved, direction, feature, label, head)
         mine = len(tools)
         for glyph in glyphs:
-            with _kernel_errors(feature, head):
+            with kernel_errors(feature, head):
                 prism = lettering.glyph_prism(feature, glyph, frame, length, feature.taper, direction, index, head)
                 tool = prism if moved is None else upto.until_tool(feature, prism, here, moved, feature.offset,
                                                                    direction, length, index, label, head)
@@ -845,7 +843,7 @@ def _apply_batch(feature: Extrude, body: TaggedShape | None, datums: dict, roles
     if feature.cut:
         return extrude_cut(body, [(_sketch_face(feature, f), i) for i, f in frames], feature.depth, feature,
                            taper=feature.taper, twist=feature.twist, through=feature.through, notes=notes)
-    tools = [_placed_frames(extrude(feature, _sketch_face(feature, f), feature.depth, index=i, taper=feature.taper,
+    tools = [placed_frames(extrude(feature, _sketch_face(feature, f), feature.depth, index=i, taper=feature.taper,
                                     twist=feature.twist, herringbone=feature.herringbone), feature, f, feature.depth,
                             "start", "end", i, turn=_end_turn(feature)) for i, f in frames]
     return _fuse_batch(feature, body, tools, roles)
@@ -1081,21 +1079,6 @@ def _apply_step_file(feature: StepFile, body: TaggedShape | None, datums: dict, 
     return new if body is None else fuse(body, new, feature)
 
 
-def _apply_grow(feature: Grow, body: TaggedShape | None, datums: dict, roles: dict,
-                drilled: dict | None) -> TaggedShape:
-    """A `Grow` (`aicad.core.grow`): its brief laid out and drawn in its plane, swept into a solid
-    (`kernel.grow.apply.grown_solid`), fused to the body. The plane's frame and its ports' as it read them go in
-    `drilled` (`grow.apply.recording`), where `grown_ok` reads them back, never off the finished body."""
-    frame_of = lambda ref: _local_frame(body, datums, ref, feature, roles)  # noqa: E731
-    if drilled is not None:
-        frame_of = recording(feature, frame_of, drilled)
-    new = grown_solid(feature, frame_of, active_profile(),
-                      lambda solid, plane: _placed_frames(solid, feature, plane, feature.thickness, "start", "end"))
-    _note_tool(feature, None, new.shape, curved=True)
-    record_roles(roles, new, feature)
-    return new if body is None else fuse(body, new, feature)
-
-
 def _apply_helical(feature: HelicalSweep, body: TaggedShape | None, datums: dict, roles: dict) -> TaggedShape:
     """A `HelicalSweep` (G2a spec §1.2): the profile in its frame's axial half-plane, the run [0, length] along +n
     (a cut's [-length, 0]) kept 0.01mm inside the body's material along the axis in the annulus the profile
@@ -1153,13 +1136,13 @@ def _apply_thread(feature: Thread, body: TaggedShape | None, datums: dict, roles
         clear = body is None or helix.axial_range(body, frame, r_end, r_start,
                                                   span=(0.0, feature.length)) is None
         cone_sf = _sketch_face_of("circle", {"r": r_start}, frame, feature)
-        cone = _placed_frames(extrude(feature, cone_sf, feature.length, taper=threads.cone_angle(feature.spec)),
+        cone = placed_frames(extrude(feature, cone_sf, feature.length, taper=threads.cone_angle(feature.spec)),
                               feature, frame, feature.length, "start", "end")
         record_roles(roles, cone, feature)
         _note_tool(feature, None, cone.shape)
         return threads.join_cone(body, cone, feature, analytic=clear)
     core_sf = _sketch_face_of("circle", {"r": form.root_r}, frame, feature)
-    core = _placed_frames(extrude(feature, core_sf, feature.length), feature, frame, feature.length, "start", "end")
+    core = placed_frames(extrude(feature, core_sf, feature.length), feature, frame, feature.length, "start", "end")
     record_roles(roles, core, feature)
     _note_tool(feature, None, core.shape)
     # the start cutter stands proud of a free start, flush where material lies under it (a head): a boolean of a
@@ -1305,7 +1288,7 @@ def _apply_wrap(feature: Wrap, body: TaggedShape | None, roles: dict, notes: lis
     sketch = feature.sketch
     what = "wrap cut" if feature.cut else "wrap"
     head = f"{what} onto {feature.onto} failed"
-    with _kernel_errors(feature, head):
+    with kernel_errors(feature, head):
         if sketch.kind == "text":
             dims = sketch.dims
             flats = lettering.glyph_faces(dims["text"], dims["size"], dims["font"], WORLD)
@@ -1325,7 +1308,7 @@ def _apply_wrap(feature: Wrap, body: TaggedShape | None, roles: dict, notes: lis
         notes.append((feature, "wrap-stretch", f"lengths along {feature.onto} stretch up to {100 * stretch:.1f}% "
                                                "away from the anchor (the face is not developable there)"))
     _note_tool(feature, None, tool.shape, curved=True)
-    with _kernel_errors(feature, head):
+    with kernel_errors(feature, head):
         return wrap.joined(body, tool, feature.cut, feature, head)
 
 
@@ -1379,8 +1362,6 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
         return _apply_skin(feature, body)
     if isinstance(feature, StepFile):
         return _apply_step_file(feature, body, datums, roles, notes)
-    if isinstance(feature, Grow):
-        return _apply_grow(feature, body, datums, roles, drilled)
     if isinstance(feature, Thread):
         return _apply_thread(feature, body, datums, roles, notes, drilled)
     if isinstance(feature, Holes):
@@ -1440,30 +1421,20 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
         return _apply_wrap(feature, body, roles, notes)
     if isinstance(feature, (Surface, Offset, Thicken, Knit, Trim, Combine)):  # several bodies in a part
         return apply_bodies(feature, body, others or {}, roles)
-    kit = _kit_feature(type(feature))
-    if kit is not None:  # a kit's feature (the sheet kit's flanges): its process's `features` hook
-        return kit(feature, body, datums, roles)
+    if feature.applied_by is not None:  # a kit's feature (the sheet kit's flanges)
+        return named(feature.applied_by)(feature, body, datums, roles, drilled)
     raise ModelError(
         f"unsupported feature type {type(feature).__name__}", path=feature.path, code="unsupported-feature",
         source=feature._source,
     )
 
 
-def _kit_features() -> dict:
-    """`"module:Class" -> "module:function"`: the feature classes the processes' kits add and what applies each
-    (`aicad.process.Process.features`)."""
-    return {cls: apply for p in processes().values() for cls, apply in p.features}
-
-
-def _kit_feature(kind: type) -> Callable | None:
-    """What applies a feature of class `kind` from a kit (`aicad.process.Process.features`), read up its bases (a
-    `Hem` is applied as the `Flange` it is), else None."""
-    every = _kit_features()
-    for cls in kind.__mro__:
-        apply = every.get(f"{cls.__module__}:{cls.__qualname__}")
-        if apply is not None:
-            return named(apply)
-    return None
+def join_solid(body: TaggedShape | None, solid: TaggedShape, feature: Feature, roles: dict) -> TaggedShape:
+    """`body` with a kit's feature's own `solid` fused on (`solid` alone, for the part's first), its roles kept in
+    `roles` for a later feature to name."""
+    _note_tool(feature, None, solid.shape, curved=True)
+    record_roles(roles, solid, feature)
+    return solid if body is None else fuse(body, solid, feature)
 
 
 def face_set(body: TaggedShape, ref: Ref, feature: Feature, roles: dict) -> FaceSet:

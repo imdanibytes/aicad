@@ -128,8 +128,8 @@ def test_two_kits_one_warning_code_is_refused():
      "process 'slipcast': lint_infos is a tuple of aicad.lints.LintInfo"),
     ({"processes": (Process("slipcast", "x", None, drawing="notes"),)},
      "process 'slipcast': drawing is a 'module:function' or None"),
-    ({"processes": (Process("slipcast", "x", None, features=(("a.b:Foot",),)),)},
-     "process 'slipcast': features is a tuple of \\(name, 'module:function'\\) pairs"),
+    ({"processes": (Process("slipcast", "x", None, exports=(("a.b:Foot",),)),)},
+     "process 'slipcast': exports is a tuple of \\(name, 'module:function'\\) pairs"),
 ])
 def test_a_malformed_process_hook_is_refused(fields, why):
     with pytest.raises(KitError, match=why):

@@ -343,8 +343,8 @@ def _geometry(built, found) -> dict:
     from aicad.core.datums import Datum, DatumRef
     from aicad.core.graph import Feature, FeatureInstance, Ref, SelectorRef
     from aicad.core.part import Port
-    from aicad.kernel.query import (datum_frames, feature_faces, frame_detail, grown_detail, port_detail,
-                                     ref_detail)
+    from aicad.kernel.query import datum_frames, feature_faces, frame_detail, port_detail, ref_detail
+    from aicad.process import named
 
     if isinstance(found, Datum) and found.name != "origin":
         return {"frames": datum_frames(built, found)}
@@ -367,9 +367,8 @@ def _geometry(built, found) -> dict:
         if resolved:  # L1: each xyz the feature took, and the (u, v) it resolved to
             out["points"] = [{"xyz": list(p.coords), "uv": [round(u, 6) + 0.0, round(v, 6) + 0.0]}
                              for p, u, v in resolved]
-        grown = grown_detail(owner, found) if owner is not None else None
-        if grown is not None:  # grown bodies: how it was grown
-            out["grown"] = grown
+        if owner is not None and found.inspected_by is not None:  # a kit's feature: how it was made
+            out.update(named(found.inspected_by)(owner, found) or {})
         return out
     if isinstance(found, SelectorRef):
         detail = ref_detail(built, found)

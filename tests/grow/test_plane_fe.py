@@ -1,4 +1,4 @@
-"""The plane-stress solve of a grown body's section (grown bodies spec §5c item 1, `aicad.grow.plane_fe`):
+"""The plane-stress solve of a grown body's section (grown bodies spec §5c item 1, `aicad.kits.grown.kernel.plane_fe`):
 patch tests (uniform stress exact, by edge tractions on a free mesh and by rigid grips at nu = 0), a plate with a
 central hole against Howland's finite-width Kt (Peterson's chart 4.1 fit) within 5%, a shouldered flat bar against
 Peterson's shoulder-fillet fit within 5%, one-sided contacts, orthotropy, keeps, the mesh's promises and determinism.
@@ -17,8 +17,9 @@ import scipy.sparse.linalg as spla
 from shapely.geometry import Point, Polygon, box
 from shapely.ops import unary_union
 
-from aicad.core.grow_types import Brief2D, GrowError, GrowRules
-from aicad.grow import plane_fe as fe
+from aicad.core.grow_types import GrowRules
+from aicad.kits.grown.grown_types import Brief2D, GrowError
+from aicad.kits.grown.kernel import plane_fe as fe
 
 STEEL = GrowRules(min_member=1.0, min_gap=1.0, inside_r=0.0, outside_r=0.0, tension=100.0, compression=100.0,
                   modulus=200_000.0)

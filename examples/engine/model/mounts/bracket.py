@@ -22,7 +22,8 @@ width over it, open upward, for the stud's nut. Held at the foot by one-sided co
 two edges, the bolts' heads pushing in (-u); across the joint (v) by its friction under the two bolts' clamp
 (`Grow.guided(at, "u")`: two M10 8.8 at about 25kN each, at 0.15, hold 7.5kN against at most 1.8kN). Loads at the
 pad's underside, each a case (dims). Machined (cast): the foot's and the pad's faces; the rest as cast."""
-from aicad import M10, Datum, Grow, Holes, Length, N, Part, Sketch, hole, mm, xyz
+from aicad import M10, Datum, Holes, Length, N, Part, Sketch, hole, mm, xyz
+from aicad.kits.grown import Grow
 from model.mounts.dims import (
     BOLT_Z,
     BUMP,

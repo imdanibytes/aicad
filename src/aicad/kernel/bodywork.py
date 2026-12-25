@@ -18,7 +18,7 @@ from aicad.kernel.faces import FaceKey, faces_of, is_planar, shells_of, solids_o
 from aicad.kernel.frames import face_frame
 from aicad.kernel.history import propagate, shapes_of
 from aicad.kernel.nondestructive import nd_common, nd_cut, nd_split
-from aicad.kernel.op_guards import _kernel_errors, _noise, _note_tool, _require_sound, shape_or_raise
+from aicad.kernel.op_guards import kernel_errors, _noise, _note_tool, _require_sound, shape_or_raise
 from aicad.kernel.ops import fuse
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.faceset import resolve
@@ -87,7 +87,7 @@ def _sheet(feature: Surface) -> TaggedShape:
     for i, row in enumerate(grid, start=1):
         for j, p in enumerate(row, start=1):
             points.SetValue(i, j, gp_Pnt(*p))
-    with _kernel_errors(feature, head):
+    with kernel_errors(feature, head):
         fit = GeomAPI_PointsToBSplineSurface()
         fit.Interpolate(points)
         face = BRepBuilderAPI_MakeFace(fit.Surface(), 1e-6).Face()
@@ -99,7 +99,7 @@ def _offset(feature: Offset, body: TaggedShape | None, others: dict) -> TaggedSh
     tag = feature.ref.tag
     held = next((b for b in others.values() if b.table.is_known(tag)), body)
     faces = [key.face for key in resolve(_need(held, feature).table, tag)]
-    with _kernel_errors(feature, head):
+    with kernel_errors(feature, head):
         op = BRepOffsetAPI_MakeOffsetShape()
         op.PerformBySimple(_shell(faces), feature.d)
         if not op.IsDone():
@@ -110,7 +110,7 @@ def _offset(feature: Offset, body: TaggedShape | None, others: dict) -> TaggedSh
 
 def thicken(sheet: TaggedShape, t: float, feature) -> TaggedShape:
     head = f"thicken by {t:g}mm failed"
-    with _kernel_errors(feature, head):
+    with kernel_errors(feature, head):
         op = BRepOffsetAPI_MakeThickSolid()
         op.MakeThickSolidBySimple(sheet.shape, t)
         if not op.IsDone():
@@ -142,7 +142,7 @@ def _solid(shape):
 
 def knit(sheets: list[TaggedShape], gap: float, feature) -> TaggedShape:
     head = "knit failed"
-    with _kernel_errors(feature, head):
+    with kernel_errors(feature, head):
         sewing = BRepBuilderAPI_Sewing(gap)
         for sheet in sheets:
             for key in sheet.table.faces:
@@ -171,7 +171,7 @@ def knit(sheets: list[TaggedShape], gap: float, feature) -> TaggedShape:
 def trim(body: TaggedShape, sheet: TaggedShape, keep: str, feature) -> TaggedShape:
     """The pieces of `body` below or above `sheet`: a piece lies below when the sheet's face looks out of it."""
     head = "trim failed"
-    with _kernel_errors(feature, head):
+    with kernel_errors(feature, head):
         op = nd_split(body.shape, sheet.shape)
         pieces = solids_of(op.Shape())
         cut = {}  # the sheet's pieces in the result, and how each lies to the sheet's own side
@@ -211,7 +211,7 @@ def _looks_along(face, image, original) -> bool:
 def combine(body: TaggedShape, tool: TaggedShape, how: str, feature) -> TaggedShape:
     """`body` less `tool`, or what they share, every face of both under its own name."""
     head = f"combine ({how}) failed"
-    with _kernel_errors(feature, head):
+    with kernel_errors(feature, head):
         if how == "cut":
             op = nd_cut(body.shape, tool.shape)
             shape = shape_or_raise(op, feature, head, build=False, kind="cut")

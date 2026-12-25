@@ -8,8 +8,8 @@ import numpy as np
 from shapely import distance, points
 from shapely.geometry import Polygon
 
-from aicad.core.grow_types import Brief2D, GrownLoop, Region
-from aicad.grow import form as grow_form
+from aicad.kits.grown.grown_types import Brief2D, GrownLoop, Region
+from aicad.kits.grown.kernel import form as grow_form
 
 ON_KEEP = 0.02       # mm: a side's segment lies on a keep's outline when every sample of it is this near
 TANGENT = 1e-7  # mm: two offset ends this near are one join (a tangent join's)

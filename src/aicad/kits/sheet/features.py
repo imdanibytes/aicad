@@ -3,9 +3,9 @@
 leave, `Hem` folds an edge back flat, `Jog` steps a leg, `Flange(outline=)` draws a leg's outline, and the forming
 tools `Embosses`, `ExtrudedHoles` and `Perforation`. A sheet is an ordinary body: a base `Extrude` (or `Box`) as thick
 as the sheet, with flanges fused on and holes and cuts made through it as anywhere else. The kernel builds them
-(`aicad.kits.sheet.kernel.sheet_features`, the sheet process's `features` hook); the flat pattern is unfolded from
+(`aicad.kits.sheet.kernel.sheet_features`, each class's `applied_by`); the flat pattern is unfolded from
 the body (`aicad.kits.sheet.kernel.unfold`). Constructors only record intent and check units. Each class says how the
-core reads the faces it makes (`aicad.process.Process.features`): `DERIVED_ROLES` (a pressed form's faces have no
+core reads the faces it makes (`aicad.core.graph.Feature`): `DERIVED_ROLES` (a pressed form's faces have no
 nominal frame) and `KEEP_ENDS` (a flange's leg and bend, whose end edges a coplanar merge keeps).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
@@ -14,6 +14,7 @@ from aicad.core.graph import Feature, ModelError, Ref, SideRef
 from aicad.core.units import Quantity, deg, mm, positive, require, to_mm, value_text
 from aicad.errors import UnknownRoleError, caller_source
 
+APPLY = "aicad.kits.sheet.kernel.sheet_features:apply"  # what builds each of them
 ENDS = ("-u", "+u")  # a flange's two ends along its edge (its `side` keys, `ends=` in this order)
 OPENINGS = ("+u", "-u", "+v", "-v")  # the way a louvre's open edge faces, in its face's frame
 
@@ -62,6 +63,7 @@ class Flange(Feature):
                  "the sheet is feature-failed; on a bent sheet give a hole or cut depth= the thickness, or it goes "
                  "on through the far wall")
 
+    applied_by = APPLY
     ROLES = ("inner", "outer", "end", "bend", "side")
     KEEP_ENDS = frozenset({"side", "bend"})  # its ends: the leg's strip, the bend's sector (`aicad.kernel.ops`)
 
@@ -139,6 +141,7 @@ class Louvres(Feature):
     REFERENCE = ("lanced louvres pressed out of a planar face of the sheet, at= positions as Holes, the hood open "
                  "toward opening (+u, -u, +v, -v in the face's frame)")
 
+    applied_by = APPLY
     ROLES = ("hood", "slot")
     DERIVED_ROLES = frozenset(ROLES)  # no nominal frame (`aicad.kernel.feature_apply`)
 
@@ -192,6 +195,7 @@ class Corner(Feature):
                  "bends stop at their edges, so the square corner relief stays open; relief=d also cuts a round "
                  "relief at the corner")
 
+    applied_by = APPLY
     ROLES = ("faces", "relief")
     DERIVED_ROLES = frozenset(ROLES)  # no nominal frame (`aicad.kernel.feature_apply`)
 
@@ -280,6 +284,7 @@ class Embosses(Feature):
     REFERENCE = ("bosses pressed out of a planar face (a form, left out of the blank): d= round or size=(l, w), "
                  "height out of the face (negative: into it), walls at angle (60deg), at= as Holes; faces top, wall")
 
+    applied_by = APPLY
     ROLES = ("top", "wall")
     DERIVED_ROLES = frozenset(ROLES)  # no nominal frame (`aicad.kernel.feature_apply`)
 
@@ -324,6 +329,7 @@ class ExtrudedHoles(Feature):
                  "thread formed in thin sheet; the blank's pre-pierced hole is cut on the flat (sheet-form reads "
                  "its flanging ratio); faces collar, wall")
 
+    applied_by = APPLY
     ROLES = ("collar", "wall")
     DERIVED_ROLES = frozenset(ROLES)  # no nominal frame (`aicad.kernel.feature_apply`)
 
@@ -348,6 +354,7 @@ class Perforation(Feature):
     REFERENCE = ("a field of round holes, d at pitch, staggered (60deg) or square, over size=(l, w) centred at at= "
                  "on a planar face, every hole whole inside it; built at scale (thousands of holes); faces wall")
 
+    applied_by = APPLY
     ROLES = ("wall",)
     DERIVED_ROLES = frozenset(ROLES)  # no nominal frame (`aicad.kernel.feature_apply`)
 

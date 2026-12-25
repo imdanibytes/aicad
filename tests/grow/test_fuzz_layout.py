@@ -14,9 +14,10 @@ from hypothesis import assume, given
 from hypothesis import strategies as st
 from shapely.geometry import LineString, Point, Polygon
 
-from aicad.core.grow_types import Brief2D, GrowRules
-from aicad.grow import layout as grow_layout
-from aicad.grow.layout import SAGITTA, layout
+from aicad.core.grow_types import GrowRules
+from aicad.kits.grown.grown_types import Brief2D
+from aicad.kits.grown.kernel import layout as grow_layout
+from aicad.kits.grown.kernel.layout import SAGITTA, layout
 
 DIRECTIONS = (0.0, 45.0, 90.0, 135.0)
 

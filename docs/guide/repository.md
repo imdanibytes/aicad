@@ -10,7 +10,7 @@ src/aicad/
                  OpenCascade (a package or kit keeps its own in a kernel/ folder of its own)
   kit/           the Kit contract and its registry; one *_section.py per section a kit declares (processes,
                  materials, settings, traits, relations, catalogue)
-  kits/          the domain kits (mech, wiring, wood, sheet, cut, weld, formed, cast, forge, mould, composite, flow, overload, circuit, propeller, cabinet, ...),
+  kits/          the domain kits (mech, structure, grown, wiring, wood, sheet, cut, weld, formed, cast, forge, mould, composite, flow, overload, circuit, propeller, cabinet, ...),
                  each registered through the one Kit contract, its help in help.toml beside its code; builtin_kits/ lists them
   analysis/      the analysis layer: analyses as plugins
   materials/     the materials registry; process.py: the processes and their hooks;
@@ -26,7 +26,7 @@ src/aicad/
   strength/      the materials' strength, sections, the frame solver, screw joints and published loads (the checks on
                  them are the structure kit); mechanism/: the mechanism engine
   drawing/       shop drawings: views, dimensions, tolerances, the sheet writers
-  fab/           the fab pack's records and rows; grow/: grown bodies; sim/: simulation mode
+  fab/           the fab pack's records and rows; sim/: simulation mode
   skills/        the skills (SKILL.md, aicad.toml, resources, an example each) and their loader
   _build.py      aicad.build(): record, evaluate, lint, check, run the card rules
   project.py     loading part files, overrides

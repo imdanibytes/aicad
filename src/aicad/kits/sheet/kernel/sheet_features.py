@@ -13,8 +13,7 @@ corner, a leg folded back into the sheet.
 long, shelled to the sheet's thickness with its two ends closed, fused on the face; the sheet under it is cut open
 between the ends. Each louvre is placed by its `at` offset in the face's frame (nominal, as a `Holes`' is).
 
-`apply` is the sheet process's `features` hook (`aicad.process.Process.features`): the kernel applies each of the
-kit's features by it (`aicad.kernel.feature_apply`)."""
+`apply` is what each of the kit's features is `applied_by` (`aicad.core.graph.Feature`): the kernel calls it (`aicad.kernel.feature_apply`)."""
 import math
 
 import numpy as np
@@ -861,8 +860,8 @@ def perforation(body: TaggedShape, frame: Frame, feature) -> TaggedShape:
     return fuse(body, TaggedShape(slab, TagTable(sides)), feature)
 
 
-def apply(feature, body: TaggedShape | None, datums: dict, roles: dict) -> TaggedShape:
-    """`body` after one of the sheet kit's features (the sheet process's `features` hook): a `Flange` (a `Hem`, a
+def apply(feature, body: TaggedShape | None, datums: dict, roles: dict, drilled: dict | None) -> TaggedShape:
+    """`body` after one of the sheet kit's features (their `applied_by`): a `Flange` (a `Hem`, a
     `Jog`) bent off its edge face, `Louvres`, `Embosses`, `ExtrudedHoles` or a `Perforation` pressed into a face's
     frame, a `Corner` closed; each needs the sheet it is made on (`needs-body`)."""
     if body is None:

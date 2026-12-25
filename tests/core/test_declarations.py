@@ -2,10 +2,8 @@
 assembly takes (#91), the roles a feature has (#103), and a face between two others (#81)."""
 import pytest
 
-from aicad import (
-    Assembly, Box, Grow, Holes, Length, Part, Revolve, Sketch, Thread, Wrap, WrenchFlats, deg, hole, mm,
-    traits,
-)
+from aicad import Assembly, Box, Holes, Length, Part, Revolve, Sketch, Thread, Wrap, WrenchFlats, deg, hole, mm, traits
+from aicad.kits.grown import Grow
 from aicad.catalog import M3
 from aicad.core.boolean import Cut, Meeting
 from aicad.core.datums import Datum

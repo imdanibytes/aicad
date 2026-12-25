@@ -1,5 +1,5 @@
 """`grown_ok`'s plane-stress read (grown bodies spec §5c Checks, §5b Checks): a grown body's section solved in plane
-stress (`aicad.grow.plane_fe`) and read for what the frame cannot see. Pure numerics (numpy, shapely): never imports
+stress (`aicad.kits.grown.kernel.plane_fe`) and read for what the frame cannot see. Pure numerics (numpy, shapely): never imports
 OCP.
 
 - **The least margin from the solved stress**: the allowable over the largest stress on any free (traction-free)
@@ -26,9 +26,10 @@ import numpy as np
 import shapely
 from shapely.geometry import Point, Polygon
 
-from aicad.core.grow_types import Brief2D, GrowError, GrowRules
-from aicad.grow import flange, plane_fe
-from aicad.grow.layout import brief_symmetry
+from aicad.core.grow_types import GrowRules
+from aicad.kits.grown.grown_types import Brief2D, GrowError
+from aicad.kits.grown.kernel import flange, plane_fe
+from aicad.kits.grown.kernel.layout import brief_symmetry
 
 END = 4.0          # x h: an edge's samples this near its ends are not read for its concentration (`WINDOW`)
 ON = 0.05          # mm: an edge's sample this near the space's limit or an avoid lies on it (the brief's, not grown)

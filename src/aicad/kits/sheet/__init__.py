@@ -1,7 +1,7 @@
 """The sheet kit (open core spec §4.3): `process = "sheet"`, sheet metal cut flat and bent on a press brake, declared
 in `processes`, and its features, `sheet.Flange`, `sheet.Louvres`, `sheet.Corner`, `sheet.Hem`, `sheet.Jog`,
 `sheet.Embosses`, `sheet.ExtrudedHoles` and `sheet.Perforation` (`features`, recorded as any feature; built by the
-process's `features` hook, `aicad.process.Process.features`).
+kernel function each names as its `applied_by`, `aicad.core.graph.Feature`).
 
 - `features`: the features recorded (pure);
 - `sheet_rules`: the sheet-metal rules, each figure on its source;

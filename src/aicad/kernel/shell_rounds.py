@@ -12,7 +12,7 @@ from aicad.kernel import explain, surfaces
 from aicad.kernel.faces import FaceKey, faces_of, solids_of, sound_solid, volume
 from aicad.kernel.history import propagate, shapes_of
 from aicad.kernel.nondestructive import BooleanFailed, nd_cut, nd_filled
-from aicad.kernel.op_guards import _kernel_errors
+from aicad.kernel.op_guards import kernel_errors
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.faceset import FaceSet
 from aicad.refs.tags import Tag
@@ -33,7 +33,7 @@ def thin_rounds(target: TaggedShape, openings: FaceSet, thickness: float) -> lis
 def shell_past(target: TaggedShape, openings: FaceSet, thickness: float, feature: Hashable, head: str, rounds: list,
                hollow) -> TaggedShape:
     """`target` hollowed as though `rounds` were not there inside; `hollow(plain, openings)` shells a body."""
-    with _kernel_errors(feature, head):
+    with kernel_errors(feature, head):
         try:
             op = nd_filled(target.shape, rounds)
             solids = solids_of(op.Shape())

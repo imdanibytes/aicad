@@ -3,7 +3,8 @@ pin (8mm on a 16mm boss) at (60, 0), the output pin (8mm on 16mm) at (0, 45). 90
 pinned; the output link pushes back along x (its line), so the output pin is a one-sided contact: moment balance about
 the pivot, 60 x 900 = 45 x 1200, the link pushing the body -x with 1200N. Inside a 90 x 70mm envelope round the
 bosses, 10mm thick, margin 3."""
-from aicad import Datum, Grow, Holes, Length, N, Part, Sketch, hole, mm
+from aicad import Datum, Holes, Length, N, Part, Sketch, hole, mm
+from aicad.kits.grown import Grow
 
 PIVOT = (0.0, 0.0)
 INPUT = (60.0, 0.0)

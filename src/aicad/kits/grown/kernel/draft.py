@@ -32,9 +32,9 @@ from OCP.gp import gp_Ax3, gp_Dir, gp_Pln, gp_Pnt
 from OCP.ShapeFix import ShapeFix_Solid
 from scipy.interpolate import make_interp_spline
 
-from aicad.core.grow_types import Region
-from aicad.grow import form as grow_form
-from aicad.grow.draft_outline import (
+from aicad.kits.grown.grown_types import Region
+from aicad.kits.grown.kernel import form as grow_form
+from aicad.kits.grown.kernel.draft_outline import (
     _centres,
     _collapsed,
     _ends,

@@ -22,7 +22,7 @@ import numpy as np
 
 from aicad.kits.cast.kernel.cast_look import look
 from aicad.kits.cast.cast_rules import AICAD_UNDERCUT, ENGINEERS_EDGE, fillet_citation, wall_citation
-from aicad.core.grow import Grow
+from aicad.kits.grown.grow import Grow
 from aicad.diagnostics import INFO, WARNING, Diagnostic
 from aicad.kernel.faces import FaceKey
 from aicad.kernel.common import findings_lint

@@ -1,4 +1,4 @@
-"""Fuzz the grown body's solid (`aicad.kernel.grow.apply`, `aicad.kernel.grow.draft`, plan T3): random lattice layouts
+"""Fuzz the grown body's solid (`aicad.kits.grown.kernel.apply`, `aicad.kits.grown.kernel.draft`, plan T3): random lattice layouts
 drawn in every form (`test_fuzz_grow_form.cases`) made a face and swept. Square (no taper), the solid is valid and its
 two caps are the region (their areas its area, so its volume the area times the thickness: OCCT's volume integral of a
 spline prism is not trusted, OCCT-781); tapered (a casting's draft), it is one valid solid whose far cap is smaller by
@@ -14,11 +14,11 @@ from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakePrism
 from OCP.gp import gp_Pnt, gp_Vec
 from shapely.geometry import Polygon
 
-from aicad.grow.form import TOL, draw, region_polygon
+from aicad.kits.grown.kernel.form import TOL, draw, region_polygon
 from aicad.kernel.faces import bounds, faces_of, is_planar, is_valid, surface_props
 from aicad.kernel.frames import Frame, face_frame
-from aicad.kernel.grow.apply import region_face
-from aicad.kernel.grow.draft import drafted
+from aicad.kits.grown.kernel.apply import region_face
+from aicad.kits.grown.kernel.draft import drafted
 from aicad.kernel.nondestructive import nd_common, nd_cut
 from aicad.kernel.ops import extrude
 from aicad.kernel.tagged import KernelOpError

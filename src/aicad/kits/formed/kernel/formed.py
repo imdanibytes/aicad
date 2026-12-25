@@ -42,9 +42,9 @@ from aicad.kernel.surfaces import acute_edges
 # OCCT approximates a rolling-ball fillet on a freeform face by a B-spline whose radius reads within about 2% of the
 # fillet's (the mouse's 1mm post roots: 0.984 to 1.016 over 9 x 9 samples); a freeform inside corner is read to that
 FREEFORM_RADIUS = 0.02
-# and a tapered freeform wall's by a surface whose angle reads within 0.005deg of the taper (the engine's grown main caps:
-# 0.995deg of a 1deg taper); a draft is read to twice that
-DRAFT_READS = 0.01  # deg
+# and a tapered freeform wall's by a surface whose angle ripples about the taper: read all over, the engine's grown mounts'
+# pockets, drawn at 1deg, are under 0.99deg on 7% of their walls and under 0.95deg on 1%; a draft is read to that
+DRAFT_READS = 0.05  # deg
 
 
 @dataclass(frozen=True)

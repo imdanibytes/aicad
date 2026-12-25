@@ -4,7 +4,7 @@ What: an open interpolated spline with a tight nose (radius 0.31mm) and its copy
 (`Geom_OffsetCurve`, a 2deg draft), the ruled face between them (`BRepFill.Face_s`).
 Expected: the ruled face runs through the offset curve, to about 1e-6mm.
 Actual: at the nose the offset curve is up to 0.067mm off the face (0.19deg of draft over the 20mm): the face's
-B-spline is fitted to the offset curve loosely. Fitted first to 1e-7mm (`GeomConvert_ApproxCurve`, C2), the face
+B-spline is fitted to the offset curve loosely. Fitted first (`GeomConvert_ApproxCurve`, C1), the face
 runs through it to 1e-5mm.
 
 Pure OCP, no aicad import.
@@ -17,14 +17,14 @@ from OCP.BRep import BRep_Tool
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge
 from OCP.BRepFill import BRepFill
 from OCP.Geom import Geom_OffsetCurve, Geom_TrimmedCurve
-from OCP.GeomAbs import GeomAbs_C2
+from OCP.GeomAbs import GeomAbs_C1
 from OCP.GeomAPI import GeomAPI_Interpolate, GeomAPI_ProjectPointOnSurf
 from OCP.GeomConvert import GeomConvert_ApproxCurve
 from OCP.collections import HArray1_gp_Pnt
 from OCP.gp import gp_Dir, gp_Pnt, gp_Vec
 
 ENTRY = "OCCT-473"
-GUARD = "kernel/ruled_draft.py `_offset_edge` (the offset fitted to 1e-7mm before the ruled face)"
+GUARD = "kernel/ruled_draft.py `offset_edge` (the offset fitted before the ruled face)"
 POINTS = [(0, 30), (30, 26), (50, 15), (59, 1), (60, 0), (59, -1), (50, -15), (30, -26), (0, -30)]
 H, D = 20.0, -20.0 * math.tan(math.radians(2.0))  # negative: outward round this curve
 
@@ -52,7 +52,7 @@ def _off_face(fitted: bool) -> float:
     offset = Geom_OffsetCurve(Geom_TrimmedCurve(base.Translated(gp_Vec(0, 0, H)), first, last), D, gp_Dir(0, 0, 1))
     far = offset
     if fitted:
-        approx = GeomConvert_ApproxCurve(offset, 1e-7, GeomAbs_C2, 400, 9)
+        approx = GeomConvert_ApproxCurve(offset, 1e-7, GeomAbs_C1, 400, 9)
         assert approx.IsDone() and approx.MaxError() <= 1e-7
         far = approx.Curve()
     face = BRepFill.Face_s(BRepBuilderAPI_MakeEdge(base, first, last).Edge(),

@@ -36,9 +36,9 @@ the screw would hold nothing), and a target screw is never counted as a part's o
 its faces whose outward normal has a part along the motion meets one of the obstacle's whose outward normal has a part
 against it (`_facing`: a plane by its normal, a cylinder or an extrusion along the motion never), so the distance
 between those two sets is how far it moves before anything can meet (conservative advancement,
-`BRepExtrema_DistShapeShape`). Where they touch (a part sliding along a face), it steps `STEP` and cuts
-(`BRepAlgoAPI_Common`): an overlap growing past `access.BLOCK` blocks. A collision shallower than `STEP` along the
-motion between two bodies both thinner than `STEP` there could be missed (the record says so). GitHub #75 (relations
+`BRepExtrema_DistShapeShape`). Where they touch, or all but (`NEAR`: a part sliding along a face), it steps `STEP`
+and cuts (`BRepAlgoAPI_Common`): an overlap growing past `access.BLOCK` blocks. A collision shallower than `STEP` along
+the motion between two bodies both thinner than `STEP` there could be missed (the record says so). GitHub #75 (relations
 spec §5.4): a body overlapping an obstacle as placed, by more than `BLOCK`, is blocked by it at once (a spring drawn
 into its retainer does not leave up through it), unless what the two are to each other explains that overlap
 (`relation_ways.StartOverlap`): a relation's zone holds it (a thread in its tapped hole, a press fit's band: `kernel.overlaps`'
@@ -100,6 +100,7 @@ from aicad.hole.screw_fits import ScrewFits
 CLEAR = 5.0  # mm: a part taken off travels its own extent plus this (R2 spec §7, a design choice)
 STEP = 0.5  # mm: where a moving body's faces touch an obstacle's, the sweep steps this far and cuts
 TOUCH = 1e-6  # mm: faces this close touch
+NEAR = STEP / 10  # mm: a walk crosses a gap this small by a `STEP` and a cut, as it does a touch (`_Travel.run`)
 STEPS = 2000  # the most steps a sweep takes along touching faces before it calls the way unproved
 DEPTH = 3  # rounds of a proposal (R2 spec §7)
 # the six axes in the order tried (the checking node's axes): lifted off first, set down last (a design choice)
@@ -387,10 +388,10 @@ class _Travel:
             if self.t > beyond:
                 return _PAUSED
             gap = _gap(self.front, self.back, self.d, self.t, self.corners)
-            if gap > TOUCH:
+            if gap > NEAR:  # #297: stepped by its gap, a body nearing another at a slant takes hundreds of ever smaller steps
                 self.t += gap
                 continue
-            if self.start is None:  # the overlap as placed, read only where faces touch
+            if self.start is None:  # the overlap as placed, read only where faces all but touch
                 reader = self.mover.start or self.other.start
                 self.start = _overlap(self.mover.shape, self.other.shape) if reader is None else \
                     reader.shared(self.mover, self.other)
@@ -588,11 +589,7 @@ def guides(node, g, movers: frozenset, left: frozenset) -> list:
     out = []
     ms = sorted(k for k in movers if k in g.kids)
     lifts = {m for m in ms if _lifts(g, m)}  # W1: what lifts off by a relation rides no bore it merely sits in
-    rs, boxes, arrays = g.sorted_boxes()
-    for mi, ri in bnd_meeting([g.boxes[m] for m in ms], boxes, arrays):  # M6c: the pairs not IsOut
-        m, r = ms[mi], rs[ri]
-        if r in movers or r in left:
-            continue
+    for m, r in g.near(ms, sorted(k for k in g.kids if k not in movers and k not in left)):
         a, b = g.kids[m], g.kids[r]
         kind = _guide_kind(a.part, b.part)
         if kind is not None:
@@ -815,19 +812,17 @@ def _candidates(node, g, movers: frozenset, remaining: list, screws: list, decla
     for s in screws:
         add(tuple(-c for c in s.axis) if s.a in movers else s.axis)
     ms = [m for m in sorted(movers) if m in g.kids]
-    if ms:  # M6c: the pairs not IsOut, in the double loop's order
-        rs = list(remaining)
-        for mi, ri in bnd_meeting([g.boxes[m] for m in ms], [g.boxes[r] for r in rs]):
-            m, r = ms[mi], rs[ri]
-            for c in g.link(m, r).contacts:
-                add(tuple(-x for x in c.normal) if c.a == m else c.normal)
+    near = g.near(ms, remaining)
+    for m, r in near:
+        for c in g.link(m, r).contacts:
+            add(tuple(-x for x in c.normal) if c.a == m else c.normal)
     place = node.placement
     for v in SIX:
         add(_turn(v, place))
     if ms:  # the bike: a shaft through a bore on a tilted axis (a steerer in its head tube) comes out along it, last
         # so a plan the six axes free stays as it was
-        for mi, ri in bnd_meeting([g.boxes[m] for m in ms], [g.boxes[r] for r in rs]):
-            for axis, _ in _shared_axes(g, ms[mi], rs[ri]):
+        for m, r in near:
+            for axis, _ in _shared_axes(g, m, r):
                 add(axis)
                 add(tuple(-c for c in axis))
         for m in ms:  # GitHub #68: a part of revolution along its own axis (a tilted valve spring off its seal), last
@@ -835,13 +830,13 @@ def _candidates(node, g, movers: frozenset, remaining: list, screws: list, decla
             if axis is not None:
                 add(axis)
                 add(tuple(-c for c in axis))
-        for mi, ri in bnd_meeting([g.boxes[m] for m in ms], [g.boxes[r] for r in rs]):
+        for m, r in near:
             # GitHub #73: a part on one side of a shaft it fits round (a split collet in a tilted valve's groove, half a
             # clamp ring), out from the shaft's axis through its own middle (`RADIAL`): no other way read finds that
             # one. The two shapes' own rounds, not `touch_of`'s: a pair related only as `rests` has no round there,
             # but a wrong `along` still falls back to this, after its free ways (first in `found`)
-            for axis, on in _shared_axes(g, ms[mi], rs[ri], SLIDE):
-                lo, hi = g.boxes[ms[mi]].CornerMin(), g.boxes[ms[mi]].CornerMax()
+            for axis, on in _shared_axes(g, m, r, SLIDE):
+                lo, hi = g.boxes[m].CornerMin(), g.boxes[m].CornerMax()
                 v = tuple((a + b) / 2 - p for a, b, p in zip((lo.X(), lo.Y(), lo.Z()), (hi.X(), hi.Y(), hi.Z()), on))
                 v = tuple(c - _dot(v, axis) * x for c, x in zip(v, axis))
                 if _dot(v, v) > RADIAL ** 2:
@@ -854,8 +849,7 @@ def _unbarred(g, movers: frozenset, remaining: list, ways: list, frees: list) ->
     that wraps it (`Touch.wraps`), either way round, only along such an axis, or a way its relations leave free
     (`frees`). All of `ways` where no bore holds them, or none of its axes is among them."""
     ms = sorted(m for m in movers if m in g.kids)
-    rs = list(remaining)
-    touches = [g.link(ms[i], rs[j]).touch for i, j in bnd_meeting([g.boxes[m] for m in ms], [g.boxes[r] for r in rs])]
+    touches = [g.link(m, r).touch for m, r in g.near(ms, remaining)]
     axes = [t.axis for t in touches if t is not None and t.wraps]
     if not axes:
         return ways

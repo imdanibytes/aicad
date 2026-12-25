@@ -424,8 +424,8 @@ Each reading is held against the numbers written before it was taken. aicad refu
 never fits the model to a reading: correct the design from what you learned, and write a new sheet for the next machine. It
 says so when the design's files have changed since the sheet was written.
 
-A range holds what a check is unsure of; a gap or a fit has none, only what is needed. A printed part's weight runs from solid,
-as the design reckons it, down to what its walls and infill weigh."""
+A range holds what a check is unsure of; a gap or a fit has none, only what is needed. A printed part's weight is
+its walls, solid layers and infill as project.toml's [fdm] gives them: slice it so."""
 
 
 __all__ = ["Asked", "CanaryError", "CanaryRow", "CanarySheet", "Judged", "canary_text", "digest_of", "foretold_text", "judged",

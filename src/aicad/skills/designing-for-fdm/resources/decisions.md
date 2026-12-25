@@ -121,8 +121,8 @@ screw, an insert or a bearing are `fitting-parts`.
   (Injection moulding's "rib half the wall", against sink marks, would fail
   `min_wall` here.)
 - Strength comes from walls before infill: more perimeters (4 to 6) before
-  more infill. aicad does not model infill or perimeters: name them in the
-  docstring when strength matters.
+  more infill. `mass()` and `holds_ok` read them from `[fdm] walls`, `infill`
+  and `skin`: set those to what the slicer is set to.
 - A standard's deliberately thin feature (a Gridfinity lip's 0.7mm wall) is
   checked on its own, `min_wall(0.7*mm, on=self.lip)`, and allowed narrowly
   (`allow("thin-wall", on=self.lip, reason=...)`), never by lowering

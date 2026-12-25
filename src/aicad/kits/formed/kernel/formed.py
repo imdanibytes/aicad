@@ -12,6 +12,8 @@ are the process's own settings (`[cast] draft`), the citations and the fixes its
   cannot read them); a wall a machined face or a hole bounds is the machinist's.
 - `<process>-outside-corner`: a sharp outside corner one piece forms, or a round under `corner` (`outside_corners`); the
   parting line's own edge stays sharp.
+- `<process>-closed-pocket` (an error): a pocket inside the metal that no formed or machined face reaches from outside
+  (`closed_pockets`): its core has nothing to stand on and can't be got out again. A hole drilled into it later doesn't help.
 - `<process>-inside-corner`: a sharp inside corner between two formed faces, or a fillet between them under `fillet`
   (`corners`).
 
@@ -23,18 +25,22 @@ import math
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.BRepTools import BRepTools
 from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane
 from OCP.TopAbs import TopAbs_IN
 from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
 
-from aicad.kernel.common import xyz_array
-from aicad.diagnostics import WARNING, Diagnostic
+from aicad.kernel.common import compound, xyz_array
+from aicad.core.boolean import Cut
+from aicad.diagnostics import ERROR, WARNING, Diagnostic
 from aicad.kits.formed.kernel.pieces import actions_test, readings
 from aicad.kits.formed.mould import mould_of
 from aicad.kernel import cnc_brep as brep
 from aicad.kernel.cnc_brep import first_sample, normal_uv
+from aicad.kernel.faces import FaceKey, bounds, edges_of, faces_of, signed_volume
 from aicad.kernel.lint_common import face_names, face_sources, subject_key, unique_faces
 from aicad.kernel.made import Made, cored_test
 from aicad.kernel.surfaces import acute_edges
@@ -147,6 +153,22 @@ class Formed:
                                  expected=f">= {limit:g}mm", location=mid))
         return out
 
+    def closed_pockets(self, words: Words) -> list[Diagnostic]:
+        """`<process>-closed-pocket`. One the assembly cuts round what is set into the part (a tire's plies) needs no core:
+        those parts fill it, and `internal-void` names the cut."""
+        out, tags = [], self.node.local_body.table.faces
+        drilled = [f for f in faces_of(self.node.local_body.shape) if self.made.stock(f) is None]
+        for pocket in closed_pockets(self.node.local_body.shape, drilled):
+            if all(any(isinstance(t.feature, Cut) for t in tags.get(FaceKey(f), ())) for f in pocket):
+                continue
+            low, high = _box(pocket)
+            said = " x ".join(f"{s:.3g}" for s in high - low)
+            out.append(self.diag(f"{self.process}-closed-pocket",
+                                 f"{self.text(pocket)}: a pocket {said}mm shut inside the part as it is formed: "
+                                 f"{words.source}; fix: {words.fix_for(pocket)}", pocket, level=ERROR, measured="shut",
+                                 expected="open to the outside", location=(low + high) / 2))
+        return out
+
     def inside_corners(self, words: Words) -> list[Diagnostic]:
         """`<process>-inside-corner`."""
         fillet = float(self.settings.fillet.value)
@@ -171,6 +193,29 @@ class Formed:
                                  unique_faces(f for g in group for f in g[1]), measured=f"r {r:.3g}mm",
                                  expected=f"r >= {least:g}mm", location=point))
         return out
+
+
+def closed_pockets(shape, drilled: list) -> list[list]:
+    """The faces of each pocket shut inside the body `shape` before its holes, the faces `drilled`, were made: the skins the
+    other faces make, joined edge to edge, that bound a negative volume (OpenCascade reads it from the skin's own middle, so a
+    hole left out of it changes it little): their faces look inwards, out of the metal round them."""
+    later = {FaceKey(f) for f in drilled}
+    faces = [f for f in faces_of(shape) if FaceKey(f) not in later]
+    by_edge: dict = {}
+    for i, f in enumerate(faces):
+        for e in edges_of(f):
+            by_edge.setdefault(FaceKey(e), []).append(i)
+    pairs = [(some[0], i) for some in by_edge.values() for i in some[1:]]
+    a, b = np.array(pairs, int).reshape(-1, 2).T
+    n, skin = connected_components(coo_matrix((np.ones(len(a)), (a, b)), shape=(len(faces), len(faces))))
+    skins = [[f for f, k in zip(faces, skin) if k == i] for i in range(n)]
+    return [s for s in skins if len(skins) > 1 and signed_volume(compound(s)) < 0]
+
+
+def _box(faces) -> tuple[np.ndarray, np.ndarray]:
+    """The low and high corners of the box round `faces`."""
+    boxes = np.array([bounds(f) for f in faces])
+    return boxes[:, :3].min(axis=0), boxes[:, 3:].max(axis=0)
 
 
 FACING = math.sin(math.radians(0.5))  # a normal this near square to the pull faces neither way

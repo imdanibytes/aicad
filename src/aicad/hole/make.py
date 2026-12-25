@@ -564,8 +564,8 @@ def nut_trap(screw: Bolt, depth: Quantity | None = None, slot: str | None = None
     clearance bore through (D1 spec §2): the pocket the nut's across-flats + `[fits] nut` (0.3mm), `depth` deep (the
     nut's thickness + 0.5mm); across a horizontal FDM axis a flat faces the print direction (a short bridge).
     `slot="+u"|"-u"|"+v"|"-v"` (the drilled face's frame) adds a drop-in slot from the pocket out of the part, for a
-    captive nut, its pocket `inset` below the face (the bore runs to it); the slot runs out through all material in its
-    direction, so keep other material of the part out of its way. `roof="bridge"` leaves one layer over the bore where
+    captive nut, its pocket `inset` below the face (the bore runs to it); the slot stops where it first comes out of the
+    material, as a hole with no depth does (`Holes(..., until="all")` runs it through everything that way). `roof="bridge"` leaves one layer over the bore where
     the pocket's floor prints as a ceiling (the hole drilled along the print direction); `None` leaves it open.
     `screw_fits(..., into=)` takes it."""
     source = caller_source()

@@ -11,8 +11,8 @@ seat, or a clamp), and let its other end and the other rod slide (slide bores):
     self.floating = Holes(hole.bore(8 * mm, fit="slide"), 12 * mm, at=[xyz(x=26 * mm, y=0 * mm)]).through(self.block.top)
 
 To clamp the fixed rod, slit the block from its end through the rod's bore, past the clamp screw, and put an M3
-across the slit into a captive nut whose slot drops in from the top (the slot runs out through all the material
-above the nut). Tightened, the screw closes the slit on the rod; the slit's far end, past the screw, is the hinge.
+across the slit into a captive nut whose slot drops in from the top (the slot runs out of the material above
+the nut). Tightened, the screw closes the slit on the rod; the slit's far end, past the screw, is the hinge.
 The slit opens the bore through the block's end, as a clamp's must, so allow the `hole-edge` lint on it. A hole
 stops at the first gap open to the side, and the slit is one, so the clamp screw's hole takes `until="all"` to cross
 it into the far half:

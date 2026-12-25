@@ -58,7 +58,7 @@ _LINES = (
     "thickness + 0.5mm deep (2.9mm), M3's clearance bore through; across a horizontal FDM axis a flat faces the print "
     "direction (a short bridge); faces pocket (the hex's sides and floor) and slot",
     "    slot=\"+v\", inset=6*mm: a captive nut, buried 6mm below the face, dropped in through a slot out of the part "
-    "toward +v of the drilled face (the slot runs out through all material in its direction); "
+    "toward +v of the drilled face (it stops where it first comes out; until=\"all\" on the Holes goes on through everything that way); "
     "roof=\"bridge\" (default) leaves one layer over the bore where the pocket's floor prints as a ceiling (the "
     "hole drilled along the print direction: drill it out after printing), roof=None leaves it open; "
     "screw_fits(M3, 10*mm, through=..., into=self.base.trap) checks the screw reaches a pitch past the nut",

@@ -6,7 +6,7 @@ import math
 
 import pytest
 
-from aicad import (M3, M3_HEATSET, M4, Assembly, Box, Holes, Part, build, hole, mm, screw_fits, xyz)
+from aicad import (M3, M3_HEATSET, M4, Assembly, Box, Cylinder, Datum, Holes, Part, Shell, build, hole, mm, screw_fits, xyz)
 from aicad.hole import HoleError
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import bounds, volume
@@ -142,6 +142,34 @@ def test_a_slotted_trap_is_buried_and_opens_to_the_side():
     assert x0 == -4.0  # the pocket starts 6mm in from the left face (x = -10)
     # +v of the left face is +z: the slot runs from the pocket's centre (z = 10) out through the block's top
     assert _extent(built.faces(p.trap.slot)) == (-4.0, -2.9, 10.0, -1.1, 2.9, 20.0)
+
+
+class Cover(Part):
+    """An open box, 60mm square, a screw column in one corner; its nut slides in from inside the box (#282)."""
+
+    process, until = "sla", None
+
+    def build(self):
+        self.body = Box(60 * mm, 60 * mm, 40 * mm)
+        self.cavity = Shell(self.body.bottom, 3 * mm)
+        self.foot = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="-z")
+        self.up = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
+        self.column = Cylinder(6 * mm, 16 * mm).on(self.up, offset=xyz(x=-22 * mm, y=-22 * mm))
+        self.nut = Holes(hole.nut_trap(M3, slot="-u", inset=5 * mm), at=[xyz(x=-22 * mm, y=-22 * mm)],
+                         until=self.until).through(self.foot)
+
+
+def test_a_slot_stops_where_it_first_comes_out():
+    p = Cover()
+    result = build(p)
+    x0, _, _, x1, _, _ = _extent(result.built.faces(p.nut.slot))
+    assert x1 == pytest.approx(-16.0, abs=0.01) and x0 == -22.0  # the column's side: the far wall, at x 27 to 30, is whole
+    [note] = [d for d in result.diagnostics if d.code == "hole-stops-at-wall" and "'s slot stops" in d.message]
+    assert note.level == "info" and "6mm from the screw's axis" in note.message and "43mm further" in note.message, note.message
+    through = type("Through", (Cover,), {"until": "all"})()
+    result = build(through)
+    assert _extent(result.built.faces(through.nut.slot))[3] == 30.0
+    assert not [d for d in result.diagnostics if "'s slot stops" in d.message]
 
 
 # --- screw_fits into a nut (spec §2, §9.2) --------------------------------------------------------------------------
@@ -317,8 +345,8 @@ def test_a_trap_keys_its_profile_reads():
 def test_help_holes_names_the_nut_trap():
     text = hole.holes_text()
     assert "hole.nut_trap(M3)" in text and "[fits] nut" in text and 'slot="+v", inset=6*mm' in text
-    assert "the slot runs out through all material in its direction" in text
-    assert "runs out through all material in its direction" in " ".join(hole.nut_trap.__doc__.split())
+    assert "it stops where it first comes out" in text
+    assert "the slot stops where it first comes out" in " ".join(hole.nut_trap.__doc__.split())
 
 
 def test_a_screw_fits_refusal_names_the_holes_not_a_repr():

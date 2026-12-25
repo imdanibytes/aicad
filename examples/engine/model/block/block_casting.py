@@ -371,8 +371,11 @@ class BlockCasting(Part):
                       *(getattr(self, f"bore_{i + 1}") for i in range(len(CYL_X))),
                       *(getattr(self, f"register_{i + 1}") for i in range(len(MAIN_X))),
                       self.gallery_boss.start, self.gallery_boss.end, *(m.end for m in mounts), *seats)
-        self.cored(self.jacket, self.barrels, *(getattr(self, f"bolt_boss{r}_{i + 1}") for r in ("",)
-                                                for i in range(len(HEAD_BOLTS))),
+        # the jacket core's prints come out through the wall where its plugs go: cast, then bored to the plugs' press
+        plugs = [getattr(self, f"plug_{i + 1}") for i in range(len(CORE_PLUG_X))]
+        self.machined(*plugs)
+        self.cored(self.jacket, self.barrels, *plugs, *(getattr(self, f"bolt_boss{r}_{i + 1}") for r in ("",)
+                                                        for i in range(len(HEAD_BOLTS))),
                    core="water jacket core")
         self.port("deck", deck)
         self.allow("hole-edge", on=self.gallery, with_=[self.switch_port, *(getattr(self, f"feed{w}_{i + 1}")

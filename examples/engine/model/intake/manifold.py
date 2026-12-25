@@ -196,7 +196,7 @@ class IntakeManifold(Part):
         self.allow("cast-inside-corner", on=[getattr(self, f"{k}_{i}") for k in ("chamber", "tunnel") for i in n],
                    reason="the cores' slot ends (the chambers' and the tunnels'), rounded by the core box maker")
         # outside, over the plenum: no pattern draws out from under the runners' bends or past the bosses' shoulders
-        self.cored(self.block_draft, self.plenum.side["-v"], *(getattr(self, f"block_{i}").side["+v"] for i in n),
+        self.cored(self.block_draft, self.plenum.side["-v"], self.plenum.end, *(getattr(self, f"block_{i}").side["+v"] for i in n),
                    *(getattr(self, f"{k}_{i}") for k in ("runner", "runner_neck", "runner_root", "tunnel_wall", "boss",
                                                          "boss_root", "boss_heel") for i in n),
                    core="the outside core (the runners, the blocks' roofs with their tunnels and bosses)")

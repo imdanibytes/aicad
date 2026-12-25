@@ -364,8 +364,6 @@ class HeadCasting(Part):
                 self, f"oil_spot_at_{key}", rx, side * spot, OIL_Z, "+y" if side > 0 else "-y")),
                 (spot - oil_side_y()) * mm, cut=True))
             setattr(self, f"oil_spot_{key}", seats[-1])
-            self.allow("hole-edge", on=getattr(self, f"oil_spot_{key}"), with_=self.body, reason="a milled seat, open "
-                       "at the head's end and under the side face's lower edge; the ring bears inside both")
             self.allow("hole-edge", on=[getattr(self, f"oil_gallery_tap_{key}"), getattr(self, f"oil_cross_tap_{key}")],
                        with_=[getattr(self, f"oil_gallery_{key}"), getattr(self, f"oil_cross_{key}")],
                        reason="a plug's tapped mouth is the drilling's own end, where the other drilling meets it by "

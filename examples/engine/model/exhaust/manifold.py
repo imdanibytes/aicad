@@ -131,7 +131,7 @@ class ExhaustManifold(Part):
         n = range(1, len(CYL_X) + 1)
         primaries = [getattr(self, f"primary_{i}") for i in n]
         # outside, round the primaries: no pattern draws out from between them, the collector and the blocks beside it
-        self.cored(*primaries, self.collector.side, self.collector.end, self.outlet_flange.start,
+        self.cored(*primaries, self.block_draft, self.collector.side, self.collector.end, self.outlet_flange.start,
                    self.block_2.side["+u"], self.block_3.side["-u"], *(getattr(self, f"block_{i}").side["-v"] for i in (2, 3)),
                    *(getattr(self, f"boss_{i}").start for i in n),
                    core="the outside core (round the primaries, down to the outlet's flange)")

@@ -56,7 +56,8 @@ M36 = thread.metric("M36x1.5")  # the body-bonnet joint
 
 # --- the seals: each gland's groove from its ring and the cylinder it seals on -------------------------------------
 HEAD = fluid.Gland(fluid.oring(25 * mm, 1.5 * mm), "piston", 28 * mm)  # on the head: a thin section, little friction
-ROD = fluid.Gland(fluid.oring(11.6 * mm, 2 * mm), "rod", 12 * mm)  # in the guide, round the piston's tube
+ROD = fluid.Gland(fluid.oring(12 * mm, 1.5 * mm), "rod", 12 * mm)  # in the guide, round the piston's tube: thin too, the
+# inlet presses it on the tube, and at 8 bar a 2mm section drags past the dead band
 STATIC = fluid.Gland(fluid.oring(22.4 * mm, 2 * mm), "piston", 26 * mm, service="static")  # the guide in the body
 
 # --- the spring: 1.4310 wire, guided on the tube --------------------------------------------------------------------

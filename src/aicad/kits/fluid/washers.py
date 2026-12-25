@@ -19,7 +19,7 @@ from aicad.core.part import Part
 from aicad.core.sketch import Sketch
 from aicad.core.units import Length, Quantity, mm, require, value_text
 from aicad.errors import caller_source
-from aicad.kits.fluid.seals import SealError
+from aicad.kits.fluid.seals import SealError, not_negative
 from aicad.checks import check_of
 
 COMPRESSION = (0.15, 0.35)  # an elastomer flat seal's compression, of its thickness
@@ -59,7 +59,7 @@ class SealWasherSpec:
         within `COMPRESSION` and its seating stress at least m x the pressure (`GASKET`)."""
         source = caller_source()
         g = require(gap, "length", "washer checks gap", source).value
-        p = require(pressure, "stress", "washer checks pressure", source).value
+        p = not_negative(pressure, "stress", "washer checks pressure", source)
         yield from compression_checks(name or self.name, 1 - g / self.t.value, self.modulus, p,
                                       f"{self.t.value:g}mm clamped to {g:g}mm")
 
@@ -149,6 +149,8 @@ def seated_ok(seal, *, pressure, thickness=None, name: str | None = None) -> Sea
     source = caller_source()
     check_part(seal, "seated", source)
     p = require(pressure, "stress", "seated pressure", source)
+    if p.value < 0:
+        raise ModelError(f"seated: the pressure is 0 or more, got {p}", code="bad-check-args", source=source)
     spec = getattr(seal, "spec", None)
     if thickness is None:
         t = getattr(spec, "t", None)
@@ -157,5 +159,8 @@ def seated_ok(seal, *, pressure, thickness=None, name: str | None = None) -> Sea
                              code="bad-check-args", source=source)
     else:
         t = require(thickness, "length", "seated thickness", source)
+        if not t.value > 0:
+            raise ModelError(f"seated: the seal's free thickness is more than 0mm, got {t}", code="bad-check-args",
+                             source=source)
     material = getattr(spec, "material", None) or getattr(seal, "material", "nbr")
     return Seated(seal, p, t, MODULUS.get(material, MODULUS["rubber"]), name=name, source=source)

@@ -178,3 +178,13 @@ def test_a_back_up_ring_moves_the_ring_off_its_wall():
     two = fluid.Gland(fluid.oring(25 * mm, 2.62 * mm), "piston", 30 * mm, backups=2)
     assert radial.ring_centre(0 * mm)[1] == pytest.approx((radial.width.value - radial.backup_t) / 2)
     assert two.ring_centre(0 * mm)[1] == pytest.approx(two.width.value / 2)
+
+
+@pytest.mark.parametrize("call, words", [
+    (lambda: fluid.Gland(fluid.oring(1 * mm, 2 * mm), "piston", 2 * mm), "does not fit inside Ø2"),
+    (lambda: fluid.Gland(fluid.oring(1 * mm, 2 * mm), "rod", 0 * mm), "a rod is more than 0mm"),
+])
+def test_a_groove_deeper_than_its_piston_is_refused(call, words):
+    """#134: a groove floor of -1.48mm was a gland."""
+    with pytest.raises(fluid.SealError, match=words):
+        call()

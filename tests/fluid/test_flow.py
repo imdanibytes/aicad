@@ -56,3 +56,30 @@ def test_its_check_names_the_worst_element():
 def test_refusals(call, words):
     with pytest.raises(fluid.SealError, match=words):
         call()
+
+
+def test_a_line_that_resists_nothing_has_no_flow_for_a_drop():
+    """#78: it read 1.1 million L/min, where the search stopped."""
+    line = fluid.Line(fluid.fitting(0, 10 * mm))
+    assert line.drop(10 * fluid.lpm).value == 0 and line.flow_at(0 * fluid.bar).value == 0
+    with pytest.raises(fluid.SealError, match="nothing in it resists"):
+        line.flow_at(fluid.bar)
+
+
+@pytest.mark.parametrize("call", [
+    lambda line: list(line.checks(-10 * fluid.lpm, most=0.01 * fluid.bar)),
+    lambda line: line.drop(-10 * fluid.lpm),
+    lambda line: line.rows(-10 * fluid.lpm),
+    lambda line: line.flow_at(-1 * fluid.bar),
+    lambda line: fluid.orifice_drop(-10 * fluid.lpm, 9 * mm * mm),
+    lambda line: fluid.pipe(10 * mm, 100 * mm, roughness=-1 * mm),
+])
+def test_what_is_a_size_is_never_negative(call):
+    """#77: a pipe's flow backwards read as no loss at all, and passed. #134: a negative roughness was a log's fault."""
+    with pytest.raises(fluid.SealError, match="0 or more"):
+        call(fluid.Line(fluid.pipe(10 * mm, 1000 * mm)))
+
+
+def test_a_pipe_no_smoother_than_its_radius_is_refused():
+    with pytest.raises(fluid.SealError, match="under the bore's radius"):
+        fluid.pipe(10 * mm, 100 * mm, roughness=5 * mm)

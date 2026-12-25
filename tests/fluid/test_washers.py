@@ -4,6 +4,7 @@ plate that stops short leaves it loose; a diaphragm's clamped rim and centre are
 import pytest
 
 from aicad import Assembly, Cylinder, Part, SignedLength, build, mm
+from aicad.core.graph import ModelError
 from aicad.kits import fluid
 from aicad.profile import Profile
 
@@ -72,3 +73,13 @@ def test_seated_needs_a_thickness_for_a_part_without_a_spec():
 def test_refusals(call, words):
     with pytest.raises(fluid.SealError, match=words):
         call()
+
+
+@pytest.mark.parametrize("given, words", [
+    ({"thickness": 0 * mm}, "more than 0mm"),
+    ({"pressure": -1 * fluid.bar}, "0 or more"),
+])
+def test_seated_refuses_a_seal_of_no_thickness_or_a_pressure_below_none(given, words):
+    """#134: a thickness of 0 was read as the seal's drawn one, and passed."""
+    with pytest.raises(ModelError, match=words):
+        fluid.seated_ok(fluid.SealWasher(W, 5 * mm), **{"pressure": 1 * fluid.bar, **given})

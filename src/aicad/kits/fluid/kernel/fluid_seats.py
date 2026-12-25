@@ -118,7 +118,7 @@ def clamps(seal_built: Built, seal: "_Body", others: list, thickness: float | No
                 if below is None or above is None:
                     loose += 1
                     continue
-                h, t = max(above - below, 0.0), thickness or (b - a)
+                h, t = max(above - below, 0.0), b - a if thickness is None else thickness
                 p = _at(line, (a + b) / 2)
                 rows.append((1 - h / t, t, h, (p.X(), p.Y(), p.Z())))
     return rows, loose

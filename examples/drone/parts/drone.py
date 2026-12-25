@@ -5,17 +5,18 @@ Intake:
   propeller: 254mm (10in) is the largest a common 2216 motor turns, and 390mm between opposite motors leaves 22mm between tips.
 - Payload: DJI's O4 Air Unit Pro, a camera and its video transmitter in one kit (assumed: 36g, and its maker publishes sizes).
 - Weight: 1.38kg with everything on it. `Drone.checks` weighs the model against what the propellers were worked out for.
-- Battery: Tattu's 5200mAh 4-cell pack. At a likely 42W a motor and 12W for the electronics it hovers about 20 minutes on 80%
-  of its 77Wh, and 13 in the worst case the propeller sums allow. aicad does not work out a flight time: this is by hand.
-- Each propeller is sure of 1.85 times its share of the weight on a nearly flat battery, and likely gives 2.5 times.
+- Battery: Tattu's 5200mAh 4-cell pack. At a likely 43W a motor and 12W for the electronics it hovers about 20 minutes on 80%
+  of its 77Wh, and 10 in the worst case the propeller sums allow. aicad does not work out a flight time: this is by hand.
+- Each propeller is sure of 1.5 times its share of the weight on a nearly flat battery, with the body and arms in its air, and
+  likely gives 2.4 times.
 - Boards: a flight controller and a four-in-one motor controller, both Holybro's: they publish drawings.
 
 Options considered:
 1. Aluminium tubes for arms, 25 x 1mm. Chosen: the solid kit reads them, and they weigh 120g together. Tubes of 20 x 1mm save
    22g, but with them the arms ring at 159Hz, inside the propellers' speeds. Carbon would save about 50g, but its strength
    runs along the fibres and aicad has no such material for that check.
-2. Blades for 6500rpm. Chosen over 7000rpm, which lifts too little at the 13.4V the battery holds under full load, and over
-   6250rpm, which takes more than the motor's 17A on a full one.
+2. Blades for 6750rpm. Chosen over 7000rpm, sure of less, 1.5 times with nothing in hand, and over 6500rpm, which may take more
+   than the motor's 17A on a full battery.
 3. The video transmitter against the aluminium top plate, not in the canopy: it makes the most heat of the small electronics.
 
 How it is made: the nylon parts are laser sintered, one print service's order; the plates are laser cut from 1.5mm sheet; the

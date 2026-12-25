@@ -31,7 +31,7 @@ class Rotor(Assembly):
 
     def checks(self):
         on = dict(motor=MOTOR, volts=(14 * V, 16.8 * V))
-        yield propeller.flies_ok(self.prop, **on, thrust=2.94 * N, reserve=2)
+        yield propeller.flies_ok(self.prop, **on, thrust=2.94 * N, reserve=1.75)
         yield propeller.blades_ok(self.prop, **on, margin=3)
 
 
@@ -40,7 +40,7 @@ __main_part__ = Rotor
 
 `propeller.shape` gives the blade that wastes least at that thrust and speed. `BLADES.other_hand()` is its mirror image, and a four-rotor drone needs two of each.
 
-- **`propeller.flies_ok`** finds the speed, the power and the throttle the propeller hovers at. It fails where the propeller can't lift `reserve` times its share of the weight on a nearly flat battery (`propeller-thrust`), where the motor draws more than it bears on a full one (`propeller-current`), and where the tips pass 0.7 of the speed of sound (`propeller-tip-speed`).
+- **`propeller.flies_ok`** finds the speed, the power and the throttle the propeller hovers at. It fails where the propeller can't lift `reserve` times its share of the weight on a nearly flat battery (`propeller-thrust`), where the motor draws more than it bears on a full one (`propeller-current`), and where the tips pass 0.7 of the speed of sound (`propeller-tip-speed`). It counts what a drone's body and arms take of the lift; `alone=True` leaves that out, for a propeller on a thrust stand.
 - **`propeller.blades_ok`** bends the blades under the air and their own spin, as fast as the motor can turn them, and holds the highest stress to the material's strength over `margin` (`propeller-stress`).
 
 A nylon blade is soft. The one above turns 8deg coarser at its tips flat out, so it lifts more and draws more than its drawn shape would, and both checks count that. The part's material therefore needs a `modulus` and a `yield_strength`.
@@ -52,10 +52,25 @@ A nylon blade is soft. The one above turns 8deg coarser at its tips flat out, so
 - **Too much stress:** thicker sections (`thick=(0.18, 0.12)`) or a stiffer material.
 - **Quieter, and longer in the air:** a larger diameter and a slower `speed=`, as far as the motor's current allows.
 
+## Blades you already have
+
+Measure them and give their shape: `propeller.BladeShape(diameter, hub, blades, radii, chords, pitches, thicks, cambers=)`, in mm, degrees and shares of the chord. A camber is how far the middle of a section rises over its straight chord. Give it: blades sold for drones have 3 to 8%, `cambers` left out means 4%, and a DJI Phantom 3's blades, at 7.5%, lift about a seventh more than that says.
+
 ## How far to trust it
 
-Every answer is a range, and a check holds its worse end. The sums are blade element momentum theory with sections worked out by XFOIL, and nothing in them is fitted. The range is how far they were out on four 5 to 10 inch propellers measured at the [University of Illinois](https://m-selig.ae.illinois.edu/props/propDB.html): thrust 0.86 to 1.07 of what was reckoned, power 0.92 to 1.22. A fifth propeller falls outside it: the Slow Flyer 10x4.7, whose blades are softer and more curved than the kit's, gave 1.16 to 1.24 of the thrust for 1.14 to 1.45 of the power. `tests/propeller/test_benchmarks.py` holds all five, and the blade's bending against a finite element run.
+Every answer is a range, and a check holds its worse end. The sums are blade element momentum theory with sections worked out by XFOIL and what a blade loses by being wide by a vortex lattice, and nothing in them is fitted. The range is how far they were out on what was measured:
 
-The kit does not read noise, sideways flight and wind, the frame's arms and the other propellers in the air, ducts, water, fatigue, knocks, or the corner where a blade meets its hub. It says how the blades ring, and leaves it to you to keep the frame away from that. Spin a new propeller up behind a guard before you stand near it.
+| Measured | Thrust, of what was reckoned | Power |
+|---|---|---|
+| Nine propellers alone, 5 to 15 inch: five of drones by NASA, four by the [University of Illinois](https://m-selig.ae.illinois.edu/props/propDB.html) | 0.90 to 1.20 | 0.93 to 1.41 |
+| Those five drones whole, their bodies and arms in the propellers' air | 0.81 to 1.08 | not measured |
+
+- **The power is more often reckoned too low than too high,** by a tenth on average, and most for small or strongly curved blades.
+- **The likely figures are for a propeller alone.** A whole drone lifted 5 to 15% less than its propellers did alone, by its shape, which the kit does not read: only the low end of the range counts it.
+- **One propeller falls outside:** the Slow Flyer 10x4.7, whose sections' curve isn't published. Taken at 4%, it gave 1.22 to 1.29 of the thrust for 1.22 to 1.54 of the power.
+
+NASA's are from [TM-2018-219758](https://rotorcraft.arc.nasa.gov/Publications/files/Russell_1180_Final_TM_022218.pdf). `tests/propeller/test_benchmarks.py` holds all of them, and the blade's bending against a finite element run.
+
+The kit does not read noise, sideways flight and wind, where the frame's arms and the other propellers stand, ducts, water, fatigue, knocks, or the corner where a blade meets its hub. It says how the blades ring, and leaves it to you to keep the frame away from that. Spin a new propeller up behind a guard before you stand near it.
 
 [examples/drone/](../../examples/drone/) is the pair above, with the other blades that were considered (`parts/rotors.py`), and a whole drone on larger blades (`parts/drone.py`). A boat's propeller, shape only, is in [examples/organic/](../../examples/organic/).

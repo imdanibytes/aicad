@@ -1,18 +1,23 @@
 """The propeller kit's sums against propellers that were measured, a motor on its maker's bench, and a finite element run.
 
 The propellers' shapes and their thrust and power coefficients are the University of Illinois' (J. B. Brandt, R. W. Deters,
-G. K. Ananda and M. S. Selig, UIUC Propeller Data Site, volumes 1 and 2, https://m-selig.ae.illinois.edu/props/propDB.html). Nothing in the
-kit is fitted to them: `blade_air.THRUST_RATIO` and `POWER_RATIO`, which every check's range is made of, hold them."""
+G. K. Ananda and M. S. Selig, UIUC Propeller Data Site, volumes 1 and 2, https://m-selig.ae.illinois.edu/props/propDB.html). Those
+in `nasa_drones.json`, their sections' camber with them, and the lift of the five drones they fly on are from C. Russell and others,
+NASA/TM-2018-219758 (appendix A's tables and drawings, tables C74 to C88). Nothing in the kit is fitted to them:
+`blade_air.THRUST_RATIO`, `POWER_RATIO` and `ON_A_DRONE`, which every check's range is made of, hold them."""
+import json
 import math
+from pathlib import Path
 
 import numpy as np
 import pytest
 
-from aicad import A, N, V, mm, rpm
+from aicad import A, V, rpm
 from aicad.kits import propeller
-from aicad.kits.propeller.blade_air import AIR_ROUGH, AIR_SMOOTH, POWER_RATIO, THRUST_RATIO, BladeAir, Blown, air_at, blow
+from aicad.kits.propeller.blade_air import AIR_ROUGH, AIR_SMOOTH, ON_A_DRONE, POWER_RATIO, THRUST_RATIO, BladeAir, Blown, blow
 from aicad.kits.propeller.blade_bend import BladeBeam, Matter, bent, twisted
-from aicad.kits.propeller.flying import TurningBlade
+from aicad.kits.propeller.blade_width import works
+from aicad.kits.propeller.wing_surface import Wing
 
 AIR = BladeAir(1.225, 1.79e-5, 340.0)
 OUT = np.arange(3, 21) / 20  # of the radius: where every shape below is given
@@ -44,6 +49,10 @@ MEASURED = {
 }
 # the 10x5 at 6005rpm in the tunnel: (advance ratio, thrust coefficient, power coefficient)
 IN_WIND = ((.093, .0942, .0385), (.194, .0868, .0396), (.291, .0732, .0387), (.380, .0527, .0324), (.484, .0338, .0249))
+
+DRONES = json.loads(Path(__file__).with_name("nasa_drones.json").read_text(encoding="utf-8"))  # mm, deg; rpm, N and N·m
+SLOWEST = {"3DR Solo": 5500, "DJI Phantom 3": 5000, "3DR Iris+": 5500, "Drone America x8, T-Motor 11x3.7": 4500,
+           "SUI Endurance, T-Motor 15x5": 3500}  # about the speed each drone hovers at: slower, the balance reads too little
 
 
 def as_measured(name):
@@ -78,8 +87,45 @@ def test_a_measured_propeller_is_inside_the_range_a_check_allows(name):
 def test_a_soft_propeller_of_more_curved_sections_is_outside_it():
     """The mismatch `aicad help propeller` tells of: it gives more thrust, for more power, than its shape says."""
     thrust, power = ratios("APC Slow Flyer 10x4.7")
-    assert 1.15 < thrust.min() and thrust.max() < 1.26, thrust
-    assert 1.12 < power.min() and power.max() < 1.47, power
+    assert 1.20 < thrust.min() and thrust.max() < 1.30, thrust
+    assert 1.20 < power.min() and power.max() < 1.56, power
+
+
+@pytest.mark.parametrize("name", DRONES)
+def test_a_drone_and_its_propeller_alone_are_inside_the_range_a_check_allows(name):
+    drone = DRONES[name]
+    shape = propeller.BladeShape(drone["diameter"], drone["hub"], 2, *(tuple(drone[k]) for k in ("radii", "chords", "pitches", "thicks")),
+                                 cambers=tuple(drone["cambers"]))
+    air = BladeAir(drone["density"], 1.79e-5, 340.0)
+
+    def gives(turns):
+        both = [blow(shape, turns, air, state) for state in (AIR_ROUGH, AIR_SMOOTH)]
+        return np.mean([(b.thrust, b.torque) for b in both], axis=0)
+    out = np.array([(thrust, torque) / gives(turns) for turns, thrust, torque in drone["alone"] if turns >= SLOWEST[name]])
+    assert THRUST_RATIO[0] <= out[:, 0].min() and out[:, 0].max() <= THRUST_RATIO[1], out
+    assert POWER_RATIO[0] <= out[:, 1].min() and out[:, 1].max() <= POWER_RATIO[1], out
+    whole = [lifts / drone["rotors"] / gives(turns)[0] for turns, lifts in drone["drone"] if turns >= SLOWEST[name]]
+    assert ON_A_DRONE <= min(whole) and max(whole) <= THRUST_RATIO[1], whole
+
+
+def test_a_flat_wing_lifts_what_its_width_leaves_it():
+    """A flat plate flying straight, against Helmbold's slope for a wing of any width."""
+    leans = 0.05
+    for ratio in (2, 4, 8):
+        edges = -ratio / 2 * np.cos(np.linspace(0, np.pi, 25))
+        wing = Wing(lambda s, share: np.stack([s, 0 * s - (share - 0.25) * np.cos(leans), 0 * s - (share - 0.25) * np.sin(leans)], axis=-1),
+                    edges, lambda at: np.tile([0.0, -1.0, 0.0], (len(at), 1)),
+                    lambda tail: np.stack([tail, tail + [0.0, -500.0, 0.0]], axis=1))
+        slope = 2 * (wing.strengths(4) * np.diff(edges)).sum() / ratio / leans
+        assert slope == pytest.approx(2 * math.pi * ratio / (2 + math.sqrt(ratio**2 + 4)), rel=0.06), ratio
+
+
+def test_a_blade_loses_by_being_wide_and_a_narrow_one_does_not():
+    def lost(wide):
+        blade = propeller.BladeShape(380.0, 70.0, 2, (35.0, 100.0, 190.0), (wide,) * 3, (20.0, 14.0, 9.0), (0.1,) * 3, 0.01)
+        kept, raised = works(blade, np.array([90.0, 130.0, 170.0]))
+        return 1 - kept + raised
+    assert lost(1.0).max() < 0.01 and lost(30.0)[-1] > 0.15
 
 
 def test_a_propeller_moving_forward_in_the_tunnel():
@@ -119,15 +165,17 @@ def test_a_straight_blade_is_pulled_by_its_spin():
 
 
 def test_a_twisted_blade_against_finite_elements():
-    """The example's blade in nylon flat out, spun and blown on: CalculiX 2.21, large movements, 27,800 ten-node tetrahedra, the
-    blade fast on the hub's cylinder, and each section's own lift, drag and moment spread over it. The highest stress is
+    """A 254mm blade in nylon flat out, spun and blown on: CalculiX 2.21, large movements, 27,800 ten-node tetrahedra, the
+    blade fast on the hub's cylinder, and each section's own lift, drag and moment spread over it. The shape and the push of the
+    air on it (N/m, N·m/m at the rings) are the ones it was run with, in `solved_blade.json`. The highest stress is
     read from 1.3mm off the hub, past the corner, which the kit doesn't read."""
-    shape = propeller.shape(thrust=2.943 * N, diameter=254 * mm, speed=7000 * rpm)
-    matter, turns = Matter(1.65e9, 1010.0, 0.4), 11574.0
-    prop = TurningBlade(shape, matter, air_at())
-    blown, _ = prop.loaded(turns, AIR_ROUGH)
-    turned = np.degrees(twisted(prop.beam, blown, turns, matter)[0])
-    for out, solved in ((40, 1.06), (50, 1.30), (60, 1.56), (80, 3.05), (100, 5.31), (117, 7.80)):
-        assert np.interp(out / 1000, prop.beam.radii, turned) == pytest.approx(solved, abs=0.3), out
-    got = bent(prop.beam, blown, turns, matter)
+    solved = json.loads(Path(__file__).with_name("solved_blade.json").read_text(encoding="utf-8"))
+    lifts, drags, twists = (np.array(solved.pop(k)) for k in ("lifts", "drags", "twists"))
+    beam = BladeBeam.of(propeller.BladeShape(blades=2, **{k: tuple(v) if isinstance(v, list) else v for k, v in solved.items()}))
+    matter, turns, none = Matter(1.65e9, 1010.0, 0.4), 11574.0, 0 * beam.radii
+    blown = Blown(0, 0, beam.radii, beam.widths, lifts, drags, twists, none, none)
+    turned = np.degrees(twisted(beam, blown, turns, matter)[0])
+    for out, found in ((40, 1.06), (50, 1.30), (60, 1.56), (80, 3.05), (100, 5.31), (117, 7.80)):
+        assert np.interp(out / 1000, beam.radii, turned) == pytest.approx(found, abs=0.3), out
+    got = bent(beam, blown, turns, matter)
     assert got.stress / 1e6 == pytest.approx(11.8, rel=0.15)

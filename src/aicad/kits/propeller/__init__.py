@@ -9,12 +9,12 @@ its motor.
             self.prop = propeller.Propeller(shape=BLADES, hole=6 * mm)
         def checks(self):
             on = dict(motor=MOTOR, volts=(14 * V, 16.8 * V))
-            yield propeller.flies_ok(self.prop, **on, thrust=3.4 * N, reserve=2)
+            yield propeller.flies_ok(self.prop, **on, thrust=3.4 * N, reserve=1.5)
             yield propeller.blades_ok(self.prop, **on, margin=3)
 
 `shape` gives the blade that wastes least for a thrust, a diameter and a speed; `Propeller` is its body; `flies_ok` says how
 fast it turns and what it draws to hover, and what the motor can get out of it flat out; `blades_ok` holds the blade's stress.
-Its answers are ranges, as wide as the sums were out on propellers measured in a wind tunnel.
+Its answers are ranges, as wide as the sums were out on propellers and drones measured in a wind tunnel.
 
 Pure Python: the kernel side is `aicad.kits.propeller.kernel`."""
 from dataclasses import dataclass
@@ -100,6 +100,7 @@ class FliesOk(OnMotor, Declaration):
 
     thrust: float = 0.0
     reserve: float = 2.0
+    alone: bool = False
 
     def default_name(self) -> str:
         return f"propeller.flies_ok({self.prop.name})"
@@ -131,19 +132,20 @@ def _on_motor(where: str, prop, motor, volts, altitude, celsius, line) -> dict:
     return {"prop": prop, "motor": motor, "volts": given, "altitude": high, "celsius": warm}
 
 
-def flies_ok(prop, *, motor, volts, thrust, reserve: float = 2.0, altitude=0 * mm, celsius=None, name: str | None = None,
-             runs_at: str | None = None) -> FliesOk:
+def flies_ok(prop, *, motor, volts, thrust, reserve: float = 2.0, alone: bool = False, altitude=0 * mm, celsius=None,
+             name: str | None = None, runs_at: str | None = None) -> FliesOk:
     """`prop` on its `motor` and a battery of `volts`, nearly flat and fully charged, `(14 * V, 16.8 * V)`. Flat out it gives
     `reserve` times `thrust` on the nearly flat one, at the low end of its range; on the full one the motor takes no more than
     its `most` amps, at the high end, and the tips stay under 0.7 of the speed of sound. `thrust` is one propeller's share of
-    the drone's weight. It says the speed, the power and the throttle it hovers at."""
+    the drone's weight. The range's low end counts what the body and arms took on the drones it was held against; `alone`: nothing
+    stands in the propeller's air, as on a thrust stand. It says the speed, the power and the throttle it hovers at."""
     line, where = caller_source(), "propeller.flies_ok"
     push: Quantity = require(thrust, "force", f"{where} thrust", line)
     if not push.value > 0:
         raise _bad(f"{where}(thrust=) is a force over 0, one propeller's share of the weight", line)
     return moved(FliesOk(**_on_motor(where, prop, motor, volts, altitude, celsius, line), thrust=push.value,
-                         reserve=_number(reserve, f"{where} reserve", 1.0, 20.0, line), name=name, source=line,
-                         function=where), runs_at)
+                         reserve=_number(reserve, f"{where} reserve", 1.0, 20.0, line), alone=bool(alone), name=name,
+                         source=line, function=where), runs_at)
 
 
 def blades_ok(prop, *, motor, volts, margin: float = 3.0, altitude=0 * mm, celsius=None, name: str | None = None,

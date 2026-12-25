@@ -1,4 +1,5 @@
 """`propeller.flies_ok` and `propeller.blades_ok` measured: the propeller's shape and its material as the design has them."""
+from dataclasses import replace
 
 from aicad.analysis.kernel.backbone_reader import material_at
 from aicad.checks import FAIL, PASS, Input
@@ -6,7 +7,7 @@ from aicad.core.foretold import Foretold, granted
 from aicad.core.graph import ModelError
 from aicad.core.units import A, MPa, N, record_text
 from aicad.kernel.measure.base import check_result
-from aicad.kits.propeller.blade_air import FASTEST_TIP, POWER_RATIO, THRUST_RATIO, air_at
+from aicad.kits.propeller.blade_air import FASTEST_TIP, ON_A_DRONE, POWER_RATIO, THRUST_RATIO, air_at
 from aicad.kits.propeller.blade_bend import Matter, bent
 from aicad.kits.propeller.flying import TurningBlade, flat_out, hovering
 from aicad.materials import value
@@ -32,10 +33,12 @@ def _turning(decl, profile) -> tuple:
     matter = Matter(float(data.e.value) * 1e6, density, POISSON if known is None else float(known.number))
     air = air_at(decl.altitude, decl.celsius)
     lift, power = ("{:g} to {:g}".format(*r) for r in (THRUST_RATIO, POWER_RATIO))
+    by = "propellers measured by NASA and the University of Illinois"
     inputs = (Input("motor", repr(decl.motor), "given", decl.motor.source),
               Input("air", f"{air.density:.3f}kg/m³", "derived", "the standard atmosphere"),
-              Input("thrust measured over reckoned", lift, "derived", "University of Illinois propeller tests"),
-              Input("torque measured over reckoned", power, "derived", "University of Illinois propeller tests"))
+              Input("thrust measured over reckoned", lift, "derived", by),
+              Input("torque measured over reckoned", power, "derived", by),
+              Input("least thrust on a drone over reckoned", f"{ON_A_DRONE:g}", "derived", "five drones measured by NASA"))
     return TurningBlade(part.shape, matter, air), float(data.strength.value), inputs
 
 
@@ -54,13 +57,15 @@ def measure_flies(node, decl, call):
     needs = decl.reserve * decl.thrust
     tired = flat_out(prop, decl.motor, low)
     fresh = tired if high == low else flat_out(prop, decl.motor, high)
+    kept = 1.0 if decl.alone else ON_A_DRONE / THRUST_RATIO[0]  # of the thrust to be sure of, once a drone stands in its air
+    lifts = replace(tired.thrust, least=tired.thrust.least * kept)
     foretells = []
-    said = (f"flat out it lifts {tired.thrust}N at {_whole(tired.rpm)}rpm on {low:g}V, and takes {fresh.amps}A at "
+    said = (f"flat out it lifts {lifts}N at {_whole(tired.rpm)}rpm on {low:g}V, and takes {fresh.amps}A at "
             f"{_whole(fresh.rpm)}rpm on {high:g}V")
-    if tired.thrust.most >= decl.thrust:
-        hover = hovering(prop, decl.motor, low, decl.thrust)
+    if lifts.most >= decl.thrust:
+        hover, stand = (hovering(prop, decl.motor, low, decl.thrust, alone=alone) for alone in (decl.alone, True))
         foretells = [_foretold(decl, f"power to give {record_text(decl.thrust * N)}", "watts drawn from the battery, the motor on "
-                               f"a thrust stand at that thrust on {low:g}V", "W", hover.watts, inputs)]
+                               f"a thrust stand at that thrust on {low:g}V", "W", stand.watts, inputs)]
         said = (f"{record_text(decl.thrust * N)} takes {_whole(hover.rpm)}rpm, {hover.watts}W and "
                 f"{100 * hover.throttle.likely:.0f}% throttle; {said}")
 
@@ -73,15 +78,15 @@ def measure_flies(node, decl, call):
     if fresh.amps.most > decl.motor.most:
         return result(FAIL, f". The motor bears {decl.motor.most:g}A: less pitch, a smaller propeller, a lower kv or fewer volts",
                       round(fresh.amps.most, 2) * A, decl.motor.most * A, "propeller-current")
-    lifts = round(tired.thrust.least, 3) * N, round(needs, 3) * N
-    if tired.thrust.least < needs:
+    held = round(lifts.least, 3) * N, round(needs, 3) * N
+    if lifts.least < needs:
         return result(FAIL, f". It must be sure of {needs:.3g}N, {decl.reserve:g} times that: a larger propeller, more pitch, or a "
-                            f"stronger motor", *lifts, "propeller-thrust")
+                            f"stronger motor", *held, "propeller-thrust")
     foretells += [_foretold(decl, "thrust flat out", f"the motor on a thrust stand, full throttle on {low:g}V", "N", tired.thrust,
-                            inputs, at_least=needs),
+                            inputs, at_least=needs / kept),
                   _foretold(decl, "current flat out", f"the motor on a thrust stand, full throttle on {high:g}V", "A",
                             fresh.amps, inputs, at_most=decl.motor.most)]
-    return result(PASS, f"; tips at {fresh.tip:.2f} of the speed of sound", *lifts)
+    return result(PASS, f"; tips at {fresh.tip:.2f} of the speed of sound", *held)
 
 
 def measure_blades(node, decl, call):

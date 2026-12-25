@@ -1,7 +1,7 @@
-"""A propeller blade's wing sections: their outline, and what the air does to them.
+"""Wing sections, of a propeller's blade or of any wing: their outline, and what the air does to them.
 
-The outline is NACA's 44xx (4% camber at 40% of the chord), near what most small propellers are cut to, its trailing edge
-left as thick as the blade can be made. Lift, drag and moment are read from `sections.json`, worked out once with XFOIL
+The outlines are NACA's x4xx, 0 to 8% of camber at 40% of the chord, the trailing edge left as thick as it can be made. `CAMBER`
+is near what many small propellers are cut to. Lift, drag and moment are read from `sections.json`, worked out once with XFOIL
 (`tools/propeller_sections.py`) at the low Reynolds numbers small propellers run at, in rough air and in smooth. A trailing
 edge's thickness is in the outline and not in the drag. Past 18 degrees a section has stalled, and Viterna's flat-plate
 formula carries on from there.
@@ -23,8 +23,8 @@ AIR_ROUGH, AIR_SMOOTH = 0, 1  # the two states of the air the table is read in
 @lru_cache
 def _table():
     data = json.loads(Path(__file__).with_name("sections.json").read_text(encoding="utf-8"))
-    values = np.array([data["lift"], data["drag"], data["moment"]])  # (what, air, thickness, Reynolds, angle)
-    return np.array(data["thick"]) / 100, np.log(data["reynolds"]), np.array(data["angles"]), values
+    values = np.array([data["lift"], data["drag"], data["moment"]])  # (what, air, camber, thickness, Reynolds, angle)
+    return np.array(data["camber"]) / 100, np.array(data["thick"]) / 100, np.log(data["reynolds"]), np.array(data["angles"]), values
 
 
 def _between(grid, x):
@@ -34,16 +34,16 @@ def _between(grid, x):
     return i, (x - grid[i]) / (grid[i + 1] - grid[i])
 
 
-def coefficients(angle, reynolds, thick, air: int) -> np.ndarray:
+def coefficients(angle, reynolds, thick, camber, air: int) -> np.ndarray:
     """Lift, drag and quarter-chord moment coefficients at `angle` (rad), all arrays that broadcast together."""
-    thicks, logs, angles, values = _table()
-    angle, reynolds, thick = np.broadcast_arrays(angle, reynolds, thick)
-    (i, u), (j, v), (k, w) = (_between(thicks, thick), _between(logs, np.log(reynolds)),
-                              _between(angles, np.degrees(angle)))
+    cambers, thicks, logs, angles, values = _table()
+    angle, reynolds, thick, camber = np.broadcast_arrays(angle, reynolds, thick, camber)
+    (h, t), (i, u), (j, v), (k, w) = (_between(cambers, camber), _between(thicks, thick), _between(logs, np.log(reynolds)),
+                                      _between(angles, np.degrees(angle)))
     out = 0.0
-    for di, dj, dk in np.ndindex(2, 2, 2):
-        share = (u if di else 1 - u) * (v if dj else 1 - v) * (w if dk else 1 - w)
-        out = out + share * values[:, air, i + di, j + dj, k + dk]
+    for dh, di, dj, dk in np.ndindex(2, 2, 2, 2):
+        share = (t if dh else 1 - t) * (u if di else 1 - u) * (v if dj else 1 - v) * (w if dk else 1 - w)
+        out = out + share * values[:, air, h + dh, i + di, j + dj, k + dk]
     last = math.radians(angles[-1])
     past = angle > last
     if past.any():
@@ -56,14 +56,14 @@ def coefficients(angle, reynolds, thick, air: int) -> np.ndarray:
     return out
 
 
-ZERO_LIFT = math.radians(-4.15)  # NACA 44xx: the angle it lifts nothing at, by thin-aerofoil theory
+ZERO_LIFT = math.radians(-4.15) / 0.04  # the angle a section lifts nothing at, over its camber, by thin-aerofoil theory
 
 
-def angle_for(lift: float, reynolds: float, thick: float) -> float:
+def angle_for(lift: float, reynolds: float, thick: float, camber: float = CAMBER) -> float:
     """The least angle (rad) a section lifts `lift` at, between rough and smooth air; its best lift's where it cannot."""
-    _, _, angles, _ = _table()
+    angles = _table()[3]
     at = np.radians(angles)
-    got = sum(coefficients(at, reynolds, thick, air)[0] for air in (AIR_ROUGH, AIR_SMOOTH)) / 2
+    got = sum(coefficients(at, reynolds, thick, camber, air)[0] for air in (AIR_ROUGH, AIR_SMOOTH)) / 2
     top = int(np.argmax(got))
     over = np.flatnonzero(got[:top + 1] >= lift)
     if not len(over) or over[0] == 0:
@@ -72,16 +72,21 @@ def angle_for(lift: float, reynolds: float, thick: float) -> float:
     return float(at[i - 1] + (lift - got[i - 1]) / (got[i] - got[i - 1]) * (at[i] - at[i - 1]))
 
 
-def outline(thick: float, edge: float) -> np.ndarray:
+def mean_line(share) -> tuple:
+    """`(height, slope)` of a section's middle over its chord at each `share` of it behind the leading edge, both over its camber."""
+    share = np.asarray(share, float)
+    fore = share < CAMBER_AT
+    span = np.where(fore, CAMBER_AT, 1 - CAMBER_AT)
+    return (np.where(fore, 0, 1 - 2 * CAMBER_AT) + 2 * CAMBER_AT * share - share**2) / span**2, 2 / span**2 * (CAMBER_AT - share)
+
+
+def outline(thick: float, edge: float, camber: float = CAMBER) -> np.ndarray:
     """`(2 * AROUND, 2)`: a section's outline on a chord of 1, x from the leading edge and y up, from the trailing edge along
     the top, round the nose and back beneath. `edge`: how thick the trailing edge is left, a share of the chord."""
     x = (1 - np.cos(np.pi * (1 - np.arange(AROUND) / AROUND))) / 2
     half = 5 * thick * (0.2969 * np.sqrt(x) - 0.1260 * x - 0.3516 * x**2 + 0.2843 * x**3 - 0.1036 * x**4) + x * edge / 2
-    fore = x < CAMBER_AT
-    span = np.where(fore, CAMBER_AT, 1 - CAMBER_AT)
-    mean = np.where(fore, CAMBER / span**2 * (2 * CAMBER_AT * x - x**2),
-                    CAMBER / span**2 * (1 - 2 * CAMBER_AT + 2 * CAMBER_AT * x - x**2))
-    slope = np.arctan(2 * CAMBER / span**2 * (CAMBER_AT - x))
+    mean, slope = (camber * v for v in mean_line(x))
+    slope = np.arctan(slope)
     aside = np.stack([-np.sin(slope), np.cos(slope)], axis=1) * half[:, None]
     middle = np.stack([x, mean], axis=1)
     return np.concatenate([middle + aside, (middle - aside)[::-1]])
@@ -111,4 +116,5 @@ def fourth(points) -> float:
     return abs(float((cross * whole).sum()))
 
 
-__all__ = ["AIR_ROUGH", "AIR_SMOOTH", "ZERO_LIFT", "angle_for", "coefficients", "fourth", "outline", "polygon"]
+__all__ = ["AIR_ROUGH", "AIR_SMOOTH", "CAMBER", "ZERO_LIFT", "angle_for", "coefficients", "fourth", "mean_line", "outline",
+           "polygon"]

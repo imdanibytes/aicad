@@ -5,7 +5,7 @@ from aicad import N, V, kg
 # what it must do
 WEIGHT = 1.378 * kg                 # everything on it, battery and camera too: `Drone.checks` weighs the model against it
 SHARE = WEIGHT.value / 1000 / 4 * 9.81 * N  # what one propeller carries, hovering
-RESERVE = 1.85                      # times its share: what each can lift flat out on a nearly flat battery
+RESERVE = 1.5                       # times its share: what each can lift flat out on a nearly flat battery
 
 # the propellers' places
 REACH = 195.0                       # a motor's axis from the drone's middle: tips 22mm apart, 68mm clear of the middle

@@ -16,7 +16,7 @@ WASHED = 600                           # m³/h of it past each arm
 
 
 class Hovering(Drone):
-    motor_leads = 3.4 * A  # hovering at two thirds throttle: the motor's own current is that much more than the battery's
+    motor_leads = 4 * A  # hovering at 0.6 throttle: the motor's own current is that much more than the battery's
 
     def build(self):
         super().build()

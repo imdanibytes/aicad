@@ -1,13 +1,13 @@
 """One arm of the drone on its own, held where the plates hold it: the checks of its strength and of how it rings, which take
 some five minutes and need nothing of the rest of the drone.
 
-- Flat out on a full battery the propeller pulls 14N up at most: the high end of what `propeller.flies_ok` says on a nearly flat
+- Flat out on a full battery the propeller pulls 15.1N up at most: the high end of what `propeller.flies_ok` says on a nearly flat
   one, times the square of how much faster it turns.
-- The arm must ring faster than the propeller ever turns, 186 turns a second flat out on a full battery, so that a blade out of
+- The arm must ring faster than the propeller ever turns, 187 turns a second flat out on a full battery, so that a blade out of
   balance never finds it ringing. The two blades' beat, at twice that, passes over the arm's ring at part throttle: a
   balanced propeller is weak there, but no check here reads how much the arm shakes as it passes.
 
-The clamps, the tube, the mount and the motor are read as one: their screws pinch far harder than 14N can slip.
+The clamps, the tube, the mount and the motor are read as one: their screws pinch far harder than 15N can slip.
 A hard landing on a leg is not read.
 
     uv run aicad build examples/drone/parts/arm.py --level heavy
@@ -19,8 +19,8 @@ from model.airframe.motor_mount import MotorMount
 from model.dims import CLAMP_IN, CLAMP_OUT, CLAMP_W, GAP, REACH, TUBE_OD
 from model.propulsion.motor import Motor
 
-FLAT_OUT = 14 * N
-TOP_SPEED = 186 * Hz
+FLAT_OUT = 15.1 * N
+TOP_SPEED = 187 * Hz
 
 
 class Clamps(Part):

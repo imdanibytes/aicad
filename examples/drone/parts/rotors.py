@@ -6,15 +6,15 @@ Intake:
   to build at home, and the largest propeller it takes is 10in).
 - Motor: T-Motor's AIR2216II, 920rpm per volt, on a 4-cell battery (assumed: the usual match for that size, and its maker
   publishes a full table of thrust, current and speed: https://store.tmotor.com/goods.php?id=1220).
-- Each propeller carries a quarter of the weight, 2.94N, and gives twice that flat out on a nearly flat battery (assumed: the
-  usual rule for a drone that films and does not race).
+- Each propeller carries a quarter of the weight, 2.94N. Flat out on a nearly flat battery it likely gives over twice that, the
+  usual rule for a drone that films and does not race, and is sure of 1.75 times (assumed enough).
 - Process: laser-sintered PA12 (assumed: the way most print services make a thin part in one piece).
 - Two of each hand, held on the motor's 6mm threaded adapter by its nut (assumed).
 
 Options considered (hovering, and flat out on a full battery, at the likely figures):
-1. Blades for 7000rpm, 86mm of pitch: 39W to hover, up to 15.6A. Chosen: the motor stays inside its 17A.
-2. Wider blades for 6000rpm: 35W to hover, and up to 17.5A, more than the motor bears.
-3. Three blades 203mm across, for a tighter frame: 45W to hover, and no more than 1.4 times the weight to be sure of.
+1. Blades for 7000rpm, 88mm of pitch: 39W to hover, up to 16.3A, sure of 1.77 times the weight. Chosen: the motor stays inside its 17A.
+2. Wider blades for 6000rpm: 36W to hover, and up to 18.3A, more than the motor bears.
+3. Three blades 203mm across, for a tighter frame: 44W to hover, and no more than 1.37 times the weight to be sure of.
 
 How it is made: each propeller in one piece, flat in the bed, its hub's flat face down, with no supports. The nylon is soft: flat out
 the tips bend 8mm and turn 8deg coarser, and the checks count what that adds to the thrust and the current. Spin a new one up
@@ -43,7 +43,7 @@ class Rotors(Assembly):
     def checks(self):
         on = dict(motor=MOTOR, volts=BATTERY)
         for prop in (self.left, self.right):
-            yield propeller.flies_ok(prop, **on, thrust=WEIGHT / 4, reserve=2)
+            yield propeller.flies_ok(prop, **on, thrust=WEIGHT / 4, reserve=1.75)
             yield propeller.blades_ok(prop, **on, margin=3)
 
 

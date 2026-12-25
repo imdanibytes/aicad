@@ -11,7 +11,7 @@ from aicad.core.units import UnitError
 from aicad.kernel.faces import exact_volume
 from aicad.kits import propeller
 from aicad.kits.propeller.blade_air import AIR_ROUGH, AIR_SMOOTH, air_at, blow
-from aicad.kits.propeller.blade_sections import polygon
+from aicad.kits.propeller.wing_sections import polygon
 from aicad.profile import load_profile
 
 BLADES = propeller.shape(thrust=2 * N, diameter=200 * mm, speed=8000 * rpm)
@@ -146,6 +146,7 @@ def test_a_thrust_stand_can_try_what_the_check_worked_out():
     [flies] = [c for c in build(Rotor(), only=["flies"]).checks if c.name == "flies"]
     power, thrust, amps = flies.foretells
     assert flies.status == "pass" and (power.unit, thrust.unit, amps.unit) == ("W", "N", "A")
-    assert thrust.at_least == 2.0 and amps.at_most == ON["motor"].most
+    assert 2.0 < thrust.at_least < 2.5  # more than the check asks: a drone in the propeller's air takes some of it
+    assert amps.at_most == ON["motor"].most
     for f in flies.foretells:
         assert f.low < f.likely < f.high and f.stage == "running" and f.parts == ("rotor.prop",)

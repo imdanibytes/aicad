@@ -862,8 +862,8 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
     when under it (by default the result's own `root`, else the working directory). Newlines in a cell read ` ⏎ `;
     identical diagnostics share one row with a ` (×N)` suffix; past `DIAG_BUDGET` bytes of rows, rows alike but for
     a pattern index share one too, with the range (`alike_groups`, M6c §2). A diagnostic's `detail` (debug builds) follows its
-    row, indented four spaces. `brief` (`aicad build --brief`) leaves the info rows out; the counts line still counts
-    them."""
+    row, indented four spaces. `brief` (`aicad build --brief`) leaves the info rows and the allowed warnings out (#341); the
+    counts line still counts them."""
     if root is None:
         root = getattr(result, "root", None)
     diags = sort_diagnostics(result.diagnostics)
@@ -876,6 +876,9 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
     # own rows replayed from a heavier form's result, or a current result above the run's level
     heavier = {id(c): c.level for c in failed if _heavier_form(c.level, run_level)}
     by_form = [*heavier.values(), *(a.result.level or a.form for a in above_failed)]
+
+    def left_out(d) -> bool:
+        return brief and d.level != ERROR and (d.level == INFO or d.suppressed_reason is not None)
 
     merged: dict[tuple, list] = {}  # insertion-ordered: first occurrence wins the position
     for d in diags:
@@ -906,7 +909,7 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
             rows += [((display_source(c.source, root), c.path, "pass", c.name, c.message), _inputs_detail(c))
                      for c in passing]
         rows += [(diag_row(g), g[0][0].detail) for g in groups
-                 if g[0][0].level != ERROR and not (brief and g[0][0].level == INFO)]
+                 if g[0][0].level != ERROR and not left_out(g[0][0])]
         rows = [(tuple(_one_line(cell) for cell in row), detail) for row, detail in rows]
         out = []
         if rows:
@@ -919,7 +922,7 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
         return out
 
     entries = [(d, n) for d, n in merged.values()]
-    shown = [e for e in entries if not (brief and e[0].level == INFO)]
+    shown = [e for e in entries if not left_out(e[0])]
     # M6c §2: past DIAG_BUDGET bytes of diagnostic rows (the check rows not counted), rows alike but for a pattern
     # index print once
     big = sum(len("  ".join(diag_row([e])).encode()) + 1 for e in shown) > DIAG_BUDGET
@@ -929,6 +932,7 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
     error_codes = [d.code for d in unsuppressed if d.level == ERROR]
     warnings = sum(d.level == WARNING for d in unsuppressed)
     infos = sum(d.level == INFO for d in unsuppressed)
+    allowed = sum(d.level == WARNING and d.suppressed_reason is not None for d in diags)
     checked = getattr(result, "checked", True)
     partial = getattr(result, "partial", None) if checked else None
     level = run_level if checked else None  # check levels: `passed at fast`
@@ -941,6 +945,7 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
               # check levels: failures a heavier form produced (each a row below, its form said), counted once each
               *(f"{by_form.count(lv)} failed at {lv}" for lv in CHECK_LEVELS if lv in by_form),
               _count(warnings, "warning") if warnings else None,
+              f"{allowed} allowed" if brief and allowed else None,
               f"{infos} info" if infos else None]  # an info row is easy to miss without its count
     # a partial build (--only, --skip) is never ok: what did not run did not pass
     status = "ok" if result.ok else "partial" if partial is not None and result.passed else "FAILED"

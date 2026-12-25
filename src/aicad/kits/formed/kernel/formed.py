@@ -43,7 +43,8 @@ from aicad.kernel.surfaces import acute_edges
 # fillet's (the mouse's 1mm post roots: 0.984 to 1.016 over 9 x 9 samples); a freeform inside corner is read to that
 FREEFORM_RADIUS = 0.02
 # and a tapered freeform wall's by a surface whose angle ripples about the taper: read all over, the engine's grown mounts'
-# pockets, drawn at 1deg, are under 0.99deg on 7% of their walls and under 0.95deg on 1%; a draft is read to that
+# pockets, drawn at 1deg, are under 0.99deg on 7% of their walls and under 0.95deg on 1%, its cam caps' sides 0.951 to
+# 1.048deg; a draft is read to that
 DRAFT_READS = 0.05  # deg
 
 

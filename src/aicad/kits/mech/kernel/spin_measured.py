@@ -18,7 +18,8 @@ mesh's triangles are boxed in (r, t) (their least r from the axis, greatest at a
 distance from the rectangles is a lower bound on its triangle's. The triangles that may hold the least (their bound
 below the best node's distance less `GROW` and `TOL`, or not above `clear`) are split in four, `DEPTH` times at most. A still
 unit whose bound stays above `clear` is clear of the rotor at every angle: proved, the bound its distance. A still
-solid holding a rotor's vertex is 0 (the rotor inside it).
+solid holding a rotor's vertex is 0 (the rotor inside it). The still units are taken nearest first, by the boxes round
+them: one whose box is clear, and farther than a unit already read, needs no mesh, for only the closest is reported.
 
 **Faces that will not mesh.** A face OCCT leaves without triangles is missing from the mesh, so neither its rotor's
 envelope nor its still unit's gap can stand for the solid: every pair with such a unit is swept instead.
@@ -36,6 +37,7 @@ most `FINE`/2, and the reply says it passed to within that.
 
 **A motor's shaft** (`Revolved.turning`, `Nema.turns_with`): its triangles are left out of the motor's still mesh,
 and a fallback measures the motor less the shaft's cylinder (`nd_cut`)."""
+import itertools
 import math
 from dataclasses import dataclass
 
@@ -71,6 +73,9 @@ RESOLUTION = 0.1  # mm of the rim's travel: the fallback's shortest step, before
 FINE = 0.001  # mm of the rim's travel: the shortest step a bisection takes
 SAME = 1e-6  # of the rotor's volume: the most the rotor turned one period may differ from it and still repeat
 CHUNK = 4096
+# a box's two triangles a side, of its corners as `itertools.product` gives them
+BOX = np.array([(0, 1, 3), (0, 3, 2), (4, 5, 7), (4, 7, 6), (0, 1, 5), (0, 5, 4), (2, 3, 7), (2, 7, 6), (0, 2, 6), (0, 6, 4),
+                (1, 3, 7), (1, 7, 5)])
 
 
 @dataclass(frozen=True)
@@ -312,8 +317,10 @@ class EnvelopeGap:
     at: tuple
 
 
-def gap(profile: Envelope, axis: SpinAxis, nodes: np.ndarray, tris: np.ndarray, clear: float) -> EnvelopeGap:
-    """A still mesh's gap to `profile` (the module docstring)."""
+def gap(profile: Envelope, axis: SpinAxis, nodes: np.ndarray, tris: np.ndarray, clear: float,
+        closest: float = math.inf) -> EnvelopeGap:
+    """A still mesh's gap to `profile` (the module docstring); no closer than it takes to say the mesh is clear and farther
+    than `closest`, another unit's `near`."""
     if not len(tris):
         return EnvelopeGap(math.inf, math.inf, (0.0, 0.0, 0.0))
     loc = axis.local(nodes)
@@ -323,6 +330,9 @@ def gap(profile: Envelope, axis: SpinAxis, nodes: np.ndarray, tris: np.ndarray, 
     whole = Envelope(np.array([profile.lo.min()]), np.array([profile.hi.max()]), np.array([profile.rmin.min()]),
                     np.array([profile.rmax.max()]))
     far = whole.box_gap(r0, r1, z0, z1)
+    enough = max(clear, closest)
+    if far.min() > enough:
+        return EnvelopeGap(float(far.min()), math.inf, tuple(nodes[tris[far.argmin(), 0]]))
     order = np.argsort(far)
     first = np.unique(tris[order[:2000]].ravel())
     near_d = profile.gap(np.hypot(loc[first, 0], loc[first, 1]), loc[first, 2])
@@ -332,7 +342,7 @@ def gap(profile: Envelope, axis: SpinAxis, nodes: np.ndarray, tris: np.ndarray, 
     tri = tri[keep]
     bound = profile.box_gap(*(x[keep] for x in (r0, r1, z0, z1)))
     for _ in range(DEPTH):
-        if near <= clear or not len(tri):
+        if near <= clear or not len(tri) or bound.min() > enough:
             break
         pick = (bound < near - GROW - TOL) | (bound <= clear)  # a box is grown by GROW past its nodes
         n = int(pick.sum())
@@ -466,15 +476,27 @@ def _swept(ux: Unit, uy: Unit, axis: SpinAxis, period: float, reach: float, clea
     return (*best, within)
 
 
-def _box_reach(shape, axis: SpinAxis) -> float:
-    """The greatest distance from `axis` of any corner of `shape`'s bounding box: no point of it lies farther."""
+def _corners(shape) -> np.ndarray:
+    """The corners of `shape`'s bounding box, the least first and the greatest last."""
     box = Bnd_Box()
     BRepBndLib.Add_s(shape, box, False)
-    lo, hi = box.CornerMin(), box.CornerMax()
-    x0, y0, z0, x1, y1, z1 = lo.X(), lo.Y(), lo.Z(), hi.X(), hi.Y(), hi.Z()
-    corners = np.array([(x, y, z) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)])
-    loc = axis.local(corners)
+    ends = zip(*((p.X(), p.Y(), p.Z()) for p in (box.CornerMin(), box.CornerMax())))
+    return np.array(list(itertools.product(*ends)))
+
+
+def _box_reach(shape, axis: SpinAxis) -> float:
+    """The greatest distance from `axis` of any corner of `shape`'s bounding box: no point of it lies farther."""
+    loc = axis.local(_corners(shape))
     return float(np.hypot(loc[:, 0], loc[:, 1]).max())
+
+
+def _box_gap(profile: Envelope, axis: SpinAxis, rotor: np.ndarray, shape, clear: float) -> EnvelopeGap:
+    """The gap to `profile` of the box around `shape`, no more than `shape`'s own; none where the box holds one of `rotor`, a point
+    of each turning solid."""
+    corners = _corners(shape)
+    if ((rotor >= corners[0]) & (rotor <= corners[-1])).all(axis=1).any():
+        return EnvelopeGap(0.0, 0.0, tuple(corners[0]))
+    return gap(profile, axis, corners, BOX, clear)
 
 
 def run_revolved(node, decl, call):
@@ -482,31 +504,40 @@ def run_revolved(node, decl, call):
     axis = SpinAxis.of(frame.origin, frame.n)
     clear = decl.clear.value
     units: dict = {}
-    profiles, meshes, pieces = {}, {}, []
+    profiles, points, meshes, pieces = {}, {}, {}, []
     for m, s in decl.pairs:
         for x in units_of(unit_of(node, m, decl)):
             for y in units_of(unit_of(node, s, decl)):
                 pieces.append((x, y, s))
     turning = {id(p): [(r, a, b) for q, r, a, b in decl.turning if q is p] for p, *_ in decl.turning}
-    proved, swept = [], []
-    for x, y, s in pieces:
+    boxed = []
+    for i, (x, y, _) in enumerate(pieces):
+        ux = placed_unit(units, x)
         if id(x) not in profiles:
-            ux = placed_unit(units, x)
             profiles[id(x)] = envelope(ux.shape, axis)
+            points[id(x)] = [BRep_Tool.Pnt_s(vertices_of(sol)[0]) for sol in ux.solids]
+        rotor = np.array([(p.X(), p.Y(), p.Z()) for p in points[id(x)]])
+        boxed.append((_box_gap(profiles[id(x)], axis, rotor, placed_unit(units, y).shape, clear), i))
+    proved, swept, nearest = [], [], math.inf
+    for g, i in sorted(boxed, key=lambda b: b[0].bound):  # nearest first, so what only a box shows to be farther needs no mesh
+        x, y, s = pieces[i]
         prof = profiles[id(x)]
-        if id(y) not in meshes:
-            nodes, tris, whole = meshed(placed_unit(units, y).shape)
-            meshes[id(y)] = (nodes, _without(nodes, tris, axis, turning.get(id(s), ())), whole)
-        nodes, tris, whole = meshes[id(y)]
-        if not (prof.whole and whole):  # a face left unmeshed: the envelope or the gap may miss it, so swept
-            swept.append((x, y, s))
-            continue
-        g = gap(prof, axis, nodes, tris, clear)
-        inside = placed_unit(units, y).holds([BRep_Tool.Pnt_s(vertices_of(sol)[0]) for sol in placed_unit(units, x).solids])
-        if g.bound > clear and not inside:
-            proved.append((x, y, g))
-        else:
-            swept.append((x, y, s))
+        if not (prof.whole and g.bound > max(clear, nearest)):
+            if id(y) not in meshes:
+                nodes, tris, whole = meshed(placed_unit(units, y).shape)
+                meshes[id(y)] = (nodes, _without(nodes, tris, axis, turning.get(id(s), ())), whole)
+            nodes, tris, whole = meshes[id(y)]
+            if not (prof.whole and whole):  # a face left unmeshed: the envelope or the gap may miss it, so swept
+                swept.append(i)
+                continue
+            g = gap(prof, axis, nodes, tris, clear, nearest)
+            if g.bound <= clear or placed_unit(units, y).holds(points[id(x)]):
+                swept.append(i)
+                continue
+            nearest = min(nearest, g.near)
+        proved.append((i, g))
+    proved = [(*pieces[i][:2], g) for i, g in sorted(proved, key=lambda p: p[0])]
+    swept = [pieces[i] for i in sorted(swept)]
     expected = f"> {decl.clear} at every angle"
     shaft = "".join(f"; {q.path}'s shaft turns with it (left out of {q.path})" for q, *_ in decl.turning
                     if any(s is q for _, _, s in pieces))

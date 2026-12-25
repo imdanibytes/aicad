@@ -103,7 +103,7 @@ RISER_Z = 72.0          # the cross drillings' height (into the gallery's 70.5 t
 RISER_D = 8.0
 RISER_PLUG = "DIN 908 M10x1"
 JACKET_INLET = (-34.0, 150.0, 14.0, 24.0)  # the water pump's outlet into the jacket: (y, z), diameter, depth
-SWITCH_X = 150.0        # the oil pressure switch, into the gallery boss
+SWITCH_X = 140.0        # the oil pressure switch, into the gallery boss, its hex clear of main 5's feed plug
 SWITCH_THREAD = "M12x1.5"
 
 

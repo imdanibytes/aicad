@@ -593,6 +593,22 @@ def _volume(node, keys) -> float:
     return total
 
 
+SAME_SIZE = 1e-6  # relative: volumes this close are one size (identical parts read apart in their last digits)
+
+
+class _Sizes(dict):
+    """Each name's volume (mm³), one that is the same size as another's (`SAME_SIZE`) kept as that one's: of identical
+    parts name picks the next, never the noise their volumes were summed with, which another machine sums otherwise."""
+
+    def __init__(self, vols: dict):
+        super().__init__()
+        for k, v in vols.items():
+            self[k] = v
+
+    def __setitem__(self, k, v: float) -> None:
+        super().__setitem__(k, next((w for w in self.values() if math.isclose(w, v, rel_tol=SAME_SIZE)), v))
+
+
 def _stands_on(node, g, keys: dict) -> set:
     """`(stander, support)` pairs of children: a contact between a unit of each whose normal, in `node`'s axes,
     points up into the stander (Decision 22, as `states.supports` reads it, between children rather than units)."""
@@ -830,7 +846,7 @@ def plan_order(node, decl, profile, declared=None) -> tuple:
     cand = {k: c.part for k, c in kids.items() if k not in last}
     built = {k: kids[k] for k in cand}  # each part's placed node (an opened sub-assembly's parts too)
     keys = {k: S._keys(node, p, ctx.decl) for k, p in cand.items()}
-    vols = {k: _volume(node, keys[k]) for k in cand}
+    vols = _Sizes({k: _volume(node, keys[k]) for k in cand})
     order = [p.name for p in decl.order if p.name in cand]
     composite: dict = {}  # what remains of an opened sub-assembly, or a locked pair: its name -> its members' names
     opened: dict = {}  # each sub-assembly opened -> its parts' names

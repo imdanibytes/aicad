@@ -65,7 +65,7 @@ def carries_ok(part, *, held, strain, margin=1.5, curve=None, moves=None, sets=N
     and never more."""
     line = caller_source()
     where = "overload.carries_ok"
-    asked = joined_parts(where, (part,), None, held, None, 0.0, line)
+    asked = joined_parts(where, (part,), None, held, None, 0.0, (), line)
     if isinstance(strain, bool) or not isinstance(strain, (int, float)) or not 0 < strain < 1:
         raise ModelError(f"{where}(strain=) is the plastic strain the metal may take, a share: 0.05 for 5%; got "
                          f"{value_text(strain)}", code="bad-check-args", source=line)

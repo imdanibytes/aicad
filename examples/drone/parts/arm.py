@@ -1,5 +1,5 @@
 """One arm of the drone on its own, held where the plates hold it: the checks of its strength and of how it rings, which take
-about twenty minutes and need nothing of the rest of the drone.
+some five minutes and need nothing of the rest of the drone.
 
 - Flat out on a full battery the propeller pulls 14N up at most: the high end of what `propeller.flies_ok` says on a nearly flat
   one, times the square of how much faster it turns.

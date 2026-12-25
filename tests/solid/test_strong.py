@@ -1,13 +1,16 @@
 """`solid.strong_ok` read from a design: its loads from the assembly's `sims()`, its parts' highest stress against beam
 theory, and the stresses it must refuse to read."""
 import math
+from types import SimpleNamespace
 
 import pytest
 
 from aicad import Assembly, Box, Datum, Holes, Hz, MPa, N, Part, Phase, Sim, build, deg, g, given, hole, limit, mm, rpm
 from aicad.catalog import M8
 from aicad.kits import mech, solid
-from aicad.kits.solid.kernel import study
+from aicad.analysis.kernel.mesher import MeshRefused
+from aicad.kits.solid.kernel import steady_solved, study
+from aicad.kits.solid.steady import SolidModes
 from aicad.parts import Screw
 from aicad.strength import fatigue
 
@@ -314,3 +317,25 @@ def test_a_part_rings_with_the_weight_it_says_it_has():
     light = strong(Rung()).measured
     assert light == pytest.approx(LIGHT, rel=0.05)
     assert heavy == pytest.approx(light / 2, rel=0.01)
+
+
+@pytest.mark.parametrize("figures, solved, read", [
+    ([100.0, 99.0], 2, (100.0, 99.0)),  # two in a row agree: no finer mesh is solved (#345)
+    ([120.0, 104.0, 100.0, 99.5], 4, (100.0, 99.5)),
+    ([MeshRefused("too coarse"), 100.0, 99.0], 3, (100.0, 99.0)),
+    ([100.0, 90.0, 80.0, 70.0], 4, (80.0, 70.0))])  # never settled: the band says so
+def test_a_first_mode_is_solved_on_finer_meshes_until_two_agree(monkeypatch, figures, solved, read):
+    left = iter(figures)
+
+    def on_a_mesh(*_):
+        got = next(left)
+        if isinstance(got, Exception):
+            raise got
+        return got
+
+    monkeypatch.setattr(steady_solved, "_on_a_mesh", on_a_mesh)
+    monkeypatch.setattr(steady_solved, "read_joint", lambda *_: SimpleNamespace(bolted=()))
+    decl = object.__new__(SolidModes)
+    object.__setattr__(decl, "name", "rings")
+    (coarse, fine, _), _ = steady_solved._figures(None, decl, None)
+    assert (coarse, fine) == read and len(list(left)) == len(figures) - solved

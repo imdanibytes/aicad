@@ -1,5 +1,5 @@
-"""`solid.modes` and `solid.buckling` solved: the parts meshed twice, their screws tightened, each case's loads put on
-them, and the lowest natural frequency or buckling factor read on both meshes."""
+"""`solid.modes` and `solid.buckling` solved: the parts meshed, their screws tightened, each case's loads put on them,
+and the lowest natural frequency or buckling factor read, on finer and finer meshes until two in a row agree."""
 from functools import partial
 
 import numpy as np
@@ -17,7 +17,9 @@ from aicad.kits.solid.steady import BUCKLING, MODE, BucklingSolve, SolidModes, M
 from aicad.kits.vibration import structure_key
 from aicad.run_context import active_case
 
-SHARES = (1.0, 0.7)  # the elements of the two meshes, as shares of the first mesh's
+# the elements of each mesh, as shares of the first mesh of a stress: a whole body's bend needs none as fine as its walls
+SHARES = (2.0, 1.4, 1.0, 0.7)
+SETTLED = 0.02  # two meshes' figures this near each other are enough: their difference is the answer's band
 
 
 def _on_a_mesh(asked, share: float, of_mode: bool, case) -> float:
@@ -32,16 +34,23 @@ def _on_a_mesh(asked, share: float, of_mode: bool, case) -> float:
 
 
 def _figures(node, decl, profile) -> tuple:
-    """`((coarse, fine, words), origin)`: the figure on both meshes, or None twice and why."""
+    """`((coarse, fine, words), origin)`: the figure on the last two meshes solved, or None twice and why."""
     of_mode = isinstance(decl, SolidModes)
     asked = read_joint(node, decl, profile, decl.label)
     case, said = (None, []) if of_mode else asked.reader.case("", active_case.get())
     if not of_mode and not case.loads and not any(case.rises):
         return (None, None, "nothing loads the parts here"), ""
-    try:
-        coarse, fine = (_on_a_mesh(asked, share, of_mode, case) for share in SHARES)
-    except (MeshRefused, NotSolved) as err:
-        return (None, None, f"not solved: {err}"), ""
+    got, why = [], ""
+    for share in SHARES:
+        try:
+            got.append(_on_a_mesh(asked, share, of_mode, case))
+        except (MeshRefused, NotSolved) as err:
+            got, why = [], f"not solved: {err}"  # one too coarse to stand is no answer, nor a neighbour of the next
+        if len(got) > 1 and abs(got[-2] - got[-1]) <= SETTLED * got[-1]:
+            break
+    if len(got) < 2:
+        return (None, None, why), ""
+    coarse, fine = got[-2:]
     words = "; ".join(said) or "the parts as built" + (", tightened" if asked.bolted else "")
     return (coarse, fine, words), decl.label
 

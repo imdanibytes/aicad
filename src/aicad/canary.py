@@ -46,6 +46,8 @@ class CanaryError(AicadError):
     """A sheet that cannot be written or read: a design that does not pass, a file that is no sheet, a reading in a wrong
     unit, a number of the design's that was changed."""
 
+    code = "bad-request"
+
 
 # --- what a design asks to be read ----------------------------------------------------------------------------------
 

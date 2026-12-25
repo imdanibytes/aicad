@@ -1,6 +1,8 @@
 """The turning process (the vise's gaps): a `turn` part gets the round bar it is turned from (`turn-stock`) and the
 faces a lathe does not turn (`turn-off-axis`), the drilled-hole lints as a milled part, and never the milling ones
 that read a cutter down an axis."""
+import pytest
+
 from aicad import M6, Cylinder, Datum, Holes, Part, Thread, build, hole, mm, thread
 from aicad.profile import Profile
 
@@ -68,9 +70,37 @@ def test_a_turned_parts_drawing_carries_the_general_tolerance():
 def test_a_shaft_off_its_axis_is_read_to_its_farthest_point():
     """#70: the envelope is the farthest point from the axis, not the box corners' or the seam's: an offset journal."""
 
-    class Offset(Part):  # Ø20 at (15, 20), 25 from the axis: 35 to its far side
+    class Offset(Part):  # Ø20 at (15, 20), 25 from the axis its Ø60 web is on: 35 to its far side
         def build(self):
-            self.body = Cylinder(10 * mm, 20 * mm).at(15 * mm, 20 * mm)
+            self.web = Cylinder(30 * mm, 20 * mm)
+            self.body = Cylinder(10 * mm, 40 * mm).at(15 * mm, 20 * mm)
 
     [d] = codes(Offset(), "turn-stock")
     assert d.measured == "Ø70mm" and d.expected == "Ø75mm bar", d.message
+
+
+class Throttle(Part):
+    """An engine's throttle shaft, Ø9 x 95 along y, drawn where it goes, 300mm from the part's origin."""
+
+    def build(self):
+        self.at_ = Datum.frame(at=(120 * mm, -45 * mm, 300 * mm), normal="+y")
+        self.rod = Cylinder(4.5 * mm, 95 * mm).on(self.at_)
+        self.disc_at = Datum.frame(at=(124.5 * mm, 0 * mm, 300 * mm), normal="+x")
+        self.screw = Holes(2 * mm, depth=8 * mm).through(self.disc_at)
+
+
+@pytest.mark.parametrize("axis", [None, (0, 1, 0), (0, -2, 0)])
+def test_a_shaft_drawn_away_from_its_origin_is_read_about_its_own_line(axis):
+    """#328: it was read about +z through its origin, and given a Ø657 forged blank."""
+    part = Throttle() if axis is None else type("Named", (Throttle,), {"turn_axis": axis})()
+    result = build(part, TURN)
+    found = {c: [d for d in result.diagnostics if d.code == c] for c in ("turn-stock", "turn-slender", "turn-off-axis")}
+    [stock], [slender], off = found.values()
+    assert stock.measured == "Ø9mm" and stock.expected == "Ø12mm bar" and "through (120, 0, 300)mm" in stock.message
+    assert slender.level == "warning" and slender.location == pytest.approx((120, 2.5, 300))
+    assert off and all(".screw." in d.message.split(":")[0] for d in off)  # its cross hole, and not the rod
+
+
+def test_a_named_axis_no_round_face_runs_along_is_kept():
+    [d] = codes(type("Across", (Throttle,), {"turn_axis": (0, 0, 1)})(), "turn-stock")
+    assert "about +z," in d.message

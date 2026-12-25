@@ -1,17 +1,15 @@
 """The winding lint, on each `wound` part's body as modelled (`local_body`): plies of fibre wound on a liner or a
-mandrel turning about the part's winding axis (`aicad.process.turn_axis_of`: its class's `turn_axis`, else +z,
-through its own origin), then cured (`aicad.kits.composite`).
+mandrel turning about the part's winding axis (`aicad.kernel.turning.turn_line`: its class's `turn_axis`, else
++z, through its own origin), then cured (`aicad.kits.composite`).
 
-- `wound-cut` (warning): the faces that are not surfaces of revolution about the axis (`turn_lints.turned`: a plane
+- `wound-cut` (warning): the faces that are not surfaces of revolution about the axis (`kernel.turning.turned`: a plane
   square to it, a cylinder, cone, sphere or torus on it, a revolved curve about it): a hole, a slot or a flat cut
   through the plies, which severs the fibres that carry the load. Grouped by feature, so
   `allow('wound-cut', on=self.<feature>, reason=...)` scopes it."""
-import numpy as np
-
 from aicad.diagnostics import WARNING, Diagnostic
 from aicad.kernel.faces import faces_of
-from aicad.kits.machining.kernel.turn_lints import _direction, turned
 from aicad.kernel.common import findings_lint
+from aicad.kernel.turning import turn_line, turned
 
 CODES = ("wound-cut",)
 
@@ -33,22 +31,20 @@ def lint(code: str):
 
 def _made(node, profile) -> list[Diagnostic]:
     from aicad.kernel.lint_common import face_names, face_sources
-    from aicad.process import turn_axis_of
 
     part, shape = node.part, node.local_body.shape
     names, source = face_names(node), face_sources(node)
-    axis = np.array(turn_axis_of(part, profile).value, float)
-    axis = axis / float(np.linalg.norm(axis))
+    line = turn_line(node, profile)
     groups: dict = {}
     for f in faces_of(shape):
-        if not turned(f, axis, node):
+        if not turned(f, line, node):
             groups.setdefault(source.flags(f), []).append(f)
     out = []
     for faces in groups.values():
         text = " and ".join(dict.fromkeys(names(f) for f in faces))
         many = f" ({len(faces)} faces)" if len(faces) > 1 else ""
         out.append(Diagnostic(WARNING, "wound-cut", part.path,
-                              f"{text}{many}: not a surface of revolution about the winding axis {_direction(axis)}: "
+                              f"{text}{many}: not a surface of revolution about the winding axis {line}: "
                               "a cut through the plies severs their fibres; wind the opening in (a boss the fibres "
                               "turn round), or allow('wound-cut', on=..., reason=...) naming what carries the cut "
                               "fibres' load",

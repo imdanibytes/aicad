@@ -156,6 +156,27 @@ def test_build_brief_keeps_the_failures_and_the_exit_code(mixed, capsys):
     assert any("user-code-error" in line and "parts/bad.py:8" in line for line in lines), out
 
 
+def test_build_brief_counts_an_allowed_warning_and_leaves_its_row_out(tmp_path, monkeypatch, capsys):
+    """#341: it was printed among the warnings still to settle, its reason at the end of a long row."""
+    (tmp_path / "project.toml").touch()
+    (tmp_path / "shim.py").write_text("""\
+from aicad import Box, Part, mm
+
+
+class Shim(Part):
+    process = "fdm"
+
+    def build(self):
+        self.leaf = Box(20 * mm, 20 * mm, 0.5 * mm)
+        self.allow("thin-wall", on=self.leaf, reason="it is a shim")
+""")
+    monkeypatch.chdir(tmp_path)
+    _, out, _ = _run(capsys, "build", "shim.py", "--brief")
+    assert "1 allowed" in out.splitlines()[0] and "thin-wall" not in out, out
+    _, out, _ = _run(capsys, "build", "shim.py")
+    assert "[allowed: it is a shim]" in out and "1 allowed" not in out, out
+
+
 def test_build_brief_json_is_unchanged(enclosure, capsys):
     _, brief = _json(capsys, "build", "parts/enclosure.py", "--brief")
     _, full = _json(capsys, "build", "parts/enclosure.py")

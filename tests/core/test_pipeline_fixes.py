@@ -197,6 +197,26 @@ def test_a_fab_step_is_said_in_progress_words():
         ("export", "writing the fab pack's hole tables")
 
 
+def test_progress_names_the_analysis_being_solved_then_what_it_was_read_in():
+    """#342: ten minutes of `solid.modes` said `running checks() of` the part before it."""
+    from aicad.analysis.backbone import Backbone
+    from aicad.core.part import _stage
+    from aicad.run_context import on_stage
+
+    told = []
+    token = on_stage.set(lambda stage, part, check=None, board=None: told.append((stage, part, check)))
+    try:
+        _stage("checks", "arm.nut")
+        backbone = Backbone({})
+        backbone.provide("solid.modes:arm", lambda: ({}, {}))
+        backbone.attribute("solid.modes:arm")
+        backbone.attribute("solid.modes:arm")  # read again, not solved again
+    finally:
+        on_stage.reset(token)
+    assert told == [("checks", "arm.nut", None), ("checks", "arm.nut", "solid.modes:arm (solving)"),
+                    ("checks", "arm.nut", None)]
+
+
 def test_progress_names_the_checks_being_measured_and_for_how_long(tmp_path):
     """#259: a long check said only `running checks() of fan.head.fan_unit`, the part whose checks came last."""
     from aicad.board import WorkBoard

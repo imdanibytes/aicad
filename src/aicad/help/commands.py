@@ -36,7 +36,7 @@ FAIL_FAST_HELP = ("run the checks cheapest first (by their last measured seconds
                   "the build is partial, as with --only: its counts line says where it stopped and how many ran")
 BRIEF_HELP = ("print only the counts line, the failures and the warnings, each in full (past 4 KB of rows, those alike "
               "but for a pattern index share one row, as without --brief; and the slowest-checks line of "
-              "a long build): no part tree, info rows or skills and cards blocks; the exit code and --json are "
+              "a long build): no part tree, info rows, allowed warnings or skills and cards blocks; the exit code and --json are "
               "unchanged")
 DEPTH_HELP = ("the levels of parts below the path to list (0: the node alone); a part cut off ends \"(+N parts below: "
               "inspect PATH)\". A tree over 9 KB pages by itself (M6c): patterns of alike parts collapse to a range "

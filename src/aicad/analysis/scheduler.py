@@ -35,6 +35,7 @@ from aicad.analysis import coupling, store as facet_store
 from aicad.analysis.program import program_of
 from aicad.analysis.plugin import Coupled, FacetValue, FacetView, SolvedOver, band_ok, carries_bands, finite, one_way, read_name, remembers, takes
 from aicad.checks import Input
+from aicad.core.part import solving
 
 FIGURE = ""  # in `BandEnds`, where a facet's name is: what moves is a figure its writer names
 CORNERS = 5  # bands whose every combination of ends is tried; what rests on more is doubted
@@ -664,8 +665,9 @@ def _solve_one(p, out: dict, backbone, store, given: Mapping, last: dict | None 
         facet_store.counted("replays", p)
         store.replayed.append(p.name)
     else:
-        got = p.solve(FacetView(backbone, out, p, last=None if last is None else last.get(p.name), given=given,
-                                now=now, leans=leans))
+        with solving(p.name):
+            got = p.solve(FacetView(backbone, out, p, last=None if last is None else last.get(p.name), given=given,
+                                    now=now, leans=leans))
         facet_store.counted("solves", p)
         if store is not None:
             store.solved.append(p.name)

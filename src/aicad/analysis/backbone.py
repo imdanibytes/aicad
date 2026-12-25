@@ -15,6 +15,7 @@ from aicad.analysis.march import Stage, march, remembered, switched
 from aicad.analysis.plugin import FacetValue, SolvedOver, starts_as, takes
 from aicad.analysis.scheduler import run, schedule
 from aicad.analysis.store import _hash, canon
+from aicad.core.part import solving
 from aicad.core.situation import SERVICE
 from aicad.run_context import active_case, case_moments
 
@@ -80,7 +81,8 @@ class Backbone:
 
     def _read(self, name: str) -> tuple:
         if name not in self._attributes:
-            values, errors = self._providers[name]()
+            with solving(name):
+                values, errors = self._providers[name]()
             self._attributes[name] = (dict(values), dict(errors))
         return self._attributes[name]
 

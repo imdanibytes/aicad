@@ -34,6 +34,7 @@ from aicad.traits import capable
 from aicad.hole.kernel.drill_entry import entries
 from aicad.hole.kernel.hole_edge import hole_count
 from aicad.kernel.cnc_brep import first_sample as _at
+from aicad.kernel.surfaces import acute_edges
 
 FEATURE_CODES = ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-hole-entry")
 # read from the B-rep (`kernel.cnc_brep`)
@@ -421,8 +422,8 @@ def brep_findings(node, profile, only=None) -> list[Diagnostic]:
                          [fa.face, fb.face], measured=f"{tall / t:.1f} x", expected=f"<= {advised:g} x",
                          location=tuple(p)))
     # cnc-acute-edge
-    acute = [e for e in of("cnc-acute-edge", lambda: brep.acute_edges(body, rules.ACUTE)) if mine(*e[1])]
-    for group in _group([("cnc-acute-edge", flags_of(list(faces)), (a, faces, mid)) for a, faces, mid in acute]):
+    acute = [e for e in of("cnc-acute-edge", lambda: acute_edges(body.shape, rules.ACUTE)) if mine(*e[1:3])]
+    for group in _group([("cnc-acute-edge", flags_of([fa, fb]), (a, (fa, fb), mid)) for a, fa, fb, mid in acute]):
         a, faces, mid = min((g[2] for g in group), key=lambda x: x[0])
         many = f" ({len(group)} edges)" if len(group) > 1 else ""
         out.append(_diag("info", "cnc-acute-edge", part,

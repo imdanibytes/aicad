@@ -135,6 +135,53 @@ def test_a_wedge_reads_its_edge(edge, height, length):
     _judged(*_wall(Wedge()), edge)
 
 
+@given(st.floats(2, 60), st.floats(5, 30), st.booleans())
+def test_a_wedge_brought_to_an_edge_has_no_wall_there(angle, length, turned):
+    """#330: the wedge with no end face at all is 0 thick at its edge, turned round an axis or not. Past 30deg the edge
+    is a corner, not a knife edge."""
+    assume(abs(angle - 30) > 0.5)
+
+    class Edge(Part):
+        process = "fdm"
+
+        def build(self):
+            tall = length * math.tan(math.radians(angle))
+            pts = [(20 * mm, 0 * mm), ((20 + length) * mm, 0 * mm), (20 * mm, tall * mm)]
+            if turned:
+                self.axial = Datum.axial("+z")
+                self.body = Revolve(Sketch.polygon(points=pts).on(self.axial))
+            else:
+                self.body = Extrude(Sketch.polygon(points=pts), 30 * mm)
+
+        def checks(self):
+            yield min_wall(LIMIT * mm)
+
+    status, measured, message = _wall(Edge())
+    if angle < 30:
+        assert status == "fail" and measured == 0 and "sharp edge" in message, message
+    else:
+        assert "sharp edge" not in message, message
+
+
+@given(st.floats(4, 28))
+def test_a_narrow_groove_is_no_sharp_edge(angle):
+    """A V groove's two sides face each other across air: the material round its bottom is the block's."""
+    half = 8 * math.tan(math.radians(angle / 2))
+
+    class Grooved(Part):
+        process = "fdm"
+
+        def build(self):
+            pts = [(-20, 0), (20, 0), (20, 16), (half, 16), (0, 8), (-half, 16), (-20, 16)]
+            self.body = Extrude(Sketch.polygon(points=[(x * mm, y * mm) for x, y in pts]), 30 * mm)
+
+        def checks(self):
+            yield min_wall(LIMIT * mm)
+
+    status, _, message = _wall(Grooved())
+    assert status == "pass" and "sharp edge" not in message, message
+
+
 # --- no_interference and apart: two blocks, along any axis --------------------------------------------------------
 
 

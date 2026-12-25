@@ -20,17 +20,19 @@ from OCP.BRepGProp import BRepGProp_Face
 from OCP.BRepLProp import BRepLProp_SLProps
 from OCP.BRepTools import BRepTools
 from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap
+from OCP.GeomAbs import GeomAbs_CN
 from OCP.gp import gp_Dir, gp_Pnt, gp_Pnt2d, gp_Vec
 from OCP.IntTools import IntTools_FClass2d
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_IN, TopAbs_REVERSED
 from OCP.TopExp import TopExp
 from OCP.TopoDS import TopoDS
 
-from aicad.kernel.faces import edges_of
+from aicad.kernel.faces import InSolid, edges_of
 from aicad.kernel.history import shapes_of
 from aicad.kernel.common import xyz_array as _v
 
 GRID = 9  # samples a side over a face's parameters (`curvature`)
+TURN, FINEST = 10.0, 288  # deg a face turns between two samples, and the most samples a side (`turning_samples`)
 EDGE_SAMPLES = 21  # samples along an edge (`continuity`), its ends included
 GAP, ANGLE, JUMP = 0.01, 1.0, 0.01  # mm, deg, 1/mm: a seam within these is G0; G0 and G1; G0, G1 and G2
 FLAT = 1e-9  # 1/mm: a curvature this small is none (a radius past 1000km)
@@ -106,6 +108,39 @@ def samples_uv(face, n: int = GRID) -> list[tuple[float, float]]:
         if out:
             return out
     return []
+
+
+def turning_samples(face) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """`(points, normals, inside)` of a grid over `face`'s parameters as fine as the face turns: at least three a smooth
+    span of its surface (between a spline's knots), and its normal under `TURN` from one to the next (up to `FINEST` a
+    side). `points` and `normals` are (nu, nv, 3), `inside` which of them lie on the face, with a normal there."""
+    surface = BRepAdaptor_Surface(face)
+    u0, u1, v0, v1 = BRepTools.UVBounds_s(face)
+    nu, nv = (min(max(GRID, 3 * spans), FINEST) for spans in (surface.NbUIntervals(GeomAbs_CN),
+                                                              surface.NbVIntervals(GeomAbs_CN)))
+    while True:
+        points, normals = np.zeros((nu, nv, 3)), np.zeros((nu, nv, 3))
+        for i in range(nu):
+            for j in range(nv):
+                points[i, j], n = normal(face, u0 + (u1 - u0) * (i + 0.5) / nu, v0 + (v1 - v0) * (j + 0.5) / nv)
+                normals[i, j] = 0.0 if n is None else n
+        some = np.einsum("ijk,ijk->ij", normals, normals) > 0.5
+
+        def turns(a, b) -> bool:  # `a`, `b`: each sample and the next, along one side
+            both = some[a] & some[b]
+            return bool((np.einsum("ijk,ijk->ij", normals[a], normals[b])[both] < math.cos(math.radians(TURN))).any())
+
+        along = np.s_[:-1, :], np.s_[1:, :]
+        across = np.s_[:, :-1], np.s_[:, 1:]
+        finer = (min(2 * nu, FINEST) if turns(*along) else nu, min(2 * nv, FINEST) if turns(*across) else nv)
+        if finer == (nu, nv):
+            break
+        nu, nv = finer
+    cls = IntTools_FClass2d(face, 1e-7)
+    inside = np.array([[some[i, j] and cls.Perform(gp_Pnt2d(u0 + (u1 - u0) * (i + 0.5) / nu,
+                                                            v0 + (v1 - v0) * (j + 0.5) / nv)) == TopAbs_IN
+                        for j in range(nv)] for i in range(nu)], dtype=bool)
+    return points, normals, inside
 
 
 @dataclass(frozen=True)
@@ -272,3 +307,34 @@ def sharpest_edge(shape, keep=lambda face: True, samples: int = 7) -> tuple[floa
         if worst is None or c.angle[0] > worst[0]:
             worst = (c.angle[0], fa, fb, c.angle[1])
     return worst
+
+
+def acute_edges(shape, limit_deg: float, meeting=None) -> list[tuple]:
+    """`[(angle_deg, face_a, face_b, mid)]`: each edge of the solid `shape` whose material angle at its middle is under
+    `limit_deg` (a knife edge; a slot's round end running out tangent to a side, 0deg). `meeting`: its edges with
+    their two faces, when read already (`edge_faces`)."""
+    solid, out = None, []
+    for edge, fa, fb in edge_faces(shape) if meeting is None else meeting:
+        if BRep_Tool.Degenerated_s(edge):
+            continue
+        normals, points = [], []
+        for face in (fa, fb):
+            along = BRepAdaptor_Curve2d(edge, face)
+            uv = along.Value((along.FirstParameter() + along.LastParameter()) / 2)
+            point, n = normal(face, uv.X(), uv.Y())
+            points.append(point)
+            normals.append(n)
+        if any(n is None for n in normals):
+            continue
+        a, b = normals
+        angle = 180.0 - math.degrees(math.atan2(float(np.linalg.norm(np.cross(a, b))), float(a @ b)))
+        if angle >= limit_deg - 1e-6:
+            continue
+        # material between the two faces, not air (a narrow groove's bottom): a step in between them is in the solid, and
+        # one straight under a face at the edge is out past the other
+        mid, into = (points[0] + points[1]) / 2, -(a + b)
+        size = float(np.linalg.norm(into))
+        solid = solid or InSolid(shape)
+        if size > 1e-6 and solid.inside(mid + 0.01 * into / size) and not solid.inside(mid - 0.01 * a):
+            out.append((angle, fa, fb, tuple(float(c) for c in mid)))
+    return out

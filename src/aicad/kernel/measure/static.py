@@ -155,8 +155,10 @@ def _min_wall(node: Built, decl: MinWall, profile: Profile, narrow: list | None 
                        expected)
     thickness, built, mid = thinnest
     measured, location = thickness * mm, built.to_world(mid)
+    edge = ", two faces meeting at a sharp edge" if thickness == 0.0 else ""
     if thickness < limit.value - TOUCH_EPS:
-        return check_result(node, decl, FAIL, f"thinnest wall is {measured} (in {built.part.path}), expected {expected}",
+        return check_result(node, decl, FAIL, f"thinnest wall is {measured}{edge} (in {built.part.path}), expected "
+                            f"{expected}",
                        measured, expected, location=location)
     return check_result(node, decl, PASS, f"thinnest wall is {measured}", measured, expected, location=location)
 

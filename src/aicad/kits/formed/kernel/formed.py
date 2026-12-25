@@ -37,6 +37,7 @@ from aicad.kernel import cnc_brep as brep
 from aicad.kernel.cnc_brep import first_sample, normal_uv
 from aicad.kernel.lint_common import face_names, face_sources, subject_key, unique_faces
 from aicad.kernel.made import Made, cored_test
+from aicad.kernel.surfaces import acute_edges
 
 # OCCT approximates a rolling-ball fillet on a freeform face by a B-spline whose radius reads within about 2% of the
 # fillet's (the mouse's 1mm post roots: 0.984 to 1.016 over 9 x 9 samples); a freeform inside corner is read to that
@@ -103,20 +104,19 @@ class Formed:
         """`<process>-draft` and `<process>-undercut`. `way_of(face)`: a face's own `(way, piece, clears)`, the part's
         slides' and lifters' by default."""
         by_index = {f.index: f for f in self.shaped}
-        read = readings(self.body, self.shaped, self.mould, brep, way_of or self.action_of)
         mould, least, out = self.mould.describe(self.what), float(self.settings.draft.value), []
-        found = [(self.subject([by_index[i].face]), (d, by_index[i], piece)) for i, (d, _, piece) in read.items()
-                 if d is not None and d < least - DRAFT_READS]
+        read = readings(self.body, self.shaped, self.mould, brep, least - DRAFT_READS, way_of or self.action_of)
+        found = [(self.subject([by_index[i].face]), (d, at, by_index[i], piece)) for i, (d, at, _, piece) in read.items()
+                 if d is not None]
         for group in self.grouped(found):
-            angle, f, piece = min(group, key=lambda g: g[0])
-            faces = [g[1].face for g in group]
+            angle, at, _, piece = min(group, key=lambda g: g[0])
+            faces = [g[2].face for g in group]
             many = f" ({len(group)} faces)" if len(group) > 1 else ""
             out.append(self.diag(f"{self.process}-draft",
                                  f"{self.text(faces)}{many}: {angle:.3g}deg of draft to {piece} of {mould}, under "
                                  f"[{self.process}] draft {least:g}deg ({draft.source}); fix: {draft.fix_for(faces)}",
-                                 faces, measured=f"{angle:.3g}deg", expected=f">= {least:g}deg",
-                                 location=first_sample(brep, f)))
-        found = [(self.subject([by_index[i].face]), (by_index[i], piece)) for i, (_, blocked, piece) in read.items()
+                                 faces, measured=f"{angle:.3g}deg", expected=f">= {least:g}deg", location=at))
+        found = [(self.subject([by_index[i].face]), (by_index[i], piece)) for i, (_, _, blocked, piece) in read.items()
                  if blocked]
         for group in self.grouped(found):
             faces = [g[0].face for g in group]
@@ -138,8 +138,9 @@ class Formed:
             t, fa, fb, mid = min(group, key=lambda g: g[0])
             faces = [fa.face, fb.face]
             many = f" ({len(group)} walls)" if len(group) > 1 else ""
+            shown = f"a wall of {t:.3g}mm" if t else f"a sharp edge, 0mm at its end (its faces meet under {SHARP}deg)"
             out.append(self.diag(f"{self.process}-thin-wall",
-                                 f"{self.text(faces)}{many}: a wall of {t:.3g}mm, under [{self.process}] min_wall "
+                                 f"{self.text(faces)}{many}: {shown}, under [{self.process}] min_wall "
                                  f"{limit:g}mm ({words.source}); fix: {words.fix_for(faces)}",
                                  unique_faces(f for g in group for f in (g[1].face, g[2].face)), measured=f"{t:.3g}mm",
                                  expected=f">= {limit:g}mm", location=mid))
@@ -172,16 +173,21 @@ class Formed:
 
 
 FACING = math.sin(math.radians(0.5))  # a normal this near square to the pull faces neither way
-OPPOSED = math.cos(math.radians(30))  # a wall's far face turns this near to square against its near one
+SHARP = 30  # deg: a wall's far face turns this near to square against its near one; two that meet nearer, a knife edge
+OPPOSED = math.cos(math.radians(SHARP))
 
 
 def walls(body, faces, ids: set, limit: float, brep) -> list:
     """`[(thickness, fa, fb, mid)]`: each wall thinner than `limit` (mm), read by rays: from each sample of a
     formed face (3 x 3) into the material along its inward normal to where it leaves, when the face it leaves by is one
     and faces back within 30deg (the wall's other side, drafted or not; a ray that leaves by a face at an angle crossed
-    a corner, not a wall). Each pair of faces once, at its thinnest; the CNC lints' double-normal chords
+    a corner, not a wall); 0 where two of them meet at a knife edge. Each pair of faces once, at its thinnest; the CNC lints' double-normal chords
     (`cnc_brep.thin_walls`) need parallel faces and so cannot read two drafted ones."""
     best: dict = {}
+    for _, a, b, mid in acute_edges(body.shape, SHARP):
+        fa, fb = body.face_of(a), body.face_of(b)
+        if fa.index in ids and fb.index in ids:
+            best[min(fa.index, fb.index), max(fa.index, fb.index)] = (0.0, fa, fb, mid)
     for fa in faces:
         for p, n in brep.samples(fa.face):
             start = p - brep.NUDGE * n

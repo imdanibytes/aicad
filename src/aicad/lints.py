@@ -82,7 +82,7 @@ for _info in (
     LintInfo(
         "thin-wall", "warning", (),  # the body lints of the processes that list them (`processes_of`): FDM's
         "two faces facing away from each other (outward normals within 30deg of opposite), material between them, closer "
-        "than [fdm] min_wall (a resin part's [sla] min_wall): opposite flat faces, a pin, a tube's wall, a hole's sliver to an edge, a knife edge",
+        "than [fdm] min_wall (a resin part's [sla] min_wall): opposite flat faces, a pin, a tube's wall, a hole's sliver to an edge, a knife edge (0mm where two faces meet under 30deg)",
         "thicken the wall to at least min_wall, or allow it on the feature that makes it",
     ),
     LintInfo(

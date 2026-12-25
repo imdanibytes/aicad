@@ -140,6 +140,7 @@ aicad.kernel.related
 aicad.kernel.serialize
 aicad.kernel.sketch
 aicad.kernel.solve_store
+aicad.kernel.surfaces
 aicad.kernel.tagged
 aicad.kernel.triangulate
 aicad.kernel.units

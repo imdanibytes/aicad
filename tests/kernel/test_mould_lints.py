@@ -408,3 +408,50 @@ def test_a_bore_s_faces_close_a_turn_only_where_they_cover_it():
     assert not _whole_turn([arc(0, 10, 0, 180), arc(10, 20, 180, 180)], z)  # two halves, one above the other
     assert _whole_turn([arc(0, 10, 0, 180), arc(0, 10, 180, 180)], z)
     assert _whole_turn([arc(0, 10, 30, 200), arc(5, 20, 210, 200)], z)  # overlapping at 5 to 10
+
+
+@pytest.mark.parametrize("lobe, least", [(2.4, None), (3.12, 0.03), (4.0, 0.0)])
+def test_the_least_draft_of_a_lobed_side_is_found_wherever_it_is(lobe, least):
+    """#329: a five-lobed loft is one face, whose lobes stand straight between a 3 x 3 grid's samples; at 4mm they lean
+    out over their base, so the side passes through no draft from bottom to top."""
+    class Knob(Part):
+        def build(self):
+            self.level = Datum.offset(self.origin, 18 * mm)
+            self.body = Loft([Sketch.fourier(16 * mm, cos={5: 2.5 * mm}),
+                              Sketch.fourier(15.37 * mm, cos={5: lobe * mm}).on(self.level)])
+
+    found = codes(Knob(), "mould-draft")
+    if least is None:
+        assert not found
+        return
+    [d] = found
+    assert float(d.measured.removesuffix("deg")) == pytest.approx(least, abs=0.05)
+    assert math.hypot(*d.location[:2]) > 14 and 0 < d.location[2] < 18  # out on the side, where it is read
+
+
+def test_a_ball_parts_at_its_equator_without_a_word():
+    """A round face has no draft on the line it parts along, which drags on nothing."""
+    class Ball(Part):
+        def build(self):
+            self.axial = Datum.axial("+z")
+            self.body = Revolve(Sketch.path(start=(0 * mm, -20 * mm)).arc_to((0 * mm, 20 * mm), center=(0 * mm, 0 * mm),
+                                                                             ccw=True).close().on(self.axial))
+
+    assert not codes(Ball(), "mould-draft")
+
+
+def test_a_wall_brought_to_a_sharp_edge_is_a_thin_wall():
+    """#330: a collar's rim cut to a slope that ends in an edge, with no face of its own there."""
+    def rim(inner):
+        class Collar(Part):
+            def build(self):
+                self.axial = Datum.axial("+z")
+                self.body = Revolve(Sketch.path(start=(14.2 * mm, 0 * mm)).line_to((22 * mm, 0 * mm))
+                                    .line_to((20.8 * mm, 50 * mm)).line_to((14.8 * mm, inner * mm)).close()
+                                    .on(self.axial))
+
+        return codes(Collar(), "mould-thin-wall")
+
+    [d] = rim(35)
+    assert d.measured == "0mm" and "a sharp edge" in d.message and d.location[2] == pytest.approx(50)
+    assert not rim(50)

@@ -61,8 +61,8 @@ axes (the machining STEP is in the part's own axes).
   the drill's whole length (conservative: the unthreaded relief below a thread grows too). Metal warns under 0.8mm
   and errs under 0.5mm; plastic (and wood, assumed) 1.5 and 1.0 (Hubs). A drafted wall (two tapered faces, no double
   normal between them) is not read, as curved ones were not in the study.
-- **Knife edges** (`_acute`, `cnc-acute-edge`, an info): an edge whose material angle is under 45°, from its two faces'
-  normals at its middle (exact for planes and cylinders).
+- **Knife edges** (`surfaces.acute_edges`, `cnc-acute-edge`, an info): an edge whose material angle is under
+  45°, from its two faces' normals at its middle.
 - **Stock** (`cnc-stock`, an info, metal only): the part's box against Gleich C250's cast-plate grid, 5 to 80mm
   (thickness on the grid: the plate as it comes; else faced from the next size past it plus Hubs' 3mm; past 80mm a
   block), with the part's mass against its blank's.
@@ -1337,31 +1337,6 @@ def _grown(f: _Face, w) -> float:
 
 
 # --- knife edges -----------------------------------------------------------------------------------------------------
-
-
-def acute_edges(body: CncBody, limit_deg: float = 45.0) -> list:
-    """`[(angle_deg, faces, mid)]`: each edge whose material angle at its middle is under `limit_deg`."""
-    out = []
-    for edge in body.edges:
-        if BRep_Tool.Degenerated_s(edge):
-            continue
-        recs = _adjacent(body.edge_faces, edge)
-        if len(recs) != 2:
-            continue
-        faces = tuple(r.face for r in recs)
-        c = BRepAdaptor_Curve(edge)
-        mid = xyz_array(c.Value((c.FirstParameter() + c.LastParameter()) / 2))
-        n1, n2 = normal_at(faces[0], mid, recs[0]), normal_at(faces[1], mid, recs[1])
-        if n1 is None or n2 is None:
-            continue
-        between = math.degrees(math.acos(max(-1.0, min(1.0, float(n1 @ n2)))))
-        if 180.0 - between >= limit_deg - 1e-6:
-            continue  # a material angle under the limit needs normals more than 180 - limit apart (a convex edge)
-        convex = body.inside(mid - 0.01 * _unit(n1 + n2)) == TopAbs_IN
-        material = 180.0 - between if convex else 180.0 + between
-        if material < limit_deg - 1e-6:
-            out.append((material, tuple(faces), mid))
-    return out
 
 
 def first_sample(brep, f):

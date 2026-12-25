@@ -865,7 +865,7 @@ def min_wall(t: Quantity | None = None, *, on: object = None, name: str | None =
     lint reads them: opposite flat faces, and any two faces facing away from
     each other across material (outward normals within 30deg of opposite),
     read by rays from every face: a pin, a tube's wall, a hole's sliver to an
-    edge, a knife edge.
+    edge, a knife edge (0mm where its two faces meet, under 30deg).
 
     `on` (friction 42) narrows it to the walls both of whose
     faces are one feature's, pattern instance's or face ref's of this part, or, given a list, each face one of

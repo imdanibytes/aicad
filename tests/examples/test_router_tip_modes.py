@@ -19,6 +19,7 @@ from aicad import build_file
 from aicad.kernel import mass
 from aicad.kits.structure.kernel import stiffness_measured as tip, stiffness_report as tip_report
 from aicad.kits.structure import modes
+from aicad.profile import Profile
 from tests.mech.test_tip_fixes import FIXES
 
 ROUTER = Path(__file__).parents[2] / "examples" / "router"
@@ -204,7 +205,7 @@ def test_rotary_inertia_is_each_bodys_own_moved_to_the_common_centre(monkeypatch
     _density(monkeypatch)
     top = SimpleNamespace(body=None, part=SimpleNamespace(kind="assembly"),
                           children={"a": _box(20, 40, 60, (-50, 0, 0)), "b": _box(20, 40, 60, (50, 0, 0))})
-    grams, centre, inertia = mass.mass_inertia([top], None)
+    grams, centre, inertia = mass.mass_inertia([top], Profile(process="cnc"))
     m = 20 * 40 * 60 * 2.7e-3
     assert grams == pytest.approx(2 * m) and centre == pytest.approx((0, 0, 0), abs=1e-9)
     own = np.diag([40**2 + 60**2, 20**2 + 60**2, 20**2 + 40**2]) * m / 12
@@ -219,7 +220,7 @@ def test_a_turned_offset_box_reads_its_off_diagonal_with_its_sign(monkeypatch):
     _density(monkeypatch)
     top = SimpleNamespace(body=None, part=SimpleNamespace(kind="assembly"),
                           children={"a": _box(20, 80, 30, (40, -25, 10), turn=30.0)})
-    grams, centre, inertia = mass.mass_inertia([top], None)
+    grams, centre, inertia = mass.mass_inertia([top], Profile(process="cnc"))
     m = 20 * 80 * 30 * 2.7e-3
     own = np.diag([80**2 + 30**2, 20**2 + 30**2, 20**2 + 80**2]) * m / 12
     t = math.radians(30.0)

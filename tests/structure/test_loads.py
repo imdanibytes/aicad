@@ -101,7 +101,8 @@ def test_a_belts_pulls_balance_and_sit_on_its_wraps_and_clamps():
 def test_the_weight_and_a_load(stack):
     reader = MassReader(stack, PETG)
     [w] = weight_forces(stack, reader, ["block"])
-    grams = 20 * 20 * 10 / 1000 * 1.27
+    core = 17.6 * 17.6 * 8.4  # inside three 0.4mm walls and 0.8mm skins, 40% filled
+    grams = (20 * 20 * 10 - 0.6 * core) / 1000 * 1.27
     assert w.force[2] == pytest.approx(-grams / 1000 * 9.80665) and w.point[2] == pytest.approx(10.0)
     f = user_force(stack, Load(stack.part.block.top, 3 * N), "loads")
     assert f.part == "block" and f.force == pytest.approx((0.0, 0.0, -3.0))  # into its face: -n

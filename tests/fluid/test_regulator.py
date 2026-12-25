@@ -89,3 +89,29 @@ def test_the_line_between_the_seat_and_the_chamber_takes_a_lift_more():
     plain, with_line = reg(11.7).lift_for(q, 0.3), reg(11.7, between=between).lift_for(q, 0.3)
     assert with_line[0] > plain[0]
     assert reg(11.7).lift_for(1e9, 0.3)[0] == math.inf  # no lift passes a flood
+
+
+def test_the_dead_band_is_read_at_the_inlet_that_makes_it_widest():
+    """#133: the seal on the inlet's side drags most at the highest inlet; read at the lowest, it passed."""
+    r = reg(12, glands=[HEAD, (ROD, "inlet")])
+    low, high = (r.band(p, r._p_out(p)) for p in (0.2, 10.0))
+    assert high > 2 * low
+    [*_, check] = r.checks(inlet=(2 * bar, 100 * bar), target=(0 * bar, 100 * bar), band=(low * 10 + 0.01) * bar)
+    assert not check.ok and check.measured == f"±{high * 5:.2f}bar" and "at 100bar in" in check.note
+
+
+def test_one_inlet_pressure_has_no_drift():
+    """#133: a supply that never changes divided by nothing."""
+    [*_, drift] = reg(10).checks(inlet=(5 * bar, 5 * bar), target=(0 * bar, 20 * bar), drift=1 * bar)
+    assert drift.ok and reg(10).stems_for(0.1, 0.0) == (0.0, math.inf)
+
+
+@pytest.mark.parametrize("given, words", [
+    ({"inlet": (10 * bar, 2 * bar), "target": (0 * bar, 20 * bar)}, "the lower first"),
+    ({"inlet": (2 * bar, 10 * bar), "target": (3 * bar, 1 * bar)}, "the lower first"),
+    ({"inlet": (2 * bar, 10 * bar), "target": (0 * bar, 20 * bar), "drift": -1 * bar}, "0 or more"),
+    ({"inlet": (2 * bar, 10 * bar), "target": (0 * bar, 20 * bar), "flow": -15 * fluid.lpm}, "0 or more"),
+])
+def test_ranges_and_limits_the_wrong_way_round_are_refused(given, words):
+    with pytest.raises(fluid.SealError, match=words):
+        list(reg(10).checks(**given))

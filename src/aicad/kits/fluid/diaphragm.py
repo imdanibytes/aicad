@@ -26,7 +26,7 @@ from aicad.core.part import Part
 from aicad.core.sketch import Sketch
 from aicad.core.units import Length, Quantity, mm, require, value_text
 from aicad.errors import caller_source
-from aicad.kits.fluid.seals import SealError
+from aicad.kits.fluid.seals import SealError, not_negative
 from aicad.checks import check_of
 
 STRENGTH = 8.0  # MPa: a nylon-fabric-reinforced NBR membrane's working tensile strength, typical
@@ -216,7 +216,7 @@ class DiaphragmSpec:
         membrane is slack at both ends (its effective area defined: it turns square to the axis), the effective area's
         change over the travel, and the membrane's stress against `strength` / `safety`."""
         source = caller_source()
-        p = require(pressure, "stress", "Diaphragm.checks pressure", source).value
+        p = not_negative(pressure, "stress", "Diaphragm.checks pressure", source)
         if not (isinstance(travel, (tuple, list)) and len(travel) == 2):
             raise SealError(f"Diaphragm.checks travel is (lo, hi) lengths from mid, got {value_text(travel)}",
                             source=source)

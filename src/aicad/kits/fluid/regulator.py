@@ -20,8 +20,8 @@ from aicad.core.units import Quantity, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.fluid.diaphragm import DiaphragmSpec
 from aicad.kits.fluid.flow import Line
-from aicad.kits.fluid.pressure import CD, WATER
-from aicad.kits.fluid.seals import Gland, SealError
+from aicad.kits.fluid.pressure import CD, WATER, flow_value
+from aicad.kits.fluid.seals import Gland, SealError, not_negative
 from aicad.checks import check_of
 
 BALANCE = Source("a direct-acting pressure-reducing valve's force balance", "spring and inlet on the stem's annulus "
@@ -29,7 +29,6 @@ BALANCE = Source("a direct-acting pressure-reducing valve's force balance", "spr
                  "seat line share a diameter", "typical",
                  note="statics of the moving element (the regulator makers' design notes, from memory); the seat's "
                       "flow by the orifice equation, Cd 0.62, on the curtain pi d lift")
-_FLOW = "L3 M0 T-1 A0"
 
 
 @dataclass(frozen=True)
@@ -104,7 +103,9 @@ class Regulator:
 
     def stems_for(self, drift: float, span: float) -> tuple[float, float]:
         """The stem diameters (mm) that keep the set point within `drift` (MPa) over an inlet `span` (MPa): seat_d^2
-        +- (4/pi) drift A_close / span, square-rooted."""
+        +- (4/pi) drift A_close / span, square-rooted (any stem where the inlet does not change)."""
+        if span == 0:
+            return 0.0, math.inf
         room = 4 / math.pi * drift * self.close_area() / span
         return math.sqrt(max(self.seat_d ** 2 - room, 0.0)), math.sqrt(self.seat_d ** 2 + room)
 
@@ -142,12 +143,11 @@ class Regulator:
         """The regulation: the set point at both ends of the `inlet` (lo, hi) range within `target` (lo, hi); its
         drift across the inlet range at most `drift` (else the fix names the stem diameters that hold it and the
         balancing one); at `flow`, the lift within `stop` and the outlet's droop (the set point less the pressure at
-        the downstream line's end) at most `droop`; the glands' dead band at most `band` (full width)."""
+        the downstream line's end) at most `droop`; the glands' dead band at most `band` (full width) at the inlet
+        pressure that makes it widest."""
         source = caller_source()
-        p_lo, p_hi = (require(p, "stress", "Regulator.checks inlet", source).value for p in _pair(inlet, "inlet",
-                                                                                                   source))
-        t_lo, t_hi = (require(p, "stress", "Regulator.checks target", source).value for p in _pair(target, "target",
-                                                                                                    source))
+        p_lo, p_hi = _pair(inlet, "inlet", source)
+        t_lo, t_hi = _pair(target, "target", source)
         shut = {p: self._p_out(p) for p in (p_lo, p_hi)}
         for p, out in shut.items():
             yield check_of(f"{name}: set point at {p * 10:g}bar in", t_lo - 1e-9 <= out <= t_hi + 1e-9,
@@ -156,7 +156,7 @@ class Regulator:
                            note=f"(spring {self.spring_force():.1f}N + p_in x {self.inlet_area:.1f}mm²) / "
                                 f"{self.close_area():.1f}mm² ({BALANCE.title}, typical)")
         if drift is not None:
-            limit = require(drift, "stress", "Regulator.checks drift", source).value
+            limit = not_negative(drift, "stress", "Regulator.checks drift", source)
             moved = shut[p_hi] - shut[p_lo]
             d0, d1 = self.stems_for(limit, p_hi - p_lo)
             yield check_of(f"{name}: set point drift over {p_lo * 10:g} to {p_hi * 10:g}bar in",
@@ -167,10 +167,7 @@ class Regulator:
                            note=f"stem Ø{self.stem_d:g} against the seat line Ø{self.seat_d:g}: the inlet acts on "
                                 f"{self.inlet_area:+.1f}mm², {self.drift_rate:+.1%} of the inlet's change")
         if flow is not None:
-            q = flow.value if isinstance(flow, Quantity) and flow.dim == _FLOW else None
-            if q is None:
-                raise SealError(f"Regulator.checks flow is a volume a second, 15 * fluid.lpm, got "
-                                f"{value_text(flow)}", source=source)
+            q = flow_value(flow, "Regulator.checks flow", source)
             lift, p_out = self.lift_for(q, p_lo)
             if stop is not None:
                 most = require(stop, "length", "Regulator.checks stop", source).value
@@ -179,7 +176,7 @@ class Regulator:
                                fix="a larger seat or a lower set point",
                                note=f"the seat's curtain pi x Ø{self.seat_d:g} x lift, Cd {CD:g}")
             if droop is not None:
-                most = require(droop, "stress", "Regulator.checks droop", source).value
+                most = not_negative(droop, "stress", "Regulator.checks droop", source)
                 down = self.downstream._drop(q) if self.downstream is not None else 0.0
                 fall = shut[p_lo] - p_out + down
                 rows = (f"; the outlet line drops {down * 10:.3f}bar" if self.downstream is not None else "")
@@ -189,19 +186,23 @@ class Regulator:
                                note=f"the set point falls {(shut[p_lo] - p_out) * 10:.3f}bar at {lift:.2f}mm lift "
                                     f"(the spring and the sensing area over the lift){rows}")
         if band is not None:
-            most = require(band, "stress", "Regulator.checks band", source).value
-            width = self.band(p_lo, shut[p_lo])
+            most = not_negative(band, "stress", "Regulator.checks band", source)
+            width, at = max((self.band(p, out), p) for p, out in shut.items())  # friction rises with its side's pressure
             yield check_of(f"{name}: dead band", width <= most + 1e-9, measured=f"±{width * 5:.2f}bar",
                            expected=f"±{most * 5:g}bar or less",
                            fix="thinner sections or an X-ring on the sliding seals, or a diaphragm",
                            note="the sliding seals' friction over the closing area" + (
-                               "" if self.glands else ": no sliding seal (a diaphragm), none"))
+                               f", at {at * 10:g}bar in" if self.glands else ": no sliding seal (a diaphragm), none"))
 
 
 def _pair(value, what: str, source) -> tuple:
     if not (isinstance(value, (tuple, list)) and len(value) == 2):
         raise SealError(f"Regulator.checks {what} is (lo, hi), got {value_text(value)}", source=source)
-    return tuple(value)
+    lo, hi = (not_negative(v, "stress", f"Regulator.checks {what}", source) for v in value)
+    if lo > hi:
+        raise SealError(f"Regulator.checks {what} is (lo, hi), the lower first, got {value[0]}, {value[1]}",
+                        source=source)
+    return lo, hi
 
 
 def regulator(sensing, *, seat_d, stem_d, spring, shut, spring_shortens: bool = False, travel=0 * mm,

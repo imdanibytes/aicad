@@ -20,8 +20,8 @@ from dataclasses import dataclass
 from aicad.cards import Source
 from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
-from aicad.kits.fluid.pressure import CD, WATER
-from aicad.kits.fluid.seals import SealError
+from aicad.kits.fluid.pressure import CD, FLOW, WATER, flow_value
+from aicad.kits.fluid.seals import SealError, not_negative
 from aicad.checks import check_of
 
 NU = 1.0  # mm²/s: water's kinematic viscosity at 20°C (1.0e-6 m²/s)
@@ -32,7 +32,6 @@ DARCY = Source("Darcy-Weisbach with Swamee-Jain's friction factor", "dp = f (L/d
                "K rho v^2 / 2 (entry 0.5, exit 1, a bend 0.3 to 1.1)", "typical",
                note="from memory (the textbook forms: White, Fluid Mechanics); water 1.0mm²/s at 20°C, drawn tube "
                     "0.0015mm rough")
-_FLOW = "L3 M0 T-1 A0"
 
 
 def _velocity_head(v: float) -> float:
@@ -108,8 +107,11 @@ def _bore(d, what: str, source) -> float:
 def pipe(d, length, *, roughness=None, name: str = "") -> Element:
     """A straight bore `d` across, `length` long (`DARCY`)."""
     source = caller_source()
-    e = ROUGHNESS if roughness is None else require(roughness, "length", "pipe roughness", source).value
-    return Element("pipe", _bore(d, "pipe d", source), _bore(length, "pipe length", source), roughness=e, name=name)
+    e = ROUGHNESS if roughness is None else not_negative(roughness, "length", "pipe roughness", source)
+    bore = _bore(d, "pipe d", source)
+    if not e < bore / 2:
+        raise SealError(f"pipe roughness is under the bore's radius, {bore / 2:g}mm, got {roughness}", source=source)
+    return Element("pipe", bore, _bore(length, "pipe length", source), roughness=e, name=name)
 
 
 def holes(n: int, d, length, *, name: str = "") -> Element:
@@ -143,12 +145,6 @@ def fitting(k: float, d, *, name: str = "") -> Element:
     return Element("fitting", _bore(d, "fitting d", source), k=float(k), name=name)
 
 
-def _flow(q, what: str, source) -> float:
-    if not isinstance(q, Quantity) or q.dim != _FLOW:
-        raise SealError(f"{what} is a volume a second, 15 * fluid.lpm, got {value_text(q)}", source=source)
-    return q.value
-
-
 class Line:
     """Elements a flow passes in turn (the module): `drop(flow)` their drops summed, `rows(flow)` each one's,
     `flow_at(dp)` the flow a drop drives, `checks(flow, most=)`."""
@@ -171,21 +167,26 @@ class Line:
 
     def drop(self, flow) -> Quantity:
         """The summed pressure drop at `flow` (a volume a second)."""
-        return Quantity(self._drop(_flow(flow, "Line.drop flow", caller_source())), "stress")
+        return Quantity(self._drop(flow_value(flow, "Line.drop flow", caller_source())), "stress")
 
     def rows(self, flow) -> list:
         """[(element's name, drop in bar, velocity m/s, Reynolds number)] at `flow`."""
-        q = _flow(flow, "Line.rows flow", caller_source())
+        q = flow_value(flow, "Line.rows flow", caller_source())
         return [(str(e), dp * 10, v / 1000, re) for e in self.elements for dp, v, re in (e.drop(q),)]
 
     def flow_at(self, dp) -> Quantity:
-        """The flow (mm³/s) the drop `dp` drives through the line (the drop rises with the flow: bisection)."""
-        p = require(dp, "stress", "Line.flow_at dp", caller_source()).value
-        if not p > 0:
-            return Quantity(0.0, _FLOW)
+        """The flow (mm³/s) the drop `dp` drives through the line (the drop rises with the flow: bisection). Refused
+        where no element resists the flow: nothing holds it back."""
+        source = caller_source()
+        p = not_negative(dp, "stress", "Line.flow_at dp", source)
+        if p == 0:
+            return Quantity(0.0, FLOW)
         hi = 1.0
         while self._drop(hi) < p and hi < 1e12:
             hi *= 2
+        if self._drop(hi) < p:
+            raise SealError(f"{self.name}: nothing in it resists the flow, so {p * 10:g}bar drives no one flow through "
+                            f"it: add the bore, orifice or fitting (K over 0) that does", source=source)
         lo = 0.0
         for _ in range(100):
             mid = (lo + hi) / 2
@@ -193,13 +194,13 @@ class Line:
                 lo = mid
             else:
                 hi = mid
-        return Quantity((lo + hi) / 2, _FLOW)
+        return Quantity((lo + hi) / 2, FLOW)
 
     def checks(self, flow, *, most, name: str | None = None):
         """The line's summed drop at `flow` at most `most` (a stress), each element's share in the note."""
         source = caller_source()
-        q = _flow(flow, "Line.checks flow", source)
-        limit = require(most, "stress", "Line.checks most", source).value
+        q = flow_value(flow, "Line.checks flow", source)
+        limit = not_negative(most, "stress", "Line.checks most", source)
         total = self._drop(q)
         rows = self.rows(flow)
         worst = max(rows, key=lambda r: r[1])

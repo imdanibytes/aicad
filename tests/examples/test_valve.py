@@ -104,7 +104,7 @@ def test_its_regulation(result):
     assert _named(result, "regulator: set point at 3bar in").measured == "1.71bar"
     assert _named(result, "regulator: set point at 8bar in").measured == "1.76bar"
     assert _named(result, "regulator: set point drift over 3 to 8bar in").measured == "+0.055bar"
-    assert _named(result, "regulator: dead band").measured == "±0.47bar"  # both ways: twice the earlier reading
+    assert _named(result, "regulator: dead band").measured == "±0.48bar"  # at 8 bar, where the tube's ring drags most
     assert "the outlet line drops" in _named(result, "regulator: droop at 15 L/min").message
 
 
@@ -117,7 +117,7 @@ def test_its_probes_read_the_regulation(result):
     by = {p.name: p for p in probes}
     assert not errors
     assert by["outlet pressure"].unit == "bar" and f"{by['outlet pressure'].value:.2f}bar" == "1.71bar"
-    assert by["outlet, rising (closes)"].value - by["outlet pressure"].value == pytest.approx(0.47, abs=0.01)
+    assert by["outlet, rising (closes)"].value - by["outlet pressure"].value == pytest.approx(0.42, abs=0.01)
     assert f"{by['lift for 15 L/min'].value:.2f}mm" == _named(result, "regulator: lift for 15 L/min at 3bar").measured
 
 
@@ -179,7 +179,7 @@ def test_the_diaphragm_variant_builds_clean(diaphragm):
     names = {c.name: c for c in result.checks}
     assert ("passages(inlet, outlet) shut" in names) == (lift == 0)
     assert "compressed 25%" in names["diaphragm seated"].message
-    assert names["regulator: dead band"].measured == "±0.08bar"
+    assert names["regulator: dead band"].measured == "±0.12bar"
 
 
 # the example's golden (tests/examples/golden.py)

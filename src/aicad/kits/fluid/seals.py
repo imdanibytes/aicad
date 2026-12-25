@@ -110,6 +110,14 @@ class SealError(AicadError):
     code = "bad-seal"
 
 
+def not_negative(value, dim: str, what: str, source) -> float:
+    """`value` of `dim` as a number, refused below 0: a pressure (over the air's), a roughness, a limit."""
+    got = require(value, dim, what, source)
+    if got.value < 0:
+        raise SealError(f"{what} is 0 or more, got {got}", source=source)
+    return got.value
+
+
 @dataclass(frozen=True)
 class ORingSpec:
     """An O-ring (`profile` "o") or an X-ring ("x", four-lobed: the Quad-Ring): inside diameter `d1`, section `d2`,
@@ -266,9 +274,11 @@ class Gland:
             object.__setattr__(self, k, v)
         if self.depth.value - gap.value <= 0:
             raise SealError(f"the gap {gap} leaves no groove at a squeeze of {target:.0%}", source=source)
-        if face and self.groove_id.value <= 0:
-            raise SealError(f"a face groove {self.width.value:g}mm wide does not fit inside Ø{d.value:g}",
-                            source=source)
+        inside = self.groove_id if face else self.groove_d if kind == "piston" else d
+        if inside.value <= 0:
+            groove = f"face groove {self.width.value:g}mm wide" if face else f"groove {self.depth.value:g}mm deep"
+            raise SealError(f"a {groove} does not fit inside Ø{d.value:g}" if kind != "rod" else
+                            f"a rod is more than 0mm across, got {d}", source=source)
 
     def __str__(self) -> str:
         what = f"{self.side} gland, {self.ring.name} "
@@ -422,7 +432,7 @@ class Gland:
         """The ring's sliding friction at `pressure` (a stress): mu (F/L + p w) pi D, F/L Lindley's load per length
         at its squeeze, w its contact width (about d2 sqrt(squeeze)); typical (`LINDLEY`). An X-ring's by the same
         formula, an upper bound (`QUAD`)."""
-        p = require(pressure, "stress", "Gland.friction pressure", caller_source()).value
+        p = not_negative(pressure, "stress", "Gland.friction pressure", caller_source())
         e, d2 = max(self.squeeze, 0.0), self.section_d  # a ring thinned past its gland's depth does not touch
         per_length = E_70 * d2 * (1.25 * e ** 1.5 + 50 * e ** 6)
         contact = d2 * math.sqrt(e)
@@ -440,7 +450,7 @@ class Gland:
 
     def checks(self, pressure, *, name: str | None = None):
         """The gland's checks at `pressure` (a stress, the most it seals: `10*bar`)."""
-        p = require(pressure, "stress", "Gland.checks pressure", caller_source()).value
+        p = not_negative(pressure, "stress", "Gland.checks pressure", caller_source())
         what = "X-ring " if self._x else ""
         if self.side == "face":
             default = f"face gland {what}{self.ring.d1.value:g} x {self.ring.d2.value:g} ({self.pressure})"

@@ -1549,6 +1549,19 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Upstream:** not reported.
 - **Repro test:** `tests/occt/test_occt_1084.py`, in a subprocess.
 
+### OCCT-1220: `MakeFillet` round a foot fails where the ball is the size of a fillet already there
+
+- **Operation / API:** `BRepFilletAPI_MakeFillet` on the foot of two overlapping bosses, the valley between them already filleted at the same radius.
+- **Class:** misleading error (a failure on an input that has an answer).
+- **Symptom:** two cylinders R18, 32mm apart, on a plate; their valleys filleted r, then their foot at the same r. r = 2 and 3 fail; one 1e-7mm larger, or 0.1mm smaller, gives a valid body.
+- **Trigger:** the engine block's siamese barrels in their water jacket (GitHub #8).
+- **Cause:** a ball as big as the valley fills it: it touches the valley's round along an arc, not at a point, so where it touches has no one answer and the walk along the foot is lost. Any larger ball passes over the round.
+- **aicad's handling:** `kernel/blend_ops.py` `_healed` tries a failed fillet once more with a ball `CONFUSION` (1e-7mm) larger.
+- **Status:** handled.
+- **Found:** the known bugs' round, 2026-12-25.
+- **Upstream:** candidate (a minimal pure-OCP repro exists).
+- **Repro test:** `tests/occt/test_occt_1220.py`.
+
 ---
 
 ## Index
@@ -1666,3 +1679,4 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 | OCCT-1110 | Two rounds of one radius whose centre lines meet lose their intersection in a `Common`, a cut or a join, which reports success | wrong geometry (silent) | worked around | `test_occt_1110.py` (aicad's guard: `kernel/nondestructive.py` `_run`; `tests/kernel/test_kernel_primitives.py`) |
 | OCCT-1111 | A round boss that touches a wall along its seam is left whole by a cut with the body it was joined to, which reports success | wrong geometry (silent) | worked around | `test_occt_1111.py` (aicad's guard: `kernel/nondestructive.py` `_run`; `tests/kernel/test_kernel_primitives.py`) |
 | OCCT-1112 | `BRepClass3d_SolidClassifier` calls a point 4mm deep in a round boss outside the solid | wrong result (silent) | handled (avoided) | `test_occt_1112.py` (aicad's way round: `kernel/faces.py` `ray_inside`; `tests/kernel/test_kernel_primitives.py`) |
+| OCCT-1220 | `MakeFillet` round a foot fails where the ball is the size of a fillet already there (two overlapping bosses' valley) | misleading error | handled | `test_occt_1220.py` (aicad's way round: `kernel/blend_ops.py` `_healed`; `tests/kernel/test_fillet_heal.py`) |

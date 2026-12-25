@@ -19,7 +19,7 @@ the hole's side, in a slice that meets material, is where the hole breaks out):
   edge than `EDGE_D` x its diameter (a tapped hole's nominal: the screw's) is an info: EN 1993-1-8's least edge
   distance for a bolt's hole (`EDGE_SOURCE`), written for steel plate and applied to every material as a pointer,
   not a rule (a boss round a hole, a standoff, reads near its edge by design). An insert's own wall is its
-  `insert wall` check's. Not on a turned part's bore coaxial with its turn axis (`_coaxial`: the valve's G3/4 socket):
+  `insert wall` check's. Not on a turned part's bore coaxial with its turn axis (the valve's G3/4 socket):
   a plate's edge rule does not fit a turned fitting, whose wall `fluid.walls_ok` checks.
 - a round hole through a plate that no `Holes` feature lists (`plate_holes`: one cut by a `Tool`, as a welded pivot
   tab's pin hole is, or by `Extrude(cut=True)`), on a part of a plate process (`Process.plate`), whose centre lies nearer the
@@ -558,7 +558,8 @@ def _made(node, profile) -> list[Diagnostic]:
     from aicad.core.features import Holes
     from aicad.hole.kernel.hole_checks import outline_of, hole_axes
     from aicad.hole.kernel.holes import HoleOutline
-    from aicad.process import print_direction_of, turn_axis_of
+    from aicad.kernel.turning import turn_line
+    from aicad.process import print_direction_of
 
     part = node.part
     holes = [h for h in part.features if isinstance(h, Holes) and (h.spec is None or h.spec.purpose not in SKIPPED)]
@@ -571,7 +572,7 @@ def _made(node, profile) -> list[Diagnostic]:
     # a teardrop's point (the print direction) is a process's that cuts teardrops (FDM's): a cnc part's findings read
     # no profile field for it
     direction = print_direction_of(part, profile).value if processes()[process].holes.teardrop else None
-    turn = turn_axis_of(part, profile).value if processes()[process].turned else None  # a lathe's (a gear's blank)
+    turn = turn_line(node, profile) if processes()[process].turned else None  # a lathe's (a gear's blank)
     table, source = node.local_body.table.faces, face_sources(node)
     near = _Near(node.local_body.shape)
     far = _diagonal(node.local_body.shape) + 1.0
@@ -588,7 +589,7 @@ def _made(node, profile) -> list[Diagnostic]:
         axes = hole_axes(node, h)
         n = len(axes)
         for a in axes:
-            plate = fastener and not (turn is not None and _coaxial(a, turn))  # EN 1993-1-8's edge rule applies
+            plate = fastener and not (turn is not None and turn.holds(np.array(a.point), np.array(a.direction)))  # EN 1993-1-8's edge rule applies
             outline = HoleOutline(h.r) if resolved is None else outline_of(a, h, resolved, direction)
             if resolved is not None and resolved.thread is not None:  # a modelled thread: read from past its roots
                 t = resolved.thread
@@ -881,16 +882,6 @@ def _plates(node, process: str, holes, near=None) -> list[Diagnostic]:
                          f"or allow('{CODE}', on=<the cut>, reason=...)", source, list(a.faces),
                          measured=f"{at:.2f}mm", expected=f">= {need:g}mm", location=point))
     return out
-
-
-def _coaxial(a, axis: tuple) -> bool:
-    """Whether hole axis `a` runs along a turned part's turn `axis` (a direction through the part's origin)."""
-    n = math.sqrt(sum(x * x for x in axis))
-    axis = tuple(x / n for x in axis)
-    if abs(abs(sum(x * y for x, y in zip(a.direction, axis))) - 1) > 1e-6:
-        return False
-    along = sum(p * x for p, x in zip(a.point, axis))
-    return math.dist(a.point, tuple(along * x for x in axis)) <= 1e-4
 
 
 def hole_count(k: int, n: int) -> str:

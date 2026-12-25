@@ -8,7 +8,7 @@ and `cnc-thin-wall` run on a turned part as on a milled one; the milling ones th
   farthest reach from the axis) and its length along it, the next bar on `turn_rules.BAR_SIZES` at least
   `DIAMETER_ALLOWANCE` over it, the blank `LENGTH_ALLOWANCE` longer, and the part's mass against its blank's.
 - `turn-size` (warning): that diameter or length past what the lathe takes (`[turn] swing` and `length`). A part with no
-  round face about its turn axis was drawn somewhere else than it turns: its box is measured, any way round.
+  round face about its turn axis has its box measured, any way round.
 - `turn-slender` (a warning past 10 times its diameter, an error past 20): the longest stretch of the outside no wider
   than a diameter, over it: the tool pushes it away unless a steady rest holds it. The bar's own outside is not turned.
 - `turn-off-axis` (info): the faces a lathe does not turn: a plane not square to the axis, a cylinder, cone, sphere
@@ -21,18 +21,16 @@ import math
 
 import numpy as np
 from OCP.BRepAdaptor import BRepAdaptor_Surface
-from OCP.GeomAbs import (GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_Sphere, GeomAbs_SurfaceOfRevolution,
-                         GeomAbs_Torus)
+from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Plane
 
 from aicad.kits.machining import cnc_rules, turn_rules as rules
 from aicad.diagnostics import ERROR, INFO, WARNING, Diagnostic
-from aicad.kernel.faces import FaceKey, bounds, extent_along, faces_of, is_planar, plane_normal
+from aicad.kernel.faces import FaceKey, bounds, extent_along, faces_of, is_planar
 from aicad.kernel.common import findings_lint
 from aicad.kernel.triangulate import ANGLE, body_mesh
+from aicad.kernel.turning import turn_line, turned
 
 CODES = ("turn-stock", "turn-size", "turn-off-axis", "turn-slender")
-PARALLEL = 1 - 1e-6  # |cos| of two directions this close: the same line's
-ON_AXIS = 0.01  # mm: an axis or a centre this near the turn axis is on it
 FARTHEST = 0.01  # mm: the chord error of the mesh that finds the point farthest from the turn axis
 
 
@@ -52,14 +50,13 @@ def lint(code: str):
 
 
 def _made(node, profile) -> list[Diagnostic]:
-    from aicad.process import material_of, turn_axis_of
+    from aicad.process import material_of
 
     part, shape = node.part, node.local_body.shape
-    axis = np.array(turn_axis_of(part, profile).value, float)
-    axis = axis / float(np.linalg.norm(axis))
+    line = turn_line(node, profile)
     out = []
     # turn-stock
-    diameter, length = _envelope(shape, axis)
+    diameter, length = _envelope(shape, line)
     bar = rules.bar_for(diameter)
     blank_length = length + rules.LENGTH_ALLOWANCE
     density = _density(material_of(part, profile).value)
@@ -76,12 +73,12 @@ def _made(node, profile) -> list[Diagnostic]:
              f"past the largest bar listed ({rules.BAR_SIZES[-1]}mm, {rules.ROUND_BAR.title}): a forged or cast "
              f"blank")
     out.append(Diagnostic(INFO, "turn-stock", part.path,
-                          f"{part.path}: Ø{diameter:.4g} x {length:.4g}mm turned about {_direction(axis)}, {stock}",
+                          f"{part.path}: Ø{diameter:.4g} x {length:.4g}mm turned about {line}, {stock}",
                           source=part._source, measured=f"Ø{diameter:.4g}mm",
                           expected=f"Ø{bar:g}mm bar" if bar is not None else "a bar"))
-    out += _size(node, profile, axis, diameter, length)
+    out += _size(node, profile, line, diameter, length)
     # turn-slender
-    longest, across, where = _slenderest(node, axis, diameter)
+    longest, across, where = _slenderest(node, line, diameter)
     steady, most = rules.SLENDER
     if longest > steady * across + 1e-6:
         ratio = longest / across
@@ -93,25 +90,22 @@ def _made(node, profile) -> list[Diagnostic]:
                               f"allow('turn-slender', reason=...) naming what holds it", source=part._source,
                               measured=f"{ratio:.1f} x its diameter", expected=f"<= {steady:g} x",
                               location=tuple(float(c) for c in where)))
-    return out + _off_axis(node, profile, axis)
+    return out + _off_axis(node, profile, line)
 
 
 def step_findings(node, profile, made, step) -> list[Diagnostic]:
     """`turn-off-axis` on the faces a turning step of a part takes to size (`aicad.process.Process.later`), and `turn-size`
     of the whole part, which turns with them: the part's own process makes the blank, so there is no bar."""
-    from aicad.process import turn_axis_of
-
-    axis = np.array(turn_axis_of(node.part, profile).value, float)
-    axis = axis / float(np.linalg.norm(axis))
-    return _size(node, profile, axis, *_envelope(node.local_body.shape, axis)) +\
-         _off_axis(node, profile, axis, made.faces(step))
+    line = turn_line(node, profile)
+    return _size(node, profile, line, *_envelope(node.local_body.shape, line)) +\
+         _off_axis(node, profile, line, made.faces(step))
 
 
-def _size(node, profile, axis, diameter: float, length: float) -> list[Diagnostic]:
-    """`turn-size`: `node`'s part, `diameter` about `axis` and `length` along it, against what the lathe takes (`[turn]`)."""
+def _size(node, profile, line, diameter: float, length: float) -> list[Diagnostic]:
+    """`turn-size`: `node`'s part, `diameter` about `line` and `length` along it, against what the lathe takes (`[turn]`)."""
     lathe, part, shape = profile.settings("turn"), node.part, node.local_body.shape
     swing, longest = float(lathe.swing.value), float(lathe.length.value)
-    if any(not is_planar(f) and turned(f, axis, node) for f in faces_of(shape)):
+    if any(not is_planar(f) and turned(f, line, node) for f in faces_of(shape)):
         said = f"Ø{diameter:.4g} x {length:.4g}mm"
         fits = diameter <= swing + 0.01 and length <= longest + 0.01
     else:
@@ -127,7 +121,7 @@ def _size(node, profile, axis, diameter: float, length: float) -> list[Diagnosti
                        measured=said, expected=f"within Ø{swing:g} x {longest:g}mm")]
 
 
-def _off_axis(node, profile, axis, only=None) -> list[Diagnostic]:
+def _off_axis(node, profile, line, only=None) -> list[Diagnostic]:
     """`turn-off-axis` over `node`'s faces, or `only` those of a step."""
     from aicad.kernel.lint_common import face_names, face_sources
     from aicad.process import process_of
@@ -143,7 +137,7 @@ def _off_axis(node, profile, axis, only=None) -> list[Diagnostic]:
         skip = cut_faces(node, profile)
     groups: dict = {}
     for f in faces_of(node.local_body.shape):
-        if FaceKey(f) in skip or only is not None and FaceKey(f) not in only or turned(f, axis, node):
+        if FaceKey(f) in skip or only is not None and FaceKey(f) not in only or turned(f, line, node):
             continue
         key = source.flags(f)
         groups.setdefault(key, []).append(f)
@@ -152,7 +146,7 @@ def _off_axis(node, profile, axis, only=None) -> list[Diagnostic]:
         many = f" ({len(faces)} faces)" if len(faces) > 1 else ""
         milled = _milled(faces, node)  # a feature milled by its nature (wrench flats) allows itself
         out.append(Diagnostic(INFO, "turn-off-axis", part.path,
-                              f"{text}{many}: not turned about the part's turn axis {_direction(axis)}: drilled or "
+                              f"{text}{many}: not turned about the part's turn axis {line}: drilled or "
                               f"milled in a second setup (a drill press, a mill, or the lathe's live tooling); "
                               f"allow('turn-off-axis', on=..., reason=...) naming the setup",
                               source=source(*faces), flags=source.flags(*faces), measured="off the axis",
@@ -160,7 +154,7 @@ def _off_axis(node, profile, axis, only=None) -> list[Diagnostic]:
     return out
 
 
-def _slenderest(node, axis, diameter: float) -> tuple[float, float, np.ndarray]:
+def _slenderest(node, line, diameter: float) -> tuple[float, float, np.ndarray]:
     """`(length, diameter, middle)` of the most slender stretch a lathe turns: the longest run of the outside no wider
     than each diameter it has, over that diameter. A stretch at the bar's own size (a plain cylinder as wide as the
     part, on `BAR_SIZES`) is the bar as it comes, turned by nobody, and ends a run."""
@@ -170,11 +164,11 @@ def _slenderest(node, axis, diameter: float) -> tuple[float, float, np.ndarray]:
     pieces = []  # (from, to, widest radius, turned) along the axis, of each face round it
     for f in faces_of(node.local_body.shape):
         s = BRepAdaptor_Surface(f)
-        if s.GetType() == GeomAbs_Plane or not turned(f, axis, node):
+        if s.GetType() == GeomAbs_Plane or not turned(f, line, node):
             continue
         u, v0, v1 = s.FirstUParameter(), s.FirstVParameter(), s.LastVParameter()
         pts = [np.array((p.X(), p.Y(), p.Z())) for p in (s.Value(u, v0 + (v1 - v0) * i / 16) for i in range(17))]
-        z, r = [float(p @ axis) for p in pts], [_off(p, axis) for p in pts]
+        z, r = [float(p @ line.d) for p in pts], [line.off(p) for p in pts]
         bar = as_bar and s.GetType() == GeomAbs_Cylinder and abs(2 * r[0] - diameter) < 1e-6 and not any(
             isinstance(t.feature, Thread) for t in node.local_body.table.faces.get(FaceKey(f), ()))
         steps = 1 if s.GetType() == GeomAbs_Cylinder else 16
@@ -195,7 +189,7 @@ def _slenderest(node, axis, diameter: float) -> tuple[float, float, np.ndarray]:
             run = run + b - a if r <= limit + 1e-6 else 0.0
             if run / (2 * limit) > best[0] / best[1]:
                 best = (run, 2 * limit, b - run / 2)
-    return best[0], best[1], best[2] * axis
+    return best[0], best[1], line.o + best[2] * line.d
 
 
 def _milled(faces, node) -> str | None:
@@ -209,47 +203,14 @@ def _milled(faces, node) -> str | None:
     return None
 
 
-def turned(face, axis, node) -> bool:
-    """Whether a lathe turns `face` about `axis` (through the part's origin): a plane square to it, a cylinder or a
-    cone on it, a sphere or a torus centred on it, a curve revolved about it (a `Revolve` of a spline: the COPV's
-    domes), or a modelled `Thread`'s face (single-point cut on its axis). The winding lint reads it too."""
-    from aicad.thread import Thread
-
-    if any(isinstance(t.feature, Thread) for t in node.local_body.table.faces.get(FaceKey(face), ())):
-        return True  # its tooth's flanks and run-out ends: single-point cut as the part turns
-    s = BRepAdaptor_Surface(face)
-    kind = s.GetType()
-    if kind == GeomAbs_Plane:
-        return abs(float(np.array(plane_normal(face)) @ axis)) > PARALLEL
-    if kind in (GeomAbs_Cylinder, GeomAbs_Cone, GeomAbs_Torus):
-        ax = (s.Cylinder() if kind == GeomAbs_Cylinder else s.Cone() if kind == GeomAbs_Cone else s.Torus()).Axis()
-        d, o = ax.Direction(), ax.Location()
-        return abs(float(np.array((d.X(), d.Y(), d.Z())) @ axis)) > PARALLEL and \
-            _off(np.array((o.X(), o.Y(), o.Z())), axis) < ON_AXIS
-    if kind == GeomAbs_Sphere:
-        c = s.Sphere().Location()
-        return _off(np.array((c.X(), c.Y(), c.Z())), axis) < ON_AXIS
-    if kind == GeomAbs_SurfaceOfRevolution:
-        ax = s.AxeOfRevolution()
-        d, o = ax.Direction(), ax.Location()
-        return abs(float(np.array((d.X(), d.Y(), d.Z())) @ axis)) > PARALLEL and \
-            _off(np.array((o.X(), o.Y(), o.Z())), axis) < ON_AXIS
-    return False
-
-
-def _off(p, axis) -> float:
-    """How far point `p` lies off the line through the origin along `axis`."""
-    return float(np.linalg.norm(p - float(p @ axis) * axis))
-
-
-def _envelope(shape, axis) -> tuple[float, float]:
+def _envelope(shape, line) -> tuple[float, float]:
     """`(diameter, length)`: twice the body's farthest reach from the turn axis, whichever way it lies, and its extent
     along it. A mesh says which way the farthest point lies, the body's own geometry how far it reaches that way."""
-    lo, hi = extent_along(shape, (0.0, 0.0, 0.0), axis)
+    lo, hi = extent_along(shape, line.o, line.d)
     nodes, _, _ = body_mesh(shape, FARTHEST, ANGLE)
-    radial = nodes - np.outer(nodes @ axis, axis)
+    radial = line.out(nodes)
     far = radial[int(np.argmax(np.einsum("ij,ij->i", radial, radial)))]
-    return 2 * extent_along(shape, (0.0, 0.0, 0.0), far / float(np.linalg.norm(far)))[1], hi - lo
+    return 2 * extent_along(shape, line.o, far / float(np.linalg.norm(far)))[1], hi - lo
 
 
 def _density(name) -> float | None:
@@ -258,24 +219,14 @@ def _density(name) -> float | None:
     return density(name)
 
 
-def _direction(axis) -> str:
-    for name, d in (("+x", (1, 0, 0)), ("-x", (-1, 0, 0)), ("+y", (0, 1, 0)), ("-y", (0, -1, 0)),
-                    ("+z", (0, 0, 1)), ("-z", (0, 0, -1))):
-        if float(axis @ np.array(d, float)) > 1 - 1e-9:
-            return name
-    return "(" + ", ".join(f"{c:g}" for c in axis) + ")"
-
-
 def blank(node, frame, text: str, material: str, profile) -> str:
     """A turned part's BOM blank (`aicad.process.Process.blank`): the round bar it is turned from, else a forged
     blank."""
     from aicad.kits.machining import turn_rules
-    from aicad.process import turn_axis_of
 
     if frame is None:
         return text
-    axis = np.array(turn_axis_of(node.part, None).value, float)
-    diameter, length = _envelope(node.local_body.shape, axis / float(np.linalg.norm(axis)))
+    diameter, length = _envelope(node.local_body.shape, turn_line(node, profile))
     bar = turn_rules.bar_for(diameter)
     return text + (f", turned from Ø{bar:g}mm round bar, {round(length + turn_rules.LENGTH_ALLOWANCE, 2):g}mm long"
                    if bar is not None else ", turned from a forged blank")

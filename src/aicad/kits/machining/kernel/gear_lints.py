@@ -1,9 +1,9 @@
 """The gear-cutting lints, on each `gear` part's body as modelled (`local_body`): a blank turned about the part's turn
-axis (`aicad.process.turn_axis_of`, +z by default), its teeth then hobbed or shaped (its class's `gear_method`,
+axis (`aicad.kernel.turning.turn_line`, +z by default), its teeth then hobbed or shaped (its class's `gear_method`,
 `aicad.kits.machining.gear_rules`). The turned part's lints run on it too (`turn-stock`, `turn-off-axis` and the drilled-hole ones);
 `turn-off-axis` leaves out the faces these lints read: the teeth and the hub's keyways (`cut_faces`).
 
-**The teeth are read from the body, not from a spec.** Of the faces a lathe does not turn (`turn_lints.turned`), a
+**The teeth are read from the body, not from a spec.** Of the faces a lathe does not turn (`kernel.turning.turned`), a
 toothed band is a set of at least `MIN_FACES` faces spanning the same stretch of the axis and one ring of radii,
 spread all round it (each of `SECTORS` sectors holds some of them): a hobbed or shaped gear's flanks, fillets and
 (helical) lands. A keyway shares a wheel's stretch but lies on a ring of its own, nearer the axis, and has too few
@@ -40,7 +40,7 @@ from OCP.gp import gp_Pnt, gp_Vec
 from aicad.kits.machining import gear_rules as rules
 from aicad.diagnostics import ERROR, INFO, WARNING, Diagnostic
 from aicad.kernel.faces import FaceKey, faces_of, plane_normal
-from aicad.kits.machining.kernel.turn_lints import PARALLEL, _direction, turned
+from aicad.kernel.turning import PARALLEL, turn_line, turned
 from aicad.kernel.common import findings_lint
 from aicad.core.part_fields import optional
 
@@ -115,8 +115,9 @@ class _Body:
     """One part's body read about its turn axis: each face's edge samples as (z along the axis, r off it, angle
     round it), made once per edge."""
 
-    def __init__(self, node, axis):
-        self.node, self.shape, self.axis = node, node.local_body.shape, axis
+    def __init__(self, node, line):
+        self.node, self.shape, self.line, self.axis = node, node.local_body.shape, line, line.d
+        axis = line.d
         e1 = np.cross(axis, (1.0, 0.0, 0.0) if abs(axis[0]) < 0.9 else (0.0, 1.0, 0.0))
         self.e1 = e1 / float(np.linalg.norm(e1))
         self.e2 = np.cross(axis, self.e1)
@@ -128,13 +129,13 @@ class _Body:
     def turned(self, f) -> bool:
         key = FaceKey(f)
         if key not in self._turned:
-            self._turned[key] = turned(f, self.axis, self.node)
+            self._turned[key] = turned(f, self.line, self.node)
         return self._turned[key]
 
     def cyl(self, p) -> tuple:
         p = np.asarray(p, float)
         z = float(p @ self.axis)
-        q = p - z * self.axis
+        q = self.line.out(p)
         return z, float(np.linalg.norm(q)), math.atan2(float(q @ self.e2), float(q @ self.e1))
 
     def edges(self, f) -> list:
@@ -241,7 +242,7 @@ def _internal(body: _Body, z0: float, z1: float, lo: float, hi: float) -> bool:
     z = (z0 + z1) / 2
 
     def solid(r, a) -> bool:
-        p = z * body.axis + r * (math.cos(a) * body.e1 + math.sin(a) * body.e2)
+        p = body.line.o + z * body.axis + r * (math.cos(a) * body.e1 + math.sin(a) * body.e2)
         k.Perform(gp_Pnt(*(float(c) for c in p)), 1e-7)
         return k.State() == TopAbs_IN
 
@@ -289,7 +290,7 @@ def _bore(body: _Body, f) -> bool:
     u0, u1, v0, v1 = BRepTools.UVBounds_s(f)
     p = s.Value((u0 + u1) / 2, (v0 + v1) / 2)
     q = np.array((p.X(), p.Y(), p.Z()))
-    radial = q - float(q @ body.axis) * body.axis
+    radial = body.line.out(q)
     n = _normal(f)
     return n is not None and float(np.linalg.norm(radial)) > 1e-6 and float(n @ radial) < 0
 
@@ -343,13 +344,10 @@ def keyways(body: _Body, teeth: frozenset) -> list[Keyway]:
 
 
 def _body(node, profile) -> _Body:
-    from aicad.process import turn_axis_of
-
     memo = node.__dict__.get("_gear_body")
     if memo is not None:
         return memo
-    axis = np.array(turn_axis_of(node.part, profile).value, float)
-    body = _Body(node, axis / float(np.linalg.norm(axis)))
+    body = _Body(node, turn_line(node, profile))
     node.__dict__["_gear_body"] = body
     return body
 
@@ -427,7 +425,7 @@ def _on_axis(body: _Body, f, z: float) -> bool:
 
     if abs(abs(float(np.array(plane_normal(f)) @ body.axis)) - 1) > 1e-9:
         return False
-    p = z * body.axis
+    p = body.line.o + z * body.axis
     state = BRepClass_FaceClassifier(f, gp_Pnt(*(float(c) for c in p)), 1e-6).State()
     return state in (TopAbs_IN, TopAbs_ON)
 
@@ -480,7 +478,7 @@ def _made(node, profile) -> list[Diagnostic]:
     if not found:
         out.append(Diagnostic(INFO, "gear-teeth", part.path,
                               f"{part.path}: a gear part with no teeth found on its body (a band of faces all round "
-                              f"its turn axis {_direction(body.axis)}, at least {MIN_FACES}): its process is turn "
+                              f"its turn axis {body.line}, at least {MIN_FACES}): its process is turn "
                               f"if it is a plain turned part", source=part._source, measured="no teeth",
                               expected="teeth"))
     for band in found:
@@ -490,7 +488,7 @@ def _made(node, profile) -> list[Diagnostic]:
         kind = "internal teeth" if band.internal else "teeth"
         out.append(Diagnostic(INFO, "gear-teeth", part.path,
                               f"{part.path}: {kind} {cut}, {words}; {band.z1 - band.z0:.4g}mm face from "
-                              f"{band.z0:.4g} to {band.z1:.4g}mm along {_direction(body.axis)}, root Ø"
+                              f"{band.z0:.4g} to {band.z1:.4g}mm along {body.line}, root Ø"
                               f"{2 * band.root:.4g}, tip Ø{2 * band.tip:.4g}; {need:.3g}mm clear {_past(band)} the "
                               f"root past each end ({how})", source=part._source,
                               measured=f"Ø{2 * band.tip:.4g}mm tip", expected=_method(part, band)))

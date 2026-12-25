@@ -166,7 +166,7 @@ class Aside(Part):  # a rod drawn where it goes, along y, and its turn axis not 
 def test_a_part_drawn_off_its_turn_axis_is_not_as_wide_as_it_is_far_from_it():
     assert levels(Aside, "turn-size", TURN) == []
     [d] = found(Aside, "turn-size", TURN, long=995)
-    assert d.measured == "8 x 8 x 995mm"
+    assert d.measured == "Ø8 x 995mm"  # read about its own line (#328)
 
 
 def test_the_shops_own_machines_are_read(tmp_path):

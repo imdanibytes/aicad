@@ -5,6 +5,8 @@ import dataclasses
 import functools
 import re
 import sys
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -80,15 +82,34 @@ class DuplicateNameError(ModelError):
     code = "duplicate-name"
 
 
+_said: ContextVar[tuple | None] = ContextVar("_said", default=None)  # what the progress hook was last told (`_stage`)
+
+
 def _stage(stage: str, part: "Part", check: str | None = None, board: str | None = None) -> None:
     """Tell the progress hook (`run_context.on_stage`) what starts; a hook that takes no check is told the part."""
     hook = on_stage.get()
     if hook is None:
         return
+    _said.set((stage, part, check, board))
     if check is None:
         hook(stage, part)
     else:
         hook(stage, part, check=check, board=board)
+
+
+@contextmanager
+def solving(what: str):
+    """The progress hook told that the analysis `what` is being solved, then again what it was told before (#342): an
+    analysis runs for minutes inside whatever read it first. Where checks run in parallel the board names each."""
+    said = _said.get()
+    if said is None or said[0] != "checks" or said[3] is not None:
+        yield
+        return
+    _stage("checks", said[1], f"{what} (solving)")
+    try:
+        yield
+    finally:
+        _stage(*said)
 
 
 @dataclass(frozen=True, eq=False)

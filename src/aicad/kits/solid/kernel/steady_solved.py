@@ -23,7 +23,7 @@ SHARES = (1.0, 0.7)  # the elements of the two meshes, as shares of the first me
 def _on_a_mesh(asked, share: float, of_mode: bool, case) -> float:
     """The figure on a mesh whose elements are `share` of the first's: the lowest frequency (Hz), or the factor on `case`'s loads."""
     mesh = side_by_side(in_parallel([partial(b.meshed, share=share) for b in asked.bodies]))
-    joint = joined(mesh, asked.bodies, asked.bolted, asked.friction, asked.held)
+    joint = joined(mesh, asked.bodies, asked.bolted, asked.friction, asked.held, asked.as_one)
     start = tighten(joint, asked.bodies, asked.bolted, asked.pulls) if asked.bolted else None
     if of_mode:
         return float(joint.model.modes(1, start)[0][0])

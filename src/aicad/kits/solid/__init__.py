@@ -47,18 +47,20 @@ class StrongOk(Joined, Declaration):
         return f"solid.strong_ok({', '.join(p.name for p in self.parts)})"
 
 
-def strong_ok(*parts, moves_with=None, held=(), preload=None, margin=1.5, friction=0.15, endurance=None,
-              surface=None, name: str | None = None, runs_at: str | None = None) -> StrongOk:
+def strong_ok(*parts, moves_with=None, held=(), preload=None, margin=1.5, friction=0.15, as_one=(),
+              endurance=None, surface=None, name: str | None = None, runs_at: str | None = None) -> StrongOk:
     """Each of `parts` (parts that touch or are screwed together, the screws among them) keeps its highest von Mises
     stress under its yield by `margin`, in every settled state of this assembly's `sims()`. `moves_with`: the
     `mech.Linkage` they move with as one link; else `held`: the face ports they are held fast by. `preload`: the
     force each screw among them is tightened to pull with, needed where there are any. `friction`: between the parts.
+    `as_one`: groups of them (`[(self.tube, self.lug)]`) that hold each other wherever they touch, neither slipping nor
+    parting: glued, soldered, or pinched harder than the load can slip. The screws within a group need not be drawn.
     The swing between each sim's states is held by the same `margin` to what the parts bear reversed without end, where
     one of these says it: `surface`, how they are finished ("ground", "machined", "hot_rolled", "as_forged"), which
     lowers their material's `endurance_strength`; or `endurance`, a figure for the parts as finished (`250 * MPa`), shot
     peened or tested. A screw's own is known."""
     line = caller_source()
-    asked = joined_parts("solid.strong_ok", parts, moves_with, held, preload, friction, line)
+    asked = joined_parts("solid.strong_ok", parts, moves_with, held, preload, friction, as_one, line)
     endurance = None if endurance is None else require(endurance, "stress", "solid.strong_ok endurance", line)
     if surface is not None and (surface not in SURFACES or endurance is not None):
         raise ModelError(f"solid.strong_ok(surface=) is one of {', '.join(SURFACES)}, given without endurance=, which "

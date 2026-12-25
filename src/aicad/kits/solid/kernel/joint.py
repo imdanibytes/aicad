@@ -26,6 +26,7 @@ from aicad.kernel.connections import graph
 from aicad.kernel.faces import FaceKey, edges_of, faces_of, smooth_edges, solids_of, volume
 from aicad.kernel.fillet_heal import concave
 from aicad.kernel.history import shapes_of
+from aicad.kernel.mass import grams_per_cm3
 from aicad.kernel.nondestructive import nd_cut
 from aicad.materials import value
 from aicad.kits.solid.asked import FIRST
@@ -157,15 +158,18 @@ def _figures(built, profile, endurance: float | None) -> dict:
                          source=part._source)
     nu = got["poisson"]
     return {"material": named.value, "e": got["modulus"], "limit": got["yield_strength"],
-            "nu": POISSON if nu is None else nu, "endurance": endurance, "ultimate": got["ultimate_strength"], "density": named.density.value * 1e-9,
+            "nu": POISSON if nu is None else nu, "endurance": endurance, "ultimate": got["ultimate_strength"],
+            "density": grams_per_cm3(built, profile) * 1e-9,
             "expansion": None if expansion is None else expansion[0],
             "assumed": () if nu is not None else (f"{named.value}'s Poisson's ratio taken as {POISSON}",)}
 
 
-def read_bodies(node, parts, profile, frame=None, endurance: float | None = None) -> tuple:
+def read_bodies(node, parts, profile, frame=None, endurance: float | None = None,
+                as_one: tuple = ()) -> tuple:
     """`(bodies, bolted)`: `parts` (parts of the evaluated assembly `node`; or `node`'s own part alone) as `SolidBody`s in
     the frame of `frame` (an evaluated part: `node` itself unless given), and the screws among them that clamp two
-    others. `endurance` (MPa): what those that are no screws bear reversed without end."""
+    others. `endurance` (MPa): what those that are no screws bear reversed without end.
+    The screws between two parts of one of the groups `as_one` are left out: they are one without them."""
     frame = node if frame is None else frame
     if parts == [node.part]:
         kids, screws = {node.part.name: node}, []
@@ -175,7 +179,8 @@ def read_bodies(node, parts, profile, frame=None, endurance: float | None = None
         missing = [p.path for p in parts if not any(k.part is p for k in kids.values())]
         if missing:
             raise ModelError(f"{missing[0]} is not a part of {node.part.path} with a body", code="bad-check-args")
-        screws = [s for s in g.all_screws if s.a in kids and s.b in kids]
+        whole = [{n for n, k in kids.items() if any(k.part is p for p in group)} for group in as_one]
+        screws = [s for s in g.all_screws if s.a in kids and s.b in kids and not any({s.a, s.b} <= w for w in whole)]
     names = list(kids)
     shapes = {n: solids_of(k.shape)[0] for n, k in kids.items()}
     drawn = []

@@ -49,6 +49,12 @@ def _weighed(n: Built, props, profile) -> tuple[float, tuple]:
     return require(given, "mass", "weighs").value, centre
 
 
+def grams_per_cm3(n: Built, profile) -> float:
+    """The density that weighs `n`'s body as `_weighed` does: a given `weighs` spread over it, else its material's."""
+    props = volume_props(n.body.shape)
+    return _weighed(n, props, profile)[0] * 1000 / props.Mass()
+
+
 def mass_and_centre(tops, profile) -> tuple[float, tuple | None]:
     """The grams and the centre of mass (world, or None with no body) of the bodies under `tops` (evaluated nodes)."""
     total, moment = 0.0, [0.0, 0.0, 0.0]

@@ -63,7 +63,7 @@ def unread(mesh, bodies: list, joint=None, held: tuple = ()) -> Unreadable:
         for tris, other in (sides, sides[::-1]):
             body, against = int(mesh.tri_body[tris[0]]), int(mesh.tri_body[other[0]])
             on = np.unique(mesh.tris[np.unique(tris)])
-            if m.bonded:  # a thread: all of it
+            if any(m is t for t in joint.threads):  # all of it
                 mark(body, mesh.points[on], f"the thread of {bodies[min(body, against, key=lambda b: len(bodies[b].faces))].name}")
                 continue
             touching = np.zeros(len(mesh.tris), bool)

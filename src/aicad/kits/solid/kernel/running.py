@@ -6,6 +6,7 @@ Read in each case: a linkage's `turn` and `speed` (`travel` and `travel_speed`, 
 `pressure` and `force`, on these parts or on what the linkage carries; and each part's `temperature`, whether the sim
 gives it, an analysis solves it or the part declares it."""
 from dataclasses import dataclass
+from itertools import combinations
 
 import numpy as np
 
@@ -199,14 +200,15 @@ class LoadReader:
 @dataclass(eq=False)
 class AskedJoint:
     """What an analysis of the kit is asked about (`asked.Joined`), read from the build: `bodies` and `bolted`
-    (`kernel.joint.read_bodies`), each screw's `pulls` (N), the faces `held` (each `(body, face)`), their `friction`, and
-    the `reader` of the cases' loads on them."""
+    (`kernel.joint.read_bodies`), each screw's `pulls` (N), the faces `held` (each `(body, face)`), their `friction`,
+    the pairs that are `as_one` (`bolted.joined`), and the `reader` of the cases' loads on them."""
 
     bodies: list
     bolted: list
     pulls: list
     held: tuple
     friction: float
+    as_one: frozenset
     reader: LoadReader
 
 
@@ -222,14 +224,17 @@ def read_joint(node, decl, profile, where: str, endurance: float | None = None) 
     if lk is not None and link is None:
         raise ModelError(f"{where}'s parts are not all in one link of {lk.name}", code="bad-check-args")
     frame = built_of(node, holder if link is None else link)
-    bodies, bolted = read_bodies(built_of(node, holder if len(parts) > 1 else parts[0]), parts, profile, frame, endurance)
+    bodies, bolted = read_bodies(built_of(node, holder if len(parts) > 1 else parts[0]), parts, profile, frame, endurance,
+                                decl.as_one)
     order = [next(p for p in parts if p.path == b.name) for b in bodies]
     if bolted and decl.preload is None:
         raise ModelError(f"{where}: {len(bolted)} screws join these parts: say what each is tightened to pull "
                          f"(preload=20000 * N)", code="bad-check-args")
+    number = {id(p): i for i, p in enumerate(order)}
+    as_one = frozenset(frozenset((number[id(p)], number[id(q)])) for group in decl.as_one for p, q in combinations(group, 2))
     reader = LoadReader(node, frame, order, profile, lk, link)
     held = tuple((i, f) for p in decl.held for i, faces in [_held(reader, p, where)] for f in faces)
-    return AskedJoint(bodies, bolted, [decl.preload.value for _ in bolted], held, decl.friction, reader)
+    return AskedJoint(bodies, bolted, [decl.preload.value for _ in bolted], held, decl.friction, as_one, reader)
 
 
 def _held(reader: LoadReader, port, where: str) -> tuple:

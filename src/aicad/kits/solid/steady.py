@@ -90,19 +90,19 @@ class SolidBuckling(Joined, Declaration):
         return f"solid.buckling({', '.join(p.name for p in self.parts)})"
 
 
-def modes(*parts, moves_with=None, held=(), preload=None, friction=0.15, name: str | None = None,
+def modes(*parts, moves_with=None, held=(), preload=None, friction=0.15, as_one=(), name: str | None = None,
           runs_at: str | None = None) -> SolidModes:
     """The lowest natural frequency of `parts`, solid parts that touch or are screwed together, as the `first_mode` of
     this assembly; the arguments are `solid.strong_ok`'s."""
     line = caller_source()
-    return moved(SolidModes(**joined_parts("solid.modes", parts, moves_with, held, preload, friction, line), name=name,
+    return moved(SolidModes(**joined_parts("solid.modes", parts, moves_with, held, preload, friction, as_one, line), name=name,
                        source=line, function="solid.modes"), runs_at)
 
 
-def buckling(*parts, moves_with=None, held=(), preload=None, friction=0.15, name: str | None = None,
+def buckling(*parts, moves_with=None, held=(), preload=None, friction=0.15, as_one=(), name: str | None = None,
              runs_at: str | None = None) -> SolidBuckling:
     """How many times each case's loads `parts` carry before they buckle, elastic and as drawn, as the
     `buckling_factor` of this assembly; the arguments are `solid.strong_ok`'s."""
     line = caller_source()
-    return moved(SolidBuckling(**joined_parts("solid.buckling", parts, moves_with, held, preload, friction, line), name=name,
+    return moved(SolidBuckling(**joined_parts("solid.buckling", parts, moves_with, held, preload, friction, as_one, line), name=name,
                           source=line, function="solid.buckling"), runs_at)

@@ -4,7 +4,7 @@ import math
 
 import pytest
 
-from aicad import Assembly, Box, Datum, Holes, Hz, MPa, N, Part, Phase, Sim, build, deg, given, hole, limit, mm, rpm
+from aicad import Assembly, Box, Datum, Holes, Hz, MPa, N, Part, Phase, Sim, build, deg, g, given, hole, limit, mm, rpm
 from aicad.catalog import M8
 from aicad.kits import mech, solid
 from aicad.kits.solid.kernel import study
@@ -254,3 +254,63 @@ def test_a_struts_first_note_and_buckling_load_are_limits_a_design_states():
     assert got["buckles in '2000N'"].measured == pytest.approx(EULER / 2000, rel=0.02), got
     broken = {c.name for c in result.checks if not c.passed}
     assert broken == {n for n in got if "buckling_factor" in n and "2000N" in n}, [(c.name, c.message) for c in result.checks]
+
+
+class Half(Part):
+    """Half the length of the bar `Arm` draws."""
+
+    material, process = "steel", "cnc"
+
+    def build(self):
+        self.bar = Box(LONG / 2 * mm, WIDE * mm, DEEP * mm)
+        self.port("root", self.bar.left)
+        self.port("tip", self.bar.right)
+
+
+class Glued(Assembly):
+    """The bar in two halves, end to end."""
+
+    apart = 0.0
+
+    def build(self):
+        self.near = Half().at(-LONG / 4 * mm, 0 * mm, 0 * mm)
+        self.far = Half().at((LONG / 4 + self.apart) * mm, 0 * mm, 0 * mm)
+
+    def sims(self):
+        yield Sim("pushed", given(self.far.tip, force=(0 * N, 0 * N, -LOAD * N)))
+
+    def checks(self):
+        yield solid.strong_ok(self.near, self.far, held=[self.near.root], as_one=[(self.near, self.far)], margin=1.5,
+                              name="strong")
+
+
+def test_parts_said_to_be_one_carry_as_the_whole_bar_does():
+    check = strong(Glued())
+    assert check.passed, check.message
+    assert check.measured == pytest.approx(BEAM, rel=0.05)
+
+
+def test_parts_said_to_be_one_that_do_not_touch_are_refused():
+    check = strong(type("Glued", (Glued,), {"apart": 1.0})())
+    assert check.code == "not-solved" and "touches none" in check.message
+
+
+class Rung(Rig):
+    """The bar's first mode."""
+
+    def sims(self):
+        return ()
+
+    def checks(self):
+        yield solid.modes(self.arm, held=[self.arm.root], name="strong")
+
+
+LIGHT = 3.516 / (2 * math.pi) * WIDE / LONG**2 * math.sqrt(210000 / 12 / 7.85e-9)  # a cantilever's, its thinner way
+
+
+def test_a_part_rings_with_the_weight_it_says_it_has():
+    laden = type("Laden", (Arm,), {"weighs": 4 * LONG * WIDE * DEEP * 7.85e-3 * g})
+    heavy = strong(type("Rung", (Rung,), {"Arm": laden})()).measured
+    light = strong(Rung()).measured
+    assert light == pytest.approx(LIGHT, rel=0.05)
+    assert heavy == pytest.approx(light / 2, rel=0.01)

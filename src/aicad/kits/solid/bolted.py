@@ -17,18 +17,21 @@ CLAMPED = 0.01  # a screw is tightened to within this share of its clamp
 @dataclass(eq=False)
 class BoltedJoint:
     """`model`, its `clamps`: each screw's number -> the meeting of its head with what it clamps, and `strains`: each
-    screw's shank between its head and its thread, as the unit strain (m, 4, 6) that shortens it."""
+    screw's shank between its head and its thread, as the unit strain (m, 4, 6) that shortens it; `threads`, the meetings
+    of the screws with what they are driven into."""
 
     model: SolidModel
     clamps: list
     strains: list
+    threads: tuple = ()
 
     def copied(self) -> "BoltedJoint":
         """The joint as it stands, to load on its own: its contacts' push is no longer this one's."""
         new = {id(m): replace(m, push=m.push.copy(), drag=m.drag.copy(), slid=m.slid.copy()) for m in self.model.contacts}
         model = replace(self.model, contacts=[new[id(m)] for m in self.model.contacts])
         model.__dict__["k"] = self.model.k  # the same bodies' stiffness, worked out once
-        return BoltedJoint(model, [new[id(m)] for m in self.clamps], self.strains)
+        return BoltedJoint(model, [new[id(m)] for m in self.clamps], self.strains,
+                           tuple(new[id(m)] for m in self.threads))
 
     def scaled(self, state: SolidState, by: float) -> SolidState:
         """`state` at `by` times the screws' pull: surfaces that touch as drawn push in proportion to it."""
@@ -45,9 +48,11 @@ def _boxes_meet(a: np.ndarray, b: np.ndarray) -> bool:
     return bool((a.min(axis=0) - REACH <= b.max(axis=0)).all() and (b.min(axis=0) - REACH <= a.max(axis=0)).all())
 
 
-def joined(mesh, bodies: list, bolted: list, mu: float = FRICTION, held: tuple = ()) -> BoltedJoint:
+def joined(mesh, bodies: list, bolted: list, mu: float = FRICTION, held: tuple = (),
+           as_one: frozenset = frozenset()) -> BoltedJoint:
     """The model of `bodies` (`kernel.joint.SolidBody`s, in the mesh's order), its faces `held` (each `(body, face)`) fast:
-    every two that touch meet with friction `mu`, but a screw in its thread, which is one with it."""
+    every two that touch meet with friction `mu`, but a screw in its thread and the pairs `as_one` (each a frozenset of two
+    bodies' numbers), which are one."""
     n = len(bodies)
     elastic = per_tet(mesh, [el.isotropic(b.e, b.nu) for b in bodies])
     density = per_tet(mesh, [b.density for b in bodies])
@@ -66,10 +71,14 @@ def joined(mesh, bodies: list, bolted: list, mu: float = FRICTION, held: tuple =
             if not len(near):
                 continue
             made = pair(mesh, near, of[then], reach=REACH, modulus=min(bodies[a].e, bodies[b].e), mu=mu,
-                        bonded=(first, then) in threaded, name=f"{bodies[first].name} on {bodies[then].name}")
+                        bonded=(first, then) in threaded or frozenset((a, b)) in as_one, name=f"{bodies[first].name} on {bodies[then].name}")
             if made is not None:
                 at[frozenset((a, b))] = made
                 contacts.append(made)
+    alone = {i for one in as_one for i in one} - {i for one in as_one if one in at for i in one}
+    if alone:
+        raise NotSolved(f"{', '.join(bodies[i].name for i in sorted(alone))} touches none of the parts it is said to be one "
+                        f"with, as drawn")
     fast = np.zeros((len(mesh.points), 3), bool)
     for body, face in held:
         fast[mesh.tris[mesh.on(body, (face,))]] = True
@@ -79,7 +88,7 @@ def joined(mesh, bodies: list, bolted: list, mu: float = FRICTION, held: tuple =
             raise NotSolved(f"{bodies[s.screw].name} does not bear on {bodies[s.through].name}, or is not in "
                             f"{bodies[s.into].name}'s thread, as drawn")
     return BoltedJoint(SolidModel(mesh, elastic, density, fast, contacts), clamps,
-                       [_shank(mesh, s, clamp) for s, clamp in zip(bolted, clamps)])
+                       [_shank(mesh, s, clamp) for s, clamp in zip(bolted, clamps)], tuple(at[frozenset((s.screw, s.into))] for s in bolted))
 
 
 def _shank(mesh, s, clamp) -> np.ndarray:

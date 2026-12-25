@@ -1,5 +1,6 @@
 """Masses (G2b spec §3): one reckoning for `aicad measure`'s `mass()` and for `mass(part)` and `part.mass` inside
-`checks()`. Each body's volume times its own part's material density (`aicad.process.material_of`); a member (its
+`checks()`. Each body's volume, a filament print's less what its infill leaves out (`kernel.printed`, #332), times its
+own part's material density (`aicad.process.material_of`); a member (its
 `own_grams()`: a spring drawn as its coil's envelope weighs its wire, as statics reads it, GitHub #91) weighs that, at
 its body's centre; a `Tool` has none, nor anything under it. A check run keeps a
 `MassReader` of the evaluated tree (`CheckRun.mass`)."""
@@ -11,6 +12,7 @@ from aicad.core.units import require, to_mm
 from aicad.core.part import PartPattern
 from aicad.kernel.evaluate import Built
 from aicad.kernel.faces import volume_props
+from aicad.kernel.printed import matter
 from aicad.process import material_of
 from aicad.mechanism.member import is_member
 
@@ -22,6 +24,12 @@ def nodes(node: Built, *, tools: bool = True):
     for child in node.children.values():
         if tools or child.part.kind != "tool":
             yield from nodes(child, tools=tools)
+
+
+def _matter(n: Built, profile):
+    """The volume properties of what `n`'s body is made of: the whole body where its weight is given."""
+    given = is_member(n.part) or optional(n.part, "weighs") is not None
+    return volume_props(n.body.shape) if given else matter(n, profile)
 
 
 def _density(n: Built, props, profile) -> float:
@@ -50,9 +58,8 @@ def _weighed(n: Built, props, profile) -> tuple[float, tuple]:
 
 
 def grams_per_cm3(n: Built, profile) -> float:
-    """The density that weighs `n`'s body as `_weighed` does: a given `weighs` spread over it, else its material's."""
-    props = volume_props(n.body.shape)
-    return _weighed(n, props, profile)[0] * 1000 / props.Mass()
+    """The density that weighs `n`'s whole body as `_weighed` does: its grams spread over its volume."""
+    return _weighed(n, _matter(n, profile), profile)[0] * 1000 / volume_props(n.body.shape).Mass()
 
 
 def mass_and_centre(tops, profile) -> tuple[float, tuple | None]:
@@ -62,7 +69,7 @@ def mass_and_centre(tops, profile) -> tuple[float, tuple | None]:
         for n in nodes(top, tools=False):
             if n.body is None or n.part.kind == "tool":
                 continue
-            grams, c = _weighed(n, volume_props(n.body.shape), profile)
+            grams, c = _weighed(n, _matter(n, profile), profile)
             total += grams
             moment = [m + grams * x for m, x in zip(moment, c)]
     return total, (tuple(m / total for m in moment) if total else None)
@@ -77,7 +84,7 @@ def mass_inertia(tops, profile) -> tuple[float, tuple | None, tuple | None]:
         for n in nodes(top, tools=False):
             if n.body is None or n.part.kind == "tool":
                 continue
-            props = volume_props(n.body.shape)
+            props = _matter(n, profile)
             mat = props.MatrixOfInertia()
             grams, c = _weighed(n, props, profile)
             density = grams / props.Mass() if props.Mass() > 0 else 0.0  # g/mm³: a given mass spread over its body

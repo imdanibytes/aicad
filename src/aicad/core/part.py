@@ -6,7 +6,6 @@ import functools
 import re
 import sys
 from contextlib import contextmanager
-from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -29,7 +28,7 @@ from aicad.profile import active_profile, recording_reads
 from aicad.core.part_marks import PartMarks
 from aicad.core.part_placement import PartPlacement
 from aicad.core.part_tree import PartTree
-from aicad.run_context import part_recording as _recording, build_overrides as _overrides, on_stage
+from aicad.run_context import part_recording as _recording, build_overrides as _overrides, on_stage, stage_said as _said
 from .part_class import (
     CONTAINER_HINT, MATE_DEPRECATED, NodeList, _CONTAINERS, _FAB_ATTRIBUTES, _PART_CHILDREN_REMOVED, _annotations,
     _class_source, makes_body, _held_in, _held_privately, _is_kit_joint, _kind, _line_of, _load, _made_at,
@@ -80,9 +79,6 @@ def param_value(cls: type, name: str, value: object, source: str | None, path: s
 
 class DuplicateNameError(ModelError):
     code = "duplicate-name"
-
-
-_said: ContextVar[tuple | None] = ContextVar("_said", default=None)  # what the progress hook was last told (`_stage`)
 
 
 def _stage(stage: str, part: "Part", check: str | None = None, board: str | None = None) -> None:

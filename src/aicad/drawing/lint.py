@@ -25,19 +25,24 @@ build lint, since only a drawing knows. Pure.
   diameter and axis, a sweep's path and section). One finding per part with a solid neither a declared `Dim` names nor its placed automatic
   records cover (`kernel.drawing_auto.body_needs`): `the body joins <n> solids (<names>): the walls and steps of
   <those> are not dimensioned ...`, at the part's line.
+- **On the sheet** (`gaps`): all of these, and the notes of what the drawing could not dimension, are written on the
+  sheet too (`sheet.noted`).
 - **`drawing-tolerance`** (spec §11, a warning; `out_of_tolerance`): a declared dimension whose measured value lies
   outside the limits it is drawn with (`tolerance.bounds`: a modelled press fit drawn H7): `<expr> measures <v>,
   outside <low> to <high> (<its text>)`, at the `Dim`'s line. The dimension is drawn as declared, never moved to
   fit."""
+import re
 from dataclasses import dataclass
 
 from aicad.diagnostics import INFO, WARNING, Diagnostic
 from aicad.core import iso286 as tolerance
+from aicad.drawing.model import Unsized
 
 CODE = "undimensioned-feature"
 BODY_CODE = "undimensioned-body"
 TOLERANCE_CODE = "drawing-tolerance"
 COUNTED = ("drawn", "table")
+TODO = "; declare"  # where a finding turns from what is missing to what the modeller can do
 
 
 @dataclass(frozen=True)
@@ -73,7 +78,7 @@ def undimensioned(part: str, features, auto, dims) -> list[Diagnostic]:
     for f in features:
         if not f.auto and not any(k.split(" ")[1] in f.items for k in keys if " " in k):
             out.append(Diagnostic(INFO, CODE, part, f"{f.path}: not checked ({f.kind}): the drawing dimensions no "
-                                  f"{f.kind} by itself; declare its Dims in drawing() to locate and size it",
+                                  f"{f.kind} by itself{TODO} its Dims in drawing() to locate and size it",
                                   source=f.source))
             continue
         located, sized = _met(f.located, keys), _met(f.sized, keys)
@@ -83,6 +88,20 @@ def undimensioned(part: str, features, auto, dims) -> list[Diagnostic]:
             "not located" if not located else "not sized"
         out.append(Diagnostic(INFO, CODE, part, f"{f.path}: {what}", source=f.source))
     return out
+
+
+def gaps(findings, notes, dims) -> list[str]:
+    """What the sheet leaves undimensioned (#319), a line each, for the sheet itself: the notes that say so (`Unsized`, each
+    with its view), a declared dimension with no room, and the `findings` of the features none of those names, less
+    what each finding tells the modeller to do."""
+    told = [f"{n.removeprefix('not placed: ')}{f' (view {n.view})' if n.view else ''}" for n in notes if isinstance(n, Unsized)]
+    told += [f"{r['expr']} (view {r['view']})" for r in dims if r["placed"] == "not placed"]
+    for d in findings:
+        what = d.message.split(TODO)[0]
+        named = re.compile(re.escape(what.split(": ")[0]) + r"(?![\w.])")
+        if not any(named.search(t) for t in told):
+            told.append(what)
+    return told
 
 
 def undimensioned_body(part: str, solids, dims, source=None, auto=(), needs=None) -> list[Diagnostic]:
@@ -108,7 +127,7 @@ def undimensioned_body(part: str, solids, dims, source=None, auto=(), needs=None
     return [Diagnostic(INFO, BODY_CODE, part,
                        f"the body joins {n} solids ({', '.join(name(p, k) for p, k in solids)}): the walls and steps "
                        f"of {', '.join(p.rsplit('.', 1)[-1] for p in left)} are not dimensioned (their automatic "
-                       f"ordinates were not all placed); declare them as Dims in drawing()",
+                       f"ordinates were not all placed){TODO} them as Dims in drawing()",
                        source=source)]
 
 

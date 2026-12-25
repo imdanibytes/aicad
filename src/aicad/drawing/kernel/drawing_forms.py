@@ -9,6 +9,7 @@ from OCP.gp import gp_Pnt, gp_Vec
 from aicad.core.features import Draft, Split, Sweep
 from aicad.drawing import callouts as calls
 from aicad.drawing.dimension import TableMark
+from aicad.drawing.model import Unsized
 from aicad.drawing.kernel.drawing_auto import AXES, EDGE_VIEWS, SIZE_VIEWS, feature_faces, size_text
 
 SECTIONS = {"circle": "⌀{d}", "rect": "{du} × {dv}", "ellipse": "ellipse {du} × {dv}", "slot": "slot {width} × {length}"}
@@ -46,7 +47,7 @@ def sweeps(a, node) -> None:
         if isinstance(f, Sweep):
             paths.setdefault(f.along, []).append(f)
     if paths and not a.views:
-        a.notes.append(f"not placed: the sweeps' {len(paths)} paths: no orthographic view is drawn")
+        a.notes.append(Unsized(f"not placed: the sweeps' {len(paths)} paths: no orthographic view is drawn"))
         return
     alike: dict = {}  # (view, section, whether it says it all) -> [(sweep, path number, the leader's point)]
     for number, (spine, along) in enumerate(paths.items(), 1):
@@ -107,14 +108,14 @@ def drafts(a, node) -> None:
             continue
         at, faces = _plane_at(a, f.neutral), _leans(a, node, f)
         if at is None or not faces:
-            a.notes.append(f"not placed: the draft {f.path}: " + (
-                "its neutral plane is not square to a shop axis" if faces else "the body keeps none of its faces"))
+            a.notes.append(Unsized(f"not placed: the draft {f.path}: " + (
+                "its neutral plane is not square to a shop axis" if faces else "the body keeps none of its faces")))
             continue
         k, z = at
         across = [(round(abs(float(a.views[v].axes[2] @ n)), 6), i, v, p) for i, v in enumerate(EDGE_VIEWS)
                   if v in a.views and a.views[v].shows(k) for p, n in faces]
         if not across:
-            a.notes.append(f"not placed: the draft {f.path}: no drawn view shows its lean")
+            a.notes.append(Unsized(f"not placed: the draft {f.path}: no drawn view shows its lean"))
             continue
         _, _, view, p = min(across, key=lambda x: x[:2])
         a.callout(view, p, f"{calls.count_text(len(faces))}draft {size_text(abs(f.angle))}°, "
@@ -130,7 +131,7 @@ def splits(a, node) -> None:
         at, faces = _plane_at(a, f.at), _leans(a, node, f)
         view = a.view_for(SIZE_VIEWS[at[0]]) if at is not None else None
         if view is None or not faces:
-            a.notes.append(f"not placed: the split {f.path}: no drawn view shows its plane square to a shop axis")
+            a.notes.append(Unsized(f"not placed: the split {f.path}: no drawn view shows its plane square to a shop axis"))
             continue
         p = np.array(faces[0][0], float)
         p[at[0]] = at[1]

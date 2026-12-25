@@ -37,6 +37,7 @@ from .op_guards import _explained, kernel_errors, _retried, shape_or_raise
 # The roles of a split's pieces (`DERIVED_ROLES["split"]`): the faces on
 # either side of a split edge.
 _PIECE_ROLES = ("below", "above")
+CONFUSION = 1e-7  # mm: OpenCascade's own (`Precision::Confusion`): two lengths closer than this are one to it
 
 
 def _blend_tags(op, target: TaggedShape, feature: Hashable, role: str) -> dict[FaceKey, set[Tag]]:
@@ -208,17 +209,20 @@ def _healed(target: TaggedShape, edges: list[TopoDS_Edge], r: float, feature: Ha
     from aicad.kernel import fillet_heal  # it fuses through ops, which builds on this module
 
     head = f"fillet r={r:g}mm failed"
-    try:
-        with kernel_errors(feature, head):
-            op = BRepFilletAPI_MakeFillet(target.shape)
-            for edge in edges:
-                op.Add(r, edge)
-            shape = shape_or_raise(op, feature, head)
-            extra = _edge_faces(op, target, feature)
-            return TaggedShape(shape, propagate(target.table, op, shape, feature, extra), target.frames)
-    except KernelOpError as err:
-        if err.code != "feature-failed":
-            raise
+    # a ball that fills an earlier fillet of the same radius touches it along a whole arc, not at a point, and OCCT loses its
+    # path (OCCT-1220); a hair bigger, it doesn't
+    for ball in (r, r + CONFUSION):
+        try:
+            with kernel_errors(feature, head):
+                op = BRepFilletAPI_MakeFillet(target.shape)
+                for edge in edges:
+                    op.Add(ball, edge)
+                shape = shape_or_raise(op, feature, head)
+                extra = _edge_faces(op, target, feature)
+                return TaggedShape(shape, propagate(target.table, op, shape, feature, extra), target.frames)
+        except KernelOpError as err:
+            if err.code != "feature-failed":
+                raise
     try:
         healed = fillet_heal.heal(target, edges, r, feature,
                                   lambda body, some: fillet(body, some, r, feature, notes=notes))

@@ -9,7 +9,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from aicad import Box, Draft, Part, build, deg, mm
+from aicad import Box, Cylinder, Draft, Extrude, Part, Sketch, build, deg, mm
 from aicad.core.features import Fillet
 from aicad.errors import AicadError
 from aicad.kernel.faces import FaceKey, faces_of, solids_of, volume_props
@@ -169,3 +169,27 @@ def test_a_rolled_root_is_one_valid_solid_that_adds_material(r, short, width):
     # a concave fillet adds (1 - pi/4) r^2 per mm of edge, the four roots' lengths at most, less where they meet
     most = (1 - math.pi / 4) * r * r * (2 * width + 2 * (40 - 2 * short))
     assert 0 < added <= most * 1.01
+
+
+class Barrels(Part):
+    """Two overlapping barrels standing in a pocket, the valleys between them rounded and then their foot."""
+
+    valley, foot = 3, 3
+
+    def build(self):
+        self.block = Box(120 * mm, 80 * mm, 50 * mm)
+        self.jacket = Extrude(Sketch.rect(100 * mm, 60 * mm).on(self.block.top), 40 * mm, cut=True)
+        self.one, self.two = (Cylinder(18 * mm, 40 * mm).at(x * mm, 0 * mm, 10 * mm) for x in (-16, 16))
+        self.valleys = Fillet(self.valley * mm, edges_between=(self.one.side, self.two.side))
+        self.floor = Fillet(self.foot * mm, edges_of=self.jacket.end)
+
+
+@pytest.mark.parametrize("r", [1, 3, 5])
+def test_barrels_that_meet_are_rounded_at_their_foot_at_the_radius_of_their_valleys(r):
+    # OCCT lost the ball, which just fills the valleys, and the foot was left sharp (OCCT-1220, #8)
+    volumes = []
+    for foot in (r, 1.001 * r):  # a hair larger always rounded
+        result = build(type("Barrels", (Barrels,), {"valley": r, "foot": foot})(), checks=False)
+        assert result.diagnostics == []
+        volumes.append(volume_props(result.built.body.shape).Mass())
+    assert volumes[0] == pytest.approx(volumes[1], rel=2e-5)

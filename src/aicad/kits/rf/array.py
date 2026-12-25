@@ -19,6 +19,9 @@ import math
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.ndimage import label
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 
 C_MM = 299_792_458_000.0  # the speed of light, mm/s
 FLOOR_DB = 80.0  # a pattern grid's cells are floored this far under its peak (a null is -inf)
@@ -248,6 +251,7 @@ class BeamFigures:
 
 GRID_THETA = tuple(range(0, 91, 2))  # the pattern facet's θ cells, degrees
 GRID_PHI = tuple(range(0, 360, 5))  # and its φ cells
+STEP = 0.9  # a lobe stands this share or less down to the saddle that parts it from a higher one: 0.46dB
 
 
 def _estimate(arr: Array, freq: float) -> float:
@@ -257,7 +261,8 @@ def _estimate(arr: Array, freq: float) -> float:
 
 
 def _integration_grid(step: float) -> tuple:
-    """Midpoints over the front hemisphere at `step` radians: directions (D x 3) and each cell's solid angle."""
+    """Midpoints over the front hemisphere at `step` radians: directions (D x 3), each cell's solid angle, and the
+    grid's shape (θ x φ)."""
     nt = max(8, math.ceil((math.pi / 2) / step))
     npp = max(16, math.ceil(2 * math.pi / step))
     t = (np.arange(nt) + 0.5) * (math.pi / 2) / nt
@@ -265,18 +270,46 @@ def _integration_grid(step: float) -> tuple:
     tt, pp = np.meshgrid(t, p, indexing="ij")
     d = direction(tt.ravel(), pp.ravel())
     w = (np.sin(tt) * (math.pi / 2 / nt) * (2 * math.pi / npp)).ravel()
-    return d, w
+    return d, w, (nt, npp)
 
 
-def _peak(arr: Array, freq: float, start, step: float):
-    """The main lobe's peak by a shrinking local search from `start` in direction cosines (unit vector, its power).
+def _lobes(level: np.ndarray) -> np.ndarray:
+    """The connected regions of the integration grid where `level` (θ x φ) is true, numbered from 1: φ runs round, and
+    the cells round the pole meet there."""
+    marks, n = label(level, np.ones((3, 3)))
+    seam = [(marks[:, 0], np.roll(marks[:, -1], k)) for k in (0, 1, -1)]
+    pole = marks[0][marks[0] > 0]
+    a, b = np.concatenate([np.stack(s) for s in seam] + [np.stack((pole, np.roll(pole, 1)))], axis=1)
+    met = (a > 0) & (b > 0)
+    _, whole = connected_components(coo_matrix((np.ones(met.sum()), (a[met], b[met])), shape=(n + 1, n + 1)))
+    return np.where(marks > 0, whole[marks] + 1, 0)
+
+
+def _sidelobe(arr: "Array", freq: float, d: np.ndarray, pw: np.ndarray, shape: tuple, peak, top: float,
+              step: float) -> float:
+    """The highest lobe but the one `peak` stands on, over `top` (0: none within `FLOOR_DB`): the level is lowered until
+    a second region stands clear of the main one, whatever the main lobe's shape (a tilted line's is a curved ridge),
+    and that lobe's own top is climbed to. A rise less than `STEP` over the saddle round it is the grid's ripple."""
+    main, level = int(np.argmax(d @ peak)), 1.0
+    while level > 10 ** (-FLOOR_DB / 10):
+        level *= STEP
+        marks = _lobes(pw.reshape(shape) > level * top).ravel()
+        others = (marks > 0) & (marks != marks[main]) & (pw > level / STEP * top)
+        if marks[main] and others.any():
+            return _peak(arr, freq, d[int(np.argmax(np.where(others, pw, 0.0)))], step, free=True)[1] / top
+    return 0.0
+
+
+def _peak(arr: Array, freq: float, start, step: float, free: bool = False):
+    """A lobe's peak by a shrinking local search from `start` in direction cosines (unit vector, its power).
     A linear array's factor is a ridge across its line: the search there moves along the line only, so the peak
-    stays in its steer's plane (the element pattern alone would decide where on the ridge it is)."""
+    stays in its steer's plane (the element pattern alone would decide where on the ridge it is), unless it is
+    `free` to: a sidelobe's highest point is wanted, wherever it is."""
     best = np.asarray(start, dtype=float)
     best_p = float(arr.power(freq, best[None, :])[0])
     s = step
-    du = (0,) if arr.nx == 1 and arr.ny > 1 else (-2, -1, 0, 1, 2)
-    dv = (0,) if arr.ny == 1 and arr.nx > 1 else (-2, -1, 0, 1, 2)
+    du = (0,) if not free and arr.nx == 1 and arr.ny > 1 else (-2, -1, 0, 1, 2)
+    dv = (0,) if not free and arr.ny == 1 and arr.nx > 1 else (-2, -1, 0, 1, 2)
     offs = np.array([(a, b) for a in du for b in dv], dtype=float)
     while s > 1e-9:
         uv = best[None, :2] + offs * s
@@ -297,11 +330,11 @@ def _at(uv) -> np.ndarray:
     return np.column_stack((uv, np.sqrt(np.clip(1.0 - np.sum(uv * uv, axis=1), 0.0, None))))
 
 
-def _cut(arr: Array, freq: float, peak, axis: int, top: float, step: float) -> tuple:
+def _cut(arr: Array, freq: float, peak, axis: int, top: float, step: float) -> float:
     """The cut through `peak` along the array's x (`axis` 0) or y (1) in direction cosines: each side's half-power
-    direction and first null (its offset in u or v), and the highest level past either null (linear, over `top`). A
-    side that reaches the horizon first stops there."""
-    ends, nulls, lobe = [], [], 0.0
+    direction, and the angle between them (degrees): the half-power width. A side that reaches the horizon first stops
+    there."""
+    ends = []
     e = np.zeros(2)
     e[axis] = 1.0
     p0 = peak[:2]
@@ -322,25 +355,17 @@ def _cut(arr: Array, freq: float, peak, axis: int, top: float, step: float) -> t
                 else:
                     hi = mid
             half = (lo + hi) / 2
-            rise = np.nonzero(np.diff(p[i:]) > 0)[0]
-            null = s[i + int(rise[0])] if len(rise) else 2.0  # falls to the horizon: all main lobe
-            past = p[s > null]
-            if len(past):
-                lobe = max(lobe, float(past.max()))
         else:  # never under half before the horizon
             half = float(s[-1]) if n else 0.0
-            null = 2.0
         ends.append(_at(p0 + sign * half * e)[0])
-        nulls.append(null)
-    width = math.degrees(math.acos(max(-1.0, min(1.0, float(ends[0] @ ends[1])))))
-    return width, nulls, lobe
+    return math.degrees(math.acos(max(-1.0, min(1.0, float(ends[0] @ ends[1])))))
 
 
 def beam(arr: Array, freq: float | None = None) -> BeamFigures:
     """`arr`'s figures at `freq` (its design frequency by default)."""
     freq = arr.freq if freq is None else freq
     step = min(math.radians(1.0), max(math.radians(0.05), _estimate(arr, freq) / 12))
-    d, w = _integration_grid(step)
+    d, w, shape = _integration_grid(step)
     pw = arr.power(freq, d)
     total = float(np.sum(pw * w))
     t0, p0 = (math.radians(x) for x in arr.steer)
@@ -358,18 +383,8 @@ def beam(arr: Array, freq: float | None = None) -> BeamFigures:
     steered = guess[2] > 0 and float(arr.power(freq, guess[None, :])[0]) >= float(found.max()) * 0.5
     start = guess if steered else seen[int(np.argmax(found))]
     peak, top = _peak(arr, freq, start, step)
-    widths, nulls, lobe = [], [], 0.0
-    for axis in (0, 1):
-        width, sides, past = _cut(arr, freq, peak, axis, top, step / 8)
-        widths.append(width)
-        nulls.append(sides)
-        lobe = max(lobe, past)
-    # the grid's cells outside the main lobe: the rectangle in direction cosines between the cuts' first nulls
-    du, dv = d[:, 0] - peak[0], d[:, 1] - peak[1]
-    inside = (du < nulls[0][0]) & (-du < nulls[0][1]) & (dv < nulls[1][0]) & (-dv < nulls[1][1])
-    outside = pw[~inside]
-    if len(outside):
-        lobe = max(lobe, float(outside.max()) / top)
+    widths = tuple(_cut(arr, freq, peak, axis, top, step / 8) for axis in (0, 1))
+    lobe = _sidelobe(arr, freq, d, pw, shape, peak, top, step)
     sidelobe = 10 * math.log10(lobe) if lobe > 0 else -math.inf
     gain = 10 * math.log10(4 * math.pi * top / total)
     gt, gp = np.meshgrid(np.radians(GRID_THETA), np.radians(GRID_PHI), indexing="ij")
@@ -378,7 +393,7 @@ def beam(arr: Array, freq: float | None = None) -> BeamFigures:
         db = 10 * np.log10(cells)
     db = np.maximum(db, gain - FLOOR_DB).reshape(len(GRID_THETA), len(GRID_PHI))
     grid = tuple(tuple(round(float(x), 4) for x in row) for row in db)
-    return BeamFigures(gain, angles(peak), (widths[0], widths[1]), sidelobe, grid, math.degrees(step))
+    return BeamFigures(gain, angles(peak), widths, sidelobe, grid, math.degrees(step))
 
 
 def ruze(rms_mm: float, freq: float) -> float:

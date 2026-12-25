@@ -244,3 +244,13 @@ def test_a_substrate_too_thick_for_a_patch_is_refused():
     with pytest.raises(AicadError, match="a thinner substrate") as err:
         design(10e9, 2.2, 20.0)
     assert err.value.code == "bad-part"
+
+
+@pytest.mark.parametrize("kind", ["isotropic", "aperture"])
+@pytest.mark.parametrize("tilt", [0.01, 0.02, 0.05, 0.1])
+def test_a_tilted_line_of_elements_keeps_its_sidelobes(kind, tilt):
+    """#274: the main lobe of a line that leans is a curved ridge; cut out as a box, its ends read as sidelobes."""
+    lam = wavelength(F)
+    shifts = tuple((0.0, 0.0, i * tilt * lam) for i in range(32))
+    got = beam(Array(F, 32, 1, lam / 2, lam / 2, ElementPattern(kind), Taper(), Taper(), (0.0, 0.0), None, shifts))
+    assert got.sidelobe == pytest.approx(-13.2, abs=0.1)

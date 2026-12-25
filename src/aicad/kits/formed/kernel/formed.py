@@ -122,8 +122,8 @@ class Formed:
                                  f"{self.text(faces)}{many}: {angle:.3g}deg of draft to {piece} of {mould}, under "
                                  f"[{self.process}] draft {least:g}deg ({draft.source}); fix: {draft.fix_for(faces)}",
                                  faces, measured=f"{angle:.3g}deg", expected=f">= {least:g}deg", location=at))
-        found = [(self.subject([by_index[i].face]), (by_index[i], piece)) for i, (_, _, blocked, piece) in read.items()
-                 if blocked]
+        found = [(self.subject([by_index[i].face]), (by_index[i], piece, at)) for i, (_, _, at, piece) in read.items()
+                 if at is not None]
         for group in self.grouped(found):
             faces = [g[0].face for g in group]
             many = f"these {len(group)} faces" if len(group) > 1 else "it"
@@ -132,7 +132,7 @@ class Formed:
                                  f"way out, or a ray along it meets the part ({undercut.source}); fix: "
                                  f"{undercut.fix_for(faces)}", faces, measured="blocked",
                                  expected=f"drawn by a piece of the {self.what}",
-                                 location=first_sample(brep, group[0][0])))
+                                 location=group[0][2]))
         return out
 
     def thin_walls(self, words: Words) -> list[Diagnostic]:

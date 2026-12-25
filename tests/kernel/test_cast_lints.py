@@ -365,3 +365,29 @@ def test_a_bored_casting_has_no_shut_pocket():
             self.cross = Holes(6 * mm, until="all").through(Datum.frame(at=(0 * mm, -30 * mm, 10 * mm), normal="-y"))
 
     assert not codes(Bored(), "cast-closed-pocket")
+
+
+class LuggedWall(Part):
+    """A wall that leans in as it rises, drawn by the cope, and a lug on it that hangs from its top or stands at its foot."""
+
+    process = "cast"
+    material = "grey_iron"
+    along, hangs = 37, True
+
+    def build(self):
+        self.at_end = Datum.frame(at=(-150 * mm, 0 * mm, 0 * mm), normal="+x")
+        section = [(y * mm, z * mm) for y, z in ((-20, 0), (20, 0), (18.5, 60), (-18.5, 60))]
+        self.body = Extrude(Sketch.polygon(points=section).on(self.at_end), 300 * mm)
+        self.lug_end = Datum.frame(at=(self.along * mm, 28 * mm, (60 if self.hangs else 0) * mm), normal="-z" if self.hangs else "+z")
+        self.lug = Extrude(Sketch.circle(12 * mm).on(self.lug_end), 26 * mm, taper=1.5 * deg)
+        self.machined(self.body.start, self.body.end)
+
+
+@pytest.mark.parametrize("along", [-100, 0, 37, 111.3])
+def test_a_wall_under_a_lug_is_an_undercut_wherever_the_lug_hangs(along):
+    # nine points of a 300mm wall miss the 24mm the lug shades (#344)
+    found = [d for d in codes(type("Hung", (LuggedWall,), {"along": along})(), "cast-undercut") if ".body.side" in d.message]
+    assert len(found) == 1
+    x, y, z = found[0].location
+    assert abs(x - along) < 12 and y > 18.5 and z < 60 - 26  # on the wall, under the lug
+    assert codes(type("Stood", (LuggedWall,), {"along": along, "hangs": False})(), "cast-undercut") == []

@@ -350,10 +350,5 @@ def joined(body: TaggedShape, tool: TaggedShape, cut: bool, feature: Hashable, h
     return result
 
 
-def on_face(face, point) -> bool:
-    """Whether `point` (x, y, z) lies on `face` (in, or on its boundary)."""
-    return BRepClass_FaceClassifier(face, gp_Pnt(*point), 1e-6).State() in (TopAbs_IN, TopAbs_ON)
-
-
 def surface_type(face) -> str:
     return BRepAdaptor_Surface(face).GetType().name.removeprefix("GeomAbs_")

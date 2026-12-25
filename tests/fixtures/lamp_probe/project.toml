@@ -2,3 +2,6 @@
 [project]
 process = "cnc"
 material = "aluminium_6061"
+
+[fdm]
+infill = 1.0  # the springs were searched for a solid shade

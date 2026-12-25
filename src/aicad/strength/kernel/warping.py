@@ -231,7 +231,7 @@ def _apart(poly) -> None:
 def _solve(poly, mesh: float | None = None) -> tuple:
     """`(j, cw, scx, scy, elements)` of `poly` by sectionproperties at a largest triangle of A/`mesh` (`MESH`): the
     shear centre's offset from the centroid in the polygon's own coordinates."""
-    from sectionproperties.analysis import Section
+    from sectionproperties.analysis import Section, fea
     from sectionproperties.pre.geometry import Geometry
 
     try:
@@ -250,6 +250,9 @@ def _solve(poly, mesh: float | None = None) -> tuple:
         sx, sy = s.get_sc()
         return float(s.get_j()), float(s.get_gamma()), float(sx - cx), float(sy - cy), len(s.elements)
     finally:
+        # sectionproperties keeps every triangle's shape functions for the process's life, by its corners: of no use
+        # past this mesh, and gigabytes over a machine of many sections
+        getattr(fea, "__shape_function_cached").cache_clear()
         if limits is not None:
             limits.unregister()
 

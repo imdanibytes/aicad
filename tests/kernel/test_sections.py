@@ -56,3 +56,15 @@ def test_the_catalogues_it_is_a_fresh_solve_of_its_outline(name):
 def test_the_slices_mesh_is_a_two_hundredth_of_its_area():
     """Task 5's review: A/200 read 0 to +0.32% over A/400 on the router's sections, 18s faster cold."""
     assert warping.MESH == 200 and "mesh A/200" in warping.version() and "cytriangle 3." in warping.version()
+
+
+def test_a_solve_leaves_nothing_of_its_mesh_behind():
+    """sectionproperties keeps every triangle's shape functions for the process's life: over the engine's sections
+    that took all of a 15GB machine."""
+    from sectionproperties.analysis import fea
+    from shapely.geometry import box
+
+    from aicad.strength.kernel.warping import _solve
+
+    _solve(box(0, 0, 10, 20))
+    assert getattr(fea, "__shape_function_cached").cache_info().currsize == 0

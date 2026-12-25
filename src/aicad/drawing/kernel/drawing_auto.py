@@ -50,6 +50,7 @@ from aicad.drawing.dimension import CalloutMark, CutOutMark, DimMark, LabelMark,
 from aicad.errors import AicadError
 from aicad.drawing.kernel.drawing_dims import ORTHO, _Shop
 from aicad.drawing.kernel.drawing_views import VIEWS, to_view, view_axes
+from aicad.drawing.model import Unsized
 from aicad.drawing.place import DENSE
 from aicad.kernel.measure_expr import measure
 from aicad.kit.output_section import each
@@ -282,7 +283,7 @@ def _sizes(a: _Auto, path: str, frame) -> dict:
     for k in range(3):
         view = a.view_for(SIZE_VIEWS[k])
         if view is None:
-            a.notes.append(f"not placed: the overall {AXES[k].upper()} ({a.num(frame.size[k])}): no drawn view shows it")
+            a.notes.append(Unsized(f"not placed: the overall {AXES[k].upper()} ({a.num(frame.size[k])}): no drawn view shows it"))
             continue
         a.linear(view, ends[k][0], ends[k][1], k, frame.size[k], f"bbox({path})", basis, sized=(path,))
         out[k] = a.records[-1]
@@ -293,7 +294,7 @@ def _holes(a: _Auto, rows) -> None:
     for r in rows:
         view = a.view_for(FACE_VIEWS[r.face])
         if view is None:
-            a.notes.append(f"not placed: hole {r.hole} ({r.feature}, from {r.face}): no drawn view sees it end on")
+            a.notes.append(Unsized(f"not placed: hole {r.hole} ({r.feature}, from {r.face}): no drawn view sees it end on"))
             continue
         mouth = (r.x, r.y, r.z)
         radius = _radius(r.call)
@@ -368,7 +369,7 @@ def cut_items(result, node, frame, parent=None, skip=()) -> tuple[list, list]:
             out.append(outside(item, f))
             return
         if not got:
-            notes.append(why or f"not placed: the cut {item}: no tool of it was kept to read its region from")
+            notes.append(Unsized(why or f"not placed: the cut {item}: no tool of it was kept to read its region from"))
             out.append({"item": item, "feature": path, "source": f._source, "k": None, "normal": None,
                         "depth": None, "floor": None, "lo": None, "hi": None})
             return
@@ -490,7 +491,7 @@ def _pockets(a: _Auto, cuts, rows=()) -> None:
         what = {"round": "hole", "slot": "slot", "prism": "notch", "other": "cut"}.get(
             shape, "pocket" if c["depth"] is not None else "cut-out")
         if end_on is None:
-            a.notes.append(f"not placed: the {what} {item}'s location and plan sizes: no drawn view sees it end on")
+            a.notes.append(Unsized(f"not placed: the {what} {item}'s location and plan sizes: no drawn view sees it end on"))
             continue
         lo, hi, cut = c["lo"], c["hi"], ids[item]
         a.marks[end_on].append(_in_table(a, c, end_on, cut))
@@ -527,11 +528,11 @@ def _pockets(a: _Auto, cuts, rows=()) -> None:
             continue
         if shape == "other":
             bore, edges = c.get("bore"), c.get("rounded")
-            a.notes.append(f"{item}: located and sized by its box; " + (
+            a.notes.append(Unsized(f"{item}: located and sized by its box; " + (
                 f"a ⌀{a.num(bore)} drilled at a slant to the shop axes, its angle not dimensioned" if bore else
                 f"its edges along {AXES[edges[0]]} rounded R{a.num(edges[1])}" if edges else
                 f"its walls lean {size_text(abs(c['taper']))}°, its outline not dimensioned" if c.get("taper") else
-                "its shape is not dimensioned"))
+                "its shape is not dimensioned"), end_on))
             if bore:
                 centre = (np.asarray(lo, float) + np.asarray(hi, float)) / 2
                 text = f"⌀{a.num(bore)} (slant: see the model)"
@@ -571,7 +572,7 @@ def _pockets(a: _Auto, cuts, rows=()) -> None:
                            if v in a.views and a.views[v].shows(k)])
         items = tuple(x["item"] for x, _ in group)
         if side is None:
-            a.notes.append(f"not placed: the depth of {', '.join(items)}: no drawn view shows it true")
+            a.notes.append(Unsized(f"not placed: the depth of {', '.join(items)}: no drawn view shows it true"))
             continue
         a.linear(side, p, mouth, k, c["depth"], expr, basis, sized=items, what="depth")
 
@@ -606,7 +607,7 @@ def solid_items(result, node, frame) -> tuple[list, list]:
         for item in ([f.path] if n is None else [f"{f.path}[{i}]" for i in range(n)]):
             got = a.box(f"bbox({item})")
             if got is None:
-                notes.append(f"not placed: the solid {item}: measure finds no face of it to dimension it by")
+                notes.append(Unsized(f"not placed: the solid {item}: measure finds no face of it to dimension it by"))
                 continue
             rnd = None
             r = _round_r(f)
@@ -707,8 +708,8 @@ def _steps(a: _Auto, items, size_rec) -> None:
                 if (abs(val) <= SOLID_TOL or abs(val - X[k]) <= SOLID_TOL) and blank(k, end, item):
                     continue
                 if view is None:
-                    a.notes.append(f"not placed: the {AXES[k].upper()} faces of the solid {item}: no drawn view "
-                                   f"shows them true")
+                    a.notes.append(Unsized(f"not placed: the {AXES[k].upper()} faces of the solid {item}: no drawn view "
+                                   f"shows them true"))
                     break
                 p = np.array(lo, float)
                 p[k] = val
@@ -747,7 +748,7 @@ def _steps(a: _Auto, items, size_rec) -> None:
         view = a.view_for([v for v in ("front", "right", "top", "back", "left", "bottom")
                            if v in a.views and a.views[v].shows(j) and a.views[v].shows(k)])
         if view is None:
-            a.notes.append(f"not placed: the diameter of the solid {item}: no drawn view shows it true")
+            a.notes.append(Unsized(f"not placed: the diameter of the solid {item}: no drawn view shows it true"))
             continue
         p, q = np.array(lo, float), np.array(lo, float)
         p[k] = q[k] = hi[k]
@@ -857,7 +858,7 @@ def _turned(a: _Auto, node) -> None:
         view = a.view_for([v for v in ("front", "top", "right", "back", "bottom", "left")
                            if v in a.views and a.views[v].shows(k)])
         if view is None:
-            a.notes.append(f"not placed: the turned profile of {f.path}: no drawn view shows its axis true")
+            a.notes.append(Unsized(f"not placed: the turned profile of {f.path}: no drawn view shows its axis true"))
             continue
         j = next(i for i in plan if a.views[view].shows(i))
         v = a.views[view]
@@ -872,7 +873,7 @@ def _turned(a: _Auto, node) -> None:
             end_on = a.view_for([w for w in ("top", "front", "right", "back", "bottom", "left")
                                  if w in a.views and not a.views[w].shows(k)])
             if end_on is None:
-                a.notes.append(f"not placed: the axis of {f.path}: no drawn view sees it end on")
+                a.notes.append(Unsized(f"not placed: the axis of {f.path}: no drawn view sees it end on"))
             else:
                 for i2 in plan:
                     a.ordinate(end_on, centre, {"feature": f.path, "corner": _pt(centre), "end": "centre"},
@@ -981,8 +982,8 @@ def _edges(a: _Auto, node) -> None:
         if pick is None and faces and a.views:
             pick = (next(iter(a.views)), faces[0][0])
         if got is None or pick is None:
-            a.notes.append(f"not placed: the {type(f).__name__.lower()} {path}: "
-                           f"{'measure finds none of its faces' if got is None else 'no orthographic view is drawn'}")
+            a.notes.append(Unsized(f"not placed: the {type(f).__name__.lower()} {path}: "
+                           f"{'measure finds none of its faces' if got is None else 'no orthographic view is drawn'}"))
             continue
         view, point = pick
         reply, _, _ = got
@@ -1056,15 +1057,15 @@ def _threads(a: _Auto, node, profile) -> None:
             None if end is None else (np.array(a.shop.point(end["location"]), float),
                                       np.array(a.shop.direction(end["value"]), float)), sites.get(path))
         if span is None:
-            a.notes.append(f"not placed: the thread {path}: measure finds no end face of it, nor its core an "
-                           f"axis along the shop's")
+            a.notes.append(Unsized(f"not placed: the thread {path}: measure finds no end face of it, nor its core an "
+                           f"axis along the shop's"))
             continue
         p, q, u = span
         k = int(np.argmax(np.abs(u)))
         view = a.view_for([v for v in ("front", "top", "right", "back", "bottom", "left")
                            if v in a.views and a.views[v].shows(k)])
         if view is None or abs(abs(float(u[k])) - 1) > 1e-9:
-            a.notes.append(f"not placed: the thread {path}: no drawn view shows its axis true")
+            a.notes.append(Unsized(f"not placed: the thread {path}: no drawn view shows its axis true"))
             continue
         try:
             form = f.spec.form(external=True, process=process_of(node.part, profile).value, profile=profile)
@@ -1094,7 +1095,7 @@ def _flats(a: _Auto, node) -> None:
         path, frame = f.path, drilled.get((f, None))
         got = a.measured(f"bbox({path}.flat)")
         if frame is None or got is None:
-            a.notes.append(f"not placed: the wrench flats {path}: measure finds none of their faces")
+            a.notes.append(Unsized(f"not placed: the wrench flats {path}: measure finds none of their faces"))
             continue
         o, n = np.array(frame.origin, float), np.array(frame.n, float)
         p, q = np.array(a.frame.apply(tuple(o))), np.array(a.frame.apply(tuple(o + f.length * n)))
@@ -1103,7 +1104,7 @@ def _flats(a: _Auto, node) -> None:
         view = a.view_for([v for v in ("front", "top", "right", "back", "bottom", "left")
                            if v in a.views and a.views[v].shows(k)])
         if view is None or abs(abs(float(u[k])) - f.length) > 1e-6:
-            a.notes.append(f"not placed: the wrench flats {path}: no drawn view shows their axis true")
+            a.notes.append(Unsized(f"not placed: the wrench flats {path}: no drawn view shows their axis true"))
             continue
         a.linear(view, p, q, k, float(f.length), got["expr"], {got["expr"]: got}, located=(path,), sized=(path,),
                  what="flats length")

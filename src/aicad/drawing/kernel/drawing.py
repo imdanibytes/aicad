@@ -54,7 +54,7 @@ from aicad.drawing import sheet as sheets
 from aicad.drawing.clip import detail as clip_detail
 from aicad.drawing.decl import Auto, Detail, Dim, Note, Section, mm, refused
 from aicad.drawing.sheet import BAND, DetailMark, Item
-from aicad.drawing.lint import undimensioned, undimensioned_body
+from aicad.drawing.lint import gaps, undimensioned, undimensioned_body
 from aicad.errors import AicadError
 from aicad.process import drawing_hooks, named, process_of, processes, shop_settings
 from aicad.drawing.kernel.drawing_auto import (
@@ -439,7 +439,6 @@ def _drawing(result, node, parent, row, bom, profile, frame, decls, sections, de
             items.append(Item(key, v, slot, s, band, v.label, tuple(mine[key])))
         got = sheets.compose(items, fields(result, node, row, bom, profile), projection=projection, sheet=sheet,
                              scale=scale, notes=notes, largest=max(frame.size),
-                             drawn_notes=[*own_notes, *(x.text for x in decls if isinstance(x, Note))],
                              dims=recs, auto=auto)
         return got, set(inherited)
 
@@ -461,5 +460,7 @@ def _drawing(result, node, parent, row, bom, profile, frame, decls, sections, de
     lint = undimensioned(where, feats, sheet_out.auto, sheet_out.dims)
     lint += undimensioned_body(where, solids(node), sheet_out.dims, node.part._source, sheet_out.auto,
                                body_needs(bodies[0], node))
+    sheet_out = sheets.noted(sheet_out, [*own_notes, *(x.text for x in decls if isinstance(x, Note))],
+                             gaps(lint, sheet_out.notes, sheet_out.dims))
     return replace(sheet_out, findings=tuple(lint)), list(sheet_out.notes)
 

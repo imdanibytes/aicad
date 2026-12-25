@@ -106,7 +106,7 @@ More in `resources/sounds-like.md`.
 ## Known limits
 
 - No bridge-length rule yet (M3a): see Step 3.
-- `load-across-layers` reads a load's direction, not the bending it causes; infill, perimeters, layer height and a snap's strain are not modelled: state them in the docstring or a `check()`.
+- `load-across-layers` reads a load's direction, not the bending it causes (`holds_ok` does, with `[fdm] walls` and `infill`); a snap's strain is not modelled: state it in the docstring or a `check()`.
 
 ## Resources
 

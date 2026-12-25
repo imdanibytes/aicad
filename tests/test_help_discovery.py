@@ -129,7 +129,7 @@ def test_help_projects_values_load_as_the_defaults(tmp_path):
     (tmp_path / "project.toml").write_text(toml)
     loaded, default = load_profile(tmp_path / "project.toml"), Profile(process="fdm")
     for name in ("fdm.nozzle", "fdm.layer_height", "fdm.min_wall", "fdm.max_overhang", "fdm.max_round_top",
-                 "fdm.print_direction", "fdm.build_volume", "fdm.walls", "fdm.infill", "fits", "hole_allowance",
+                 "fdm.print_direction", "fdm.build_volume", "fdm.walls", "fdm.infill", "fdm.skin", "fits", "hole_allowance",
                  "thread_clearance", "nut_allowance", "density"):
         assert read_value(loaded, name) == read_value(default, name), name
     assert gear_backlash_for(loaded) == gear_backlash_for(default)

@@ -9,9 +9,10 @@ from aicad.core.graph import Ref
 from aicad.core.iso286 import fit_name, general
 from aicad.core.part_fields import optional
 from aicad.kernel.fab_bom import made_alike
-from aicad.kernel.faces import area, faces_of, volume_props
+from aicad.kernel.faces import area, faces_of
 from aicad.kernel.mass import mass_and_centre, nodes
 from aicad.kernel.pmi import fit_sizes
+from aicad.kernel.printed import matter
 from aicad.process import material_of, printer_settings, processes, shop_settings
 
 DENSITY_SPREAD = 0.03  # typical: how far one batch of a material is from its listed density (an alloy's range, a filler)
@@ -46,26 +47,23 @@ def _sizes(node, paths) -> list:
 
 
 def _weight(node, process, paths, profile) -> list:
-    """One part's weight, as far off as its surfaces and its material's density may be. A printed part weighs as much less as
-    its slicer leaves out of its core: the design reckons it solid."""
+    """One part's weight, as far off as its surfaces and its material's density may be."""
     grams, _ = mass_and_centre([node], profile)
     if not grams > 0 or optional(node.part, "weighs") is not None:
         return []
     shape = node.body.shape
-    volume, skin = volume_props(shape).Mass(), sum(area(f) for f in faces_of(shape))
+    volume, skin = matter(node, profile).Mass(), sum(area(f) for f in faces_of(shape))
     box = Bnd_Box()
     BRepBndLib.AddOptimal_s(shape, box)
     lo, hi = box.CornerMin(), box.CornerMax()
     size = min(hi.X() - lo.X(), hi.Y() - lo.Y(), hi.Z() - lo.Z())
     tolerance = shop_settings(profile).tolerance
     off = skin * (general(tolerance, size) or 0.0) / 2 / volume + DENSITY_SPREAD
-    least, assumes = 1.0, [f"{material_of(node.part, profile).value} within {DENSITY_SPREAD:.0%} of its listed density (typical)",
-                           f"every surface within {tolerance}"]
+    assumes = [f"{material_of(node.part, profile).value} within {DENSITY_SPREAD:.0%} of its listed density (typical)",
+               f"every surface within {tolerance}"]
     if process.extruded:
         fdm = printer_settings(profile)
-        shell = min(1.0, skin * fdm.walls * fdm.nozzle.value / volume)
-        least = shell + fdm.infill * (1 - shell)
-        assumes.append(f"printed anywhere from solid, as the design reckons it, to {fdm.walls} walls round {fdm.infill:.0%} "
-                       f"infill (project.toml)")
+        assumes.append(f"sliced with {fdm.walls} walls, {fdm.skin} of solid layers top and bottom, and {fdm.infill:.0%} infill "
+                       f"(project.toml)")
     return [Foretold(f"{node.part.path}: weight", f"weigh it, bare{_each(paths)}", "g", "parts", grams,
-                     grams * max(0.0, least - off), grams * (1 + off), parts=tuple(paths), assumes=tuple(assumes))]
+                     grams * max(0.0, 1 - off), grams * (1 + off), parts=tuple(paths), assumes=tuple(assumes))]

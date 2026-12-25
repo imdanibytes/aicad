@@ -115,10 +115,12 @@ class FdmSettings(Settings):
     # E1: the perimeters a slicer lays round every section (a count), the core's density (0 to 1), and the safety
     # factors (short, sustained) or None for E1's design choices (2.5, 4): `aicad.strength.data` reads them (the
     # walls-plus-infill section, the allowable)
-    walls: int = setting(3, "3", "the perimeters a slicer lays round each section: holds and screw_fits(load=) count them solid",
+    walls: int = setting(3, "3", "the perimeters a slicer lays round each section: holds, screw_fits(load=) and mass() count them solid",
                          check=_bad_walls)
-    infill: float = setting(0.4, "0.4", "the core's density, over 0 and at most 1: holds' sections, screw_fits(load=)'s boss",
-                            check=_bad_infill)
+    infill: float = setting(0.4, "0.4", "the core's density, over 0 and at most 1: holds' sections, screw_fits(load=)'s boss,\n"
+                            "mass()", check=_bad_infill)
+    skin: Quantity = setting(0.8 * mm, '"0.8mm"', "the solid layers a slicer lays under each top and over each bottom: mass()",
+                             unit="length")
     safety: tuple | None = setting(
         None, "{ short = 2.5, sustained = 4 }",
         "holds' and screw_fits(load=)'s safety factors (the default: E1's\n"

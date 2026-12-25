@@ -4,6 +4,7 @@ A small impeller (a disc, a hub and six straight blades) in a cylindrical cup: c
 passes at once; a tongue reaching in past the blade tips falls back to one period's sweep and fails, naming an angle;
 a 6-fold wheel's period is 60deg; a wheel on a stepper's D-shaft turns with the shaft, not through it."""
 import time
+from collections import Counter
 
 import pytest
 
@@ -11,6 +12,7 @@ from aicad import Assembly, Box, Cylinder, Datum, Extrude, Part, Pose, Sketch, b
 from aicad.core.graph import ModelError
 from aicad.kits import mech
 from aicad.kits.mech import Nema
+from tests.helpers import counted
 
 BLADES = 6
 
@@ -273,6 +275,27 @@ def test_a_face_that_will_not_mesh_sends_its_pair_to_the_sweep(monkeypatch):
     assert c.status == "pass", c.message
     assert "0 of 1 pairs by its revolved envelope" in c.message and "would not mesh" in c.message, c.message
     assert c.measured is not None and 1.4 < c.measured.value <= 1.5 + 1e-6, c.measured
+
+
+class Crowded(Fan):
+    """The fan with thirty posts in a row beside it, the farthest named first."""
+
+    def build(self):
+        super().build()
+        for i in range(30):
+            setattr(self, f"post{i}", Sleeve().at((640 - 20 * i) * mm, 0 * mm, 0 * mm))
+
+
+def test_only_the_still_units_that_may_be_the_closest_are_meshed(monkeypatch):
+    """#338: the nearest by its box is read first, and a unit whose box is farther than it is clear unread."""
+    from aicad.kits.mech.kernel import spin_measured
+
+    steps = Counter()
+    counted(monkeypatch, steps, spin_measured, "meshed")
+    [c] = [c for c in build(Crowded()).checks if c.name.startswith("turns")]
+    assert c.status == "pass" and "31 of 31 pairs" in c.message and "cup" in c.message, c.message
+    assert 1.4 < c.measured.value <= 1.5 + 1e-6, c.measured
+    assert steps["meshed"] <= 2, steps  # the wheel's own envelope, and the cup
 
 
 class _Dip:

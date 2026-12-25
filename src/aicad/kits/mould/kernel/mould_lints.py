@@ -10,6 +10,7 @@ Each face is read against the piece of its mould that forms it, and the four lin
 
 - `mould-draft`, `mould-undercut`, `mould-thin-wall`, `mould-inside-corner` (warnings): rubber tears from a sharp corner. A core
   pin across the pull that no `mould_slide()` draws is a `mould-undercut` too.
+- `mould-closed-pocket` (error), shared too: a pocket shut inside the part as moulded: no piece of the mould can be in it.
 - `mould-core-pin` (warning, mould tooling 2026-10-28): a hole a core pin forms (a `Holes` hole not machined, or
   another bore of a two-plate moulding: a concave cylinder or cone a full turn round) deeper than
   `mould_rules.ENVALIOR_HOLES` allows (blind 3 x its diameter, 2 x under 5mm; through twice that), or a `Holes`
@@ -52,7 +53,7 @@ from aicad.kernel.common import findings_lint
 from aicad.traits import has
 from aicad.kernel.cnc_brep import first_sample as _point
 
-CODES = ("mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "mould-core-pin", "mould-sink",
+CODES = ("mould-draft", "mould-undercut", "mould-closed-pocket", "mould-thin-wall", "mould-inside-corner", "mould-core-pin", "mould-sink",
          "mould-rib", "mould-boss-sink")
 ALONG = math.cos(math.radians(0.5))  # a pin's axis this near the pull runs along it
 PROBE = 0.5  # mm: how far past a corner (and past its fillet) the sink rays cross the standing feature and the wall
@@ -91,6 +92,9 @@ def _made(node, profile) -> list[Diagnostic]:
               "open it to the piece's way out, name the side action or lifter that forms it (self.mould_slide(..., "
               "toward=...), self.mould_lifter(..., toward=...)) or the core (self.cored(..., core=\"bladder\")), or "
               "allow('mould-undercut', on=..., reason=...) naming the elastomer's give"), way_of)
+    out += formed.closed_pockets(Words(
+        "no piece of the mould can form it and come out",
+        "open it to the outside (a core's way out), or mould it in two halves and join them"))
     # mould-core-pin (and a pin across the pull: mould-undercut)
     out += _pins(body, bores, formed.mould, brep, profile, acted, formed.diag, formed.text, formed.subject,
                  formed.grouped)

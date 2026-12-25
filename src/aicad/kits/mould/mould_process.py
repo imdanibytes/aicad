@@ -24,6 +24,12 @@ MOULD_LINTS = (
         "reason=...) naming the elastomer's give",
     ),
     LintInfo(
+        "mould-closed-pocket", "error", ("mould",),
+        "a pocket shut inside a moulded part (Part.cored() faces too): the faces joined edge to edge that no moulded or "
+        "machined face joins to the outside",
+        "open it to the outside, or mould it in two halves and join them",
+    ),
+    LintInfo(
         "mould-thin-wall", "warning", ("mould",),
         "rays from each moulded face into the material, under [mould] min_wall (1mm, aicad's choice for rubber; "
         "Protolabs: 0.254mm in liquid silicone beside thicker sections)",
@@ -70,10 +76,10 @@ MOULD_LINTS = (
 # against its mould's pieces (`aicad.kits.formed.mould`, `aicad.kits.mould.kernel.mould_lints`)
 MOULD = Process("mould", "moulding in rubber or another elastomer (compression, transfer or injection; a tire "
                          "cured in its press)", "mould",
-                ("mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "mould-core-pin",
+                ("mould-draft", "mould-undercut", "mould-closed-pocket", "mould-thin-wall", "mould-inside-corner", "mould-core-pin",
                  "mould-sink", "mould-rib", "mould-boss-sink", "hole-edge"),
                 lints_module="aicad.kits.mould.kernel.mould_lints", lint_infos=MOULD_LINTS, part_file="step", own_axes=True,
-                scopable=("mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner",
+                scopable=("mould-draft", "mould-undercut", "mould-closed-pocket", "mould-thin-wall", "mould-inside-corner",
                           "mould-core-pin", "mould-sink", "mould-rib", "mould-boss-sink", "hole-edge"),
                 unframed="moulded", part_check="aicad.kits.formed.mould:mould_of",
                 pack="aicad.kits.mould.kernel.fab_mould", grow="aicad.kits.mould.mould_rules:grow_rules")

@@ -3,7 +3,7 @@ casting lints (`aicad.kits.cast.kernel.cast_lints`) on fixtures with answers by 
 cast along +z unless stated."""
 import pytest
 
-from aicad import Box, Datum, Extrude, Fillet, Holes, M6, Part, Sketch, build, deg, hole, mm
+from aicad import Assembly, Box, Cut, Datum, Extrude, Fillet, Holes, M6, Part, Sketch, build, deg, hole, mm
 from aicad.kits.formed import Mould
 from aicad.errors import AicadError
 from aicad.profile import Profile, load_profile
@@ -320,3 +320,65 @@ def test_a_machined_edge_stays_crisp():
 def test_a_draft_is_read_to_a_hundredth_of_a_degree(over, warns):  # a freeform wall's surface holds its taper to 0.005
     asked = Profile(process="cast", material="grey_iron", sections={"cast": {"draft": (2 + over) * deg}})
     assert bool(codes(Drafted(), "cast-draft", asked)) is warns
+
+
+class Hollow(Part):
+    """A drafted block with a core's pocket shut inside it, 30 x 20 x 8; `way`: what is made into it from the top."""
+
+    way = None
+
+    def build(self):
+        self.block = Extrude(Sketch.rect(60 * mm, 40 * mm), 20 * mm, taper=2 * deg)
+        self.inside = Datum.frame(at=(0 * mm, 0 * mm, 14 * mm), normal="+z")
+        self.pocket = Extrude(Sketch.rect(30 * mm, 20 * mm).on(self.inside), 8 * mm, cut=True)
+        if self.way == "drilled":
+            self.tap = Holes(hole.tapped(M6), depth=10 * mm).through(self.block.end)
+        if self.way == "print":
+            self.opening = Extrude(Sketch.circle(5 * mm).on(self.block.end), 10 * mm, cut=True)
+            self.cored(self.opening, core="sand core")
+        self.cored(self.pocket, core="sand core")
+
+
+class DrilledHollow(Hollow):
+    way = "drilled"
+
+
+class OpenHollow(Hollow):
+    way = "print"
+
+
+@pytest.mark.parametrize("process, material", [("cast", "grey_iron"), ("mould", "abs")])
+def test_a_pocket_shut_inside_is_an_error(process, material):
+    """#322: the engine block's jacket was shut off at one end, and passed. A tap drilled into it comes too late for its core."""
+    profile = Profile(process=process, material=material)
+    [found] = codes(Hollow(), f"{process}-closed-pocket", profile)
+    assert found.level == "error" and "pocket 30 x 20 x 8mm" in found.message and "pocket" in found.message.split(":")[0]
+    assert len(codes(DrilledHollow(), f"{process}-closed-pocket", profile)) == (process == "cast")  # moulded: a core pin's
+    assert not codes(OpenHollow(), f"{process}-closed-pocket", profile)
+
+
+def test_a_pocket_round_a_part_set_into_the_casting_needs_no_core():  # a tire's plies in its rubber
+    class Insert(Part):
+        process = "none"
+
+        def build(self):
+            self.body = Box(30 * mm, 20 * mm, 8 * mm)
+
+    class SetIn(Assembly):
+        def build(self):
+            self.cast = Drafted()
+            self.insert = Insert().at(0 * mm, 0 * mm, 10 * mm)
+            self.embed = Cut(self.cast, by=self.insert)
+
+    result = build(SetIn(), CAST)
+    assert {d.code for d in result.diagnostics} & {"cast-closed-pocket", "internal-void"} == {"internal-void"}
+
+
+def test_a_bored_casting_has_no_shut_pocket():
+    class Bored(Drafted):
+        def build(self):
+            super().build()
+            self.bore = Holes(10 * mm).through(self.block.end)
+            self.cross = Holes(6 * mm, until="all").through(Datum.frame(at=(0 * mm, -30 * mm, 10 * mm), normal="-y"))
+
+    assert not codes(Bored(), "cast-closed-pocket")

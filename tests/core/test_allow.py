@@ -250,12 +250,12 @@ def test_the_scopable_codes_are_the_lints_that_flag():
                              "cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-tall-wall", "cnc-undercut",
                              "cnc-acute-edge",
                              # the vise example: the casting lints flag the faces they read
-                             "cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "cast-hole-tilt",
+                             "cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "cast-hole-tilt", "cast-closed-pocket",
                              # the forging and wire EDM lints flag the faces they read
                              "forge-draft", "forge-undercut", "forge-thin-wall", "forge-rib", "forge-inside-corner",
                              "forge-outside-corner", "wire-path", "wire-corner", "wire-narrow",
                              # the tire example: the moulding lints flag the faces they read
-                             "mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner",
+                             "mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "mould-closed-pocket",
                              # mould tooling: core pins, sink and ribs flag the faces they read
                              "mould-core-pin", "mould-sink", "mould-rib",
                              "turn-off-axis", "wound-cut",

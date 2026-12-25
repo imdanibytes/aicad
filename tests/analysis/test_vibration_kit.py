@@ -10,7 +10,8 @@ from pathlib import Path
 import pytest
 
 from aicad.materials import dense
-from aicad import Assembly, Hz, N, build, mm, structure
+from aicad import Assembly, Hz, N, build, mm
+from aicad.kits import structure
 from aicad.analysis import kits
 from aicad import kit as registry
 from aicad.analysis import store as fs
@@ -66,7 +67,7 @@ def test_f1_is_the_stiffness_checks_lowest_first_mode():
 def test_f1_is_first_modes_exactly():
     """The facet's value and band are the core's query's own floats, not a re-reading of its text."""
     from aicad.kernel.units import view
-    from aicad.structure.kernel.stiffness_report import first_modes
+    from aicad.kits.structure.kernel.stiffness_report import first_modes
 
     rig = Rig()
     built = build(rig, checks=False).built

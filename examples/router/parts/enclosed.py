@@ -118,7 +118,7 @@ from parts.router import Router
 from aicad import *
 from aicad import hole
 from aicad.cards import Source
-from aicad.kits import brand, cabinet, sheet
+from aicad.kits import brand, cabinet, sheet, structure
 from aicad.kits.devices import (
     ButtonHead,
     ButtonSpec,
@@ -531,7 +531,7 @@ class EnclosedRouter(Assembly):
         for rail in self.rails:
             for part in (s, self.plinth, self.station, self.inlet_plate):
                 yield no_interference(rail, part)
-        yield feet_ok(self)
+        yield structure.feet_ok(self)
         yield screw_fits(M4, 10 * mm, through=self.inlet_plate.plate.screws, into=[n.thread for n in self.inlet_nuts])
         yield screw_fits(M3, 10 * mm, through=self.inlet_plate.inlet.mount_holes,
                          into=self.inlet_plate.plate.inlet_taps)

@@ -16,7 +16,7 @@ from aicad.kits import mech
 from aicad.profile import (_CACHE_KEYS, _CATALOG_KEYS, _DRAWING_KEYS, _EXTENDS, _FITS_ALLOWANCES, _MATERIAL_KEYS,
                            _PROJECT_KEYS, Profile, gear_backlash_for, load_profile, read_value)
 from aicad.settings import keys, section_names, sections
-from aicad.structure import data
+from aicad.strength import data
 from aicad.tasks import DEFAULT_KEYS as TASK_KEYS
 from tests.reach.test_reach_positions_and_holes import Block, Roof
 

@@ -10,7 +10,7 @@ Actual: the process dies with SIGSEGV inside `create_mesh` (cytriangle's triangu
 20; nondeterministic, so undefined behaviour, not a fixed fault). Of twelve such variants (16, 36 or 64 pieces,
 either side, the touching piece first or halfway round) five crashed on a single run each; the fuzz's was a round
 hole touching a notched outline's corner. A hole 0.05mm clear of the side never crashed (0 of 20). Not OpenCascade's:
-the polygon is aicad's conversion of an OCCT face (`aicad.structure.kernel.warping.polygon`), and the crash is the mesher's.
+the polygon is aicad's conversion of an OCCT face (`aicad.strength.kernel.warping.polygon`), and the crash is the mesher's.
 
 No aicad import. The snippet runs in a subprocess so the crash cannot take pytest down; the test passes while the
 mesher still crashes, and names aicad's guard."""
@@ -23,7 +23,7 @@ import pytest
 
 pytestmark = pytest.mark.crash
 
-GUARD = "src/aicad/structure/kernel/warping.py:_apart (rings that touch are refused before the mesh: the class rule's fallback)"
+GUARD = "src/aicad/strength/kernel/warping.py:_apart (rings that touch are refused before the mesh: the class rule's fallback)"
 
 REPRO = """
 import math

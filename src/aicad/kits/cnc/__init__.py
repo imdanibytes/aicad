@@ -66,7 +66,7 @@ __all__ = sorted({*_NAMES, *CATALOGUE})
 
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/cnc.kit`
 KIT = register(Kit(
-    name="cnc", module=__name__, requires=("devices", "mech", "wiring"),
+    name="cnc", module=__name__, requires=("devices", "mech", "structure", "wiring"),
     summary="a machine tool's frame, head, boards, drag chains and controller: Extrusion, TNut, Bracket, Spindle, "
             "EndMill, Board, DragChain, cutting_force, tip_ok, controller_ok, homing",
     packs=("aicad.kits.cnc.kernel.fab_controller",),  # the fab pack's controller/ (a passing controller_ok)

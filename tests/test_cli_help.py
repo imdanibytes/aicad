@@ -111,8 +111,8 @@ def test_help_fdm_shows_the_kits_import():
 
 def test_help_structure_says_metals_are_rated():
     # b, c: "Wood, sheet metal and CNC frames have no allowables here", yet 6061 plates passed with allowables
-    from aicad.structure import structure_text
-    from aicad.structure import data as d
+    from aicad.kits.structure.structure_help import structure_text
+    from aicad.strength import data as d
 
     text = " ".join(structure_text().split())
     assert "CNC frames have no allowables" not in text

@@ -198,10 +198,10 @@ hole.tapped, threads_mate.
 For a printed part larger than the bed, or one that bends across its layers, aicad://reference/fdm: fdm.split, its
 seams, the across-layer rule.
 For a frame that must hold its loads (a belt loop's towers and base, a bracket, a tab), aicad://reference/structure:
-holds_ok(), Load, Support, the bounds, allowables and joints; type no force the model already has. For how far a point
-deflects under a load (a bracket's end, a jaw under its clamp), aicad://reference/stiffness: structure.stiffness_ok
-with a stated tolerance and force, its band, the terms that decide it and their fixes; a machine tool's tip under its
-cut is the CNC kit's tip_ok (aicad://reference/tip).
+structure.holds_ok(), Load, Support (aicad.kits.structure), the bounds, allowables and joints; type no force the model
+already has. For how far a point deflects under a load (a bracket's end, a jaw under its clamp),
+aicad://reference/stiffness: structure.stiffness_ok with a stated tolerance and force, its band, the terms that decide
+it and their fixes; a machine tool's tip under its cut is the CNC kit's tip_ok (aicad://reference/tip).
 Bought-in parts (motors, couplers, lead screws, rods, linear and ball bearings, rails) are the mech kit's (aicad.kits.mech),
 the joining hardware aicad.parts', each with sourced sizes: aicad catalog lm8uu. How faces, patterns and points are named: aicad://reference/addressing.
 project.toml's keys (the printer, fits, materials), each with its default: aicad://reference/project; every

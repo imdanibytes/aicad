@@ -28,6 +28,7 @@ aicad.fastener
 aicad.hole
 aicad.hole.checks
 aicad.hole.make
+aicad.hole.screw_fits
 aicad.hole.spec
 aicad.parts
 aicad.thread
@@ -70,19 +71,16 @@ aicad.parts.bought
 aicad.refs.tags
 aicad.traits
 
-# strength and stiffness
-aicad.structure
-aicad.structure.data
-aicad.structure.fatigue
-aicad.structure.frame
-aicad.structure.frame_springs
-aicad.structure.kernel.stiffness_loops
-aicad.structure.kernel.stiffness_measured
-aicad.structure.kernel.stiffness_report
-aicad.structure.loading
-aicad.structure.springs
-aicad.structure.stiffness
-aicad.structure.stiffness_data
+# strength of materials, and a frame solved
+aicad.strength
+aicad.strength.data
+aicad.strength.fatigue
+aicad.strength.frame
+aicad.strength.frame_linear
+aicad.strength.frame_springs
+aicad.strength.joints
+aicad.strength.loading
+aicad.strength.springs
 
 # an analysis
 aicad.analysis.cases
@@ -114,6 +112,7 @@ aicad.kernel.face_place
 aicad.kernel.faces
 aicad.kernel.fields
 aicad.kernel.flexible_body
+aicad.kernel.frame_model
 aicad.kernel.frames
 aicad.kernel.history
 aicad.kernel.lint_common
@@ -137,6 +136,7 @@ aicad.kernel.ops
 aicad.kernel.pmi
 aicad.kernel.related
 aicad.kernel.sketch
+aicad.kernel.solve_store
 aicad.kernel.tagged
 aicad.kernel.triangulate
 aicad.kernel.units

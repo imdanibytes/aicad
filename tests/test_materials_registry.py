@@ -2,7 +2,7 @@
 registry, `aicad.materials`, and `mechanical_of` built from it.
 
 Values unchanged: `tests/fixtures/materials_o4.json.gz` was recorded before the registry (e474897), from
-`aicad.process.MATERIALS` and `aicad.structure.data.PRINTED`/`METAL`: every material's name and density, and its
+`aicad.process.MATERIALS` and `aicad.strength.data.PRINTED`/`METAL`: every material's name and density, and its
 `mechanical_of` with every field and every field's source. Each is compared field by field, under every process."""
 import gzip
 import json
@@ -19,10 +19,10 @@ from aicad.kit import Kit, KitError, registered
 from aicad.materials import Material, MaterialError, Model, Property, Value, Values, dense
 from aicad.process import material_density, material_names, mechanical_of, processes
 from aicad.profile import Profile
-from aicad.structure import data as d
+from aicad.strength import data as d
 
 FIXTURE = Path(__file__).parent / "fixtures" / "materials_o4.json.gz"
-SPECIAL = ("extrusion_custom_item_8_4040", "nothing_here")  # read by `aicad.structure.data.material` alone
+SPECIAL = ("extrusion_custom_item_8_4040", "nothing_here")  # read by `aicad.strength.data.material` alone
 
 
 def _recorded() -> dict:

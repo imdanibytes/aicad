@@ -63,7 +63,7 @@ ALTERNATIVES = [
 def captured():
     """Inside it, every tip_ok a build measures leaves `(node, decl, loop, readings)` in the yielded dict by its
     axis (the last word of its name): the loop tip_ok itself built and solved, so nothing is built twice."""
-    from aicad.structure.kernel import stiffness_measured as tip
+    from aicad.kits.structure.kernel import stiffness_measured as tip
 
     out, solve = {}, tip.solve_loop
 
@@ -81,7 +81,7 @@ def captured():
 
 def band(readings):
     """The tip's (stiff, centre, soft) motion along its load, mm."""
-    from aicad.structure.kernel.stiffness_measured import band_of
+    from aicad.kits.structure.kernel.stiffness_measured import band_of
 
     return tuple(None if band_of(readings, 0, end) is None else band_of(readings, 0, end)[0]
                  for end in ("stiff", "centre", "soft"))
@@ -92,8 +92,8 @@ def at(node, loop, decl, unit, point, d, scale):
     rigidly to P (u + θ × (P − node)), at each band end: `((stiff, centre, soft) mm scaled, the node's distance mm)`.
     Reciprocity holds for a linear loop: it assumes the jaws' contacts (and every other contact on the loop) keep
     their state, closed or open, under both loadings, the push at P and the tip's."""
-    from aicad.structure.kernel.stiffness_measured import solve_pose
-    from aicad.structure.kernel.stiffness_loops import solved
+    from aicad.kits.structure.kernel.stiffness_measured import solve_pose
+    from aicad.kits.structure.kernel.stiffness_loops import solved
 
     p, d, along = np.asarray(point, float), np.asarray(d, float), np.asarray(decl.loads[0][1], float)
     assert abs(abs(float(d @ along)) - 1) < 1e-9, (d, along)   # a push along the case's own axis, either way
@@ -197,7 +197,7 @@ def main():
       "is kept. On the loop a rail is read as its guide only, so its section is not part of the beam.\n")
     p("| Alternative (not the frozen model) | X centre µm | Y centre µm | Z centre µm | X split |")
     p("|---|---|---|---|---|")
-    from aicad.structure.kernel.stiffness_measured import solve_loop
+    from aicad.kits.structure.kernel.stiffness_measured import solve_loop
 
     for label, change in ALTERNATIVES:
         now, saved, share = {}, {}, None

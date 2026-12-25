@@ -9,9 +9,9 @@ import math
 
 import pytest
 
-from aicad import (M5, Assembly, Box, Datum, Holes, Load, N, Part, Support, build, hole, holds_ok, m, mm, screw_fits,
-                   xyz)
-from aicad.structure import joint_springs as js
+from aicad import M5, Assembly, Box, Datum, Holes, N, Part, build, hole, m, mm, screw_fits, xyz
+from aicad.kits.structure import Load, Support, holds_ok
+from aicad.kits.structure import joint_springs as js
 
 
 def test_four_m5_at_5kn_across_60mm_decompress_at_about_200nm():
@@ -145,7 +145,7 @@ def test_ec3s_limit_about_a_members_own_axis_is_labelled_aicads_reading():
 def test_a_members_turn_about_a_joints_rows_is_its_beams_in_series():
     """E·I/L about a row square to the member, G·J/L about its own axis, and a row between them by its direction
     cosines' compliance: what EC3's S·L/(E·I) is taken over."""
-    from aicad.structure.frame import Beam
+    from aicad.strength.frame import Beam
 
     nodes = [(0.0, 0.0, 0.0), (200.0, 0.0, 0.0), (500.0, 0.0, 0.0)]
     e, g, iy, iz, j = 69000.0, 26000.0, 7e4, 3e4, 2e4

@@ -12,9 +12,9 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 from OCP.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Pln, gp_Pnt
 
-from aicad.structure.kernel.sections_solved import region
+from aicad.strength.kernel.sections_solved import region
 from aicad.kits.cnc.frame_data import EXTRUSIONS
-from aicad.structure import member_bands as mb
+from aicad.kits.structure import member_bands as mb
 
 Z = np.array([0.0, 0.0, 1.0])
 
@@ -78,7 +78,7 @@ def test_a_typical_it_is_a_band_of_ten_to_fifteen_percent_of_i():
 
 def test_the_plate_ratio_is_e1s_one_constant():
     """T5 m1: `member_bands.PLATE_RATIO` is `structure.data.PLATE_RATIO`, not a copy that can drift."""
-    from aicad.structure import data
+    from aicad.strength import data
 
     assert mb.PLATE_RATIO is data.PLATE_RATIO or mb.PLATE_RATIO == data.PLATE_RATIO
     import inspect
@@ -164,7 +164,7 @@ def test_occt_053s_second_case_is_refused_past_the_pinch(t, occt, under):
     (376.3, 282.9mm² net) was accepted under the old 0.2·t·P + 8t² band, 17% and 27% under the true crescent. The
     band on a holed face is now the face less t·P plus its corners' exact t² term, within 0.03·t·P + t²: refused,
     read loop by loop (R2 fix H1: a holed face is never offset whole, OCCT-059, so `_core` is not asked)."""
-    from aicad.structure.kernel.sections_solved import _loops_core, _offset_area
+    from aicad.strength.kernel.sections_solved import _loops_core, _offset_area
 
     made = BRepBuilderAPI_MakeFace(gp_Pln(), _disc(20))
     made.Add(_disc(10, 5, 0, hole=True))
@@ -181,7 +181,7 @@ def test_occt_053s_second_case_is_refused_past_the_pinch(t, occt, under):
 def test_the_offset_area_carries_each_corners_exact_t_squared_term():
     """A t-offset's area: A − t·P + t²·Σtan(φ/2) over its corners (φ each turn, + where the material is convex)
     plus half each curved edge's turning: a 40mm square (4t²), a disc (πt²), a square hole (−4t²), exact."""
-    from aicad.structure.kernel.sections_solved import _offset_area
+    from aicad.strength.kernel.sections_solved import _offset_area
 
     assert _offset_area(_rect(-20, 20, -20, 20), 3.0) == pytest.approx(34.0 ** 2)
     disc = BRepBuilderAPI_MakeFace(_disc(20), True).Face()
@@ -203,7 +203,7 @@ def test_a_slices_hole_loop_grows_in_the_loops_core():
     said). R2 fix C3: a round loop is grown exactly (`_disc`), never by OpenCascade (it segfaults on small circles laid
     turned over, OCCT-060, C2's retry for this case)."""
     from aicad.kernel.faces import faces_of
-    from aicad.structure.kernel.sections_solved import _loops_core
+    from aicad.strength.kernel.sections_solved import _loops_core
     from tests.structure.test_slicing import Tube, _shape
 
     plane = BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(0, 0, 25), gp_Dir(0, 0, 1)), -1e3, 1e3, -1e3, 1e3).Face()
@@ -217,7 +217,7 @@ def test_an_item_40x40_twists_230um_held_at_both_ends():
     """Spec §11.1 "Torsion" (the feasibility study: St Venant only, Hydro's G 26GPa): item's 40x40 (It 1.88cm⁴),
     400mm long, both ends held against twist, 50N at mid-span 150mm below its axis: about 230µm, the beam's bending
     made rigid so the twist alone is read. (The twin beams' 8 to 31µm, by end conditions, are the study's check.)"""
-    from aicad.structure.frame import Beam, BeamFrame, Tie, solve
+    from aicad.strength.frame import Beam, BeamFrame, Tie, solve
 
     f = BeamFrame()
     a, m, b = f.node((0.0, 0.0, 0.0)), f.node((200.0, 0.0, 0.0)), f.node((400.0, 0.0, 0.0))

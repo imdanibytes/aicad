@@ -1,7 +1,7 @@
 """`tip_ok(tip, work, load=, within= or k=, by=[slides])` (R2 spec §4): the tool tip's stiffness against the work, over
 the machine's poses, as a band with its terms ranked, a three-way verdict and the target it was judged against. It is
 `structure.stiffness_ok` (engine spec §2.6, E6) with a tool at its point: the same loop, measured by
-`aicad.structure.kernel.stiffness_measured`, its tool end (the cutter, the spindle's nose, the cut's peak, a dial's
+`aicad.kits.structure.kernel.stiffness_measured`, its tool end (the cutter, the spindle's nose, the cut's peak, a dial's
 calibration) by `aicad.kits.cnc.kernel.tip_tool`, its words (`Voice`) the machine tool's, its reference figures the
 routers'.
 
@@ -28,8 +28,8 @@ from aicad.core.units import Quantity, force_text, require, value_text
 from aicad.errors import caller_source
 from aicad.core.graph import bad_check_args as _bad
 from aicad.kits.cnc import tip_data as td
-from aicad.structure import StiffnessOk
-from aicad.structure.stiffness import Voice, arguments, loads_of, poses_of, targets
+from aicad.kits.structure import StiffnessOk
+from aicad.kits.structure.stiffness import Voice, arguments, loads_of, poses_of, targets
 
 # the research's derived targets, k = F/δ (spec §4 "Inputs"): what a missing target is pointed at
 TARGETS = ("wood ±0.1mm at 25N is 0.25 N/µm (within=0.1*mm with load=25*N)",

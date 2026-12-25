@@ -3,8 +3,8 @@ bounds, validity and "needs FEA", allowables and their factors, joints, seams, t
 example (`STRUCTURE_EXAMPLE`, built by tests/test_structure_help.py). Pure Python."""
 
 STRUCTURE_EXAMPLE = '''\
-from aicad import (M3, M3_HEATSET, Assembly, Box, Datum, Holes, Load, N, Part, Support, hole, holds_ok, mm,
-                   screw_fits, xyz)
+from aicad import M3, M3_HEATSET, Assembly, Box, Datum, Holes, N, Part, hole, mm, screw_fits, xyz
+from aicad.kits.structure import Load, Support, holds_ok
 
 
 class Base(Part):
@@ -55,7 +55,7 @@ class Stand(Assembly):
 
 def structure_text() -> str:
     """The page."""
-    from aicad.structure import data as d
+    from aicad.strength import data as d
 
     petg = d.material("petg")
     along = d.allowable(petg, True, "sustained").value.value

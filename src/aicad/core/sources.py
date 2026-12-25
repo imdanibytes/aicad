@@ -46,7 +46,7 @@ class Source:
 @dataclass(frozen=True)
 class Factor:
     """A sourced plain number (an efficiency, a safety factor, a friction coefficient, a ratio): the drive and
-    structure data's (`aicad.kits.mech.catalogue.drive_data`, `aicad.structure.data`)."""
+    structure data's (`aicad.kits.mech.catalogue.drive_data`, `aicad.strength.data`)."""
 
     value: float
     source: Source

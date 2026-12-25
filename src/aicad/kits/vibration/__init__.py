@@ -1,6 +1,7 @@
 """The vibration kit (analysis layer spec §4 P8, the kit contract §2.8): an assembly's first mode as a facet.
 
-    from aicad import Hz, N, mm, structure
+    from aicad import Hz, N, mm
+    from aicad.kits import structure
     from aicad.kits import vibration
     def checks(self):
         arm = structure.stiffness_ok(self.arm.end, self.base, load=10 * N, within=0.1 * mm)
@@ -34,7 +35,7 @@ from aicad.checks import Declaration, Input, Measured, moved
 from aicad.core.graph import ModelError
 from aicad.core.units import Quantity, value_text
 from aicad.errors import caller_source
-from aicad.structure import StiffnessOk
+from aicad.kits.structure import StiffnessOk
 
 _KERNEL = "aicad.kits.vibration.kernel.modes_reader"
 KIND = "structure"
@@ -260,7 +261,7 @@ def _cell(value, band) -> str:
 
 
 KIT = register(Kit(
-    name="vibration", module=__name__,
+    name="vibration", module=__name__, requires=("structure",),
     summary="an assembly's first mode from a stiffness check's loop (R3's lumped model), reading modulus by facet",
     entities={KIND: f"{_KERNEL}:structures"},
     facets=(Facet("first_mode", (KIND,), "Hz",

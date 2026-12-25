@@ -142,13 +142,13 @@ section as `profile.settings("fired")`. The core's own sections (`[project]`, `[
 
 ```python fragment
 class Rope(Part):
-    loading = Loading("rope_kit.kernel.pull:pull", line=True)  # aicad.structure.loading
+    loading = Loading("rope_kit.kernel.pull:pull", line=True)  # aicad.strength.loading
 ```
 
 - `pull(node, item, reader)` gives an `Acting`: the load case's name, whether it is `"sustained"` or `"short"`, and a
   `PointLoad` on each part it pulls. `line=True` is a line in tension: it carries nothing between the parts it touches,
   and `holds_ok` also says how far it slackens as the frame gives.
-- `frame_springs=("rope_kit.kernel.springs:Springs",)`: an `aicad.structure.frame_springs.FrameSprings`, which finds the
+- `frame_springs=("rope_kit.kernel.springs:Springs",)`: an `aicad.strength.frame_springs.FrameSprings`, which finds the
   springs the kit's parts are between two parts on a load path. Each gives its stiffness and rates itself. Its
   `trains` are the drives that push along a line, which `stiffness_ok` reads with the nut at each position.
 - A straight motion that `stiffness_ok(by=)` may move the structure along is an `aicad.mechanism.LinearMotion`, which says

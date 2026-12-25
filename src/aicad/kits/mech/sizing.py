@@ -20,7 +20,7 @@ from aicad.errors import caller_source
 from aicad.checks import declares
 from aicad.core.graph import bad_check_args as _bad
 from aicad.kits.mech.balance import drives_any, needs_any, set_current
-from aicad.structure.loading import Loading
+from aicad.strength.loading import Loading
 
 __all__ = ["Drives", "Lifts", "Sag", "drives_ok", "force_text", "lifts_ok", "sag_ok", "torque_text"]  # force_text: units'
 
@@ -262,7 +262,7 @@ def drives_ok(motor, load, *, accel, speed, safety=None, via=None, closed_loop=F
                        f"{friction}", source)
     supply = _supply_volts(supply, source)
     if force is not None:
-        from aicad.structure import Load
+        from aicad.kits.structure import Load
 
         if not isinstance(force, Load) and not (isinstance(force, Quantity) and force.dim == "force"):
             raise _bad(f"drives force is an external force on the slide: a force (force=50*N, all of it along the "

@@ -16,7 +16,7 @@ from aicad.kits.flow import FlowAnalysis
 from aicad.kits.flow.coupled import Bends, FlowPast, HeatInside, FluidSpace
 from aicad.kits.flow.kernel.region import fluid_mesh, wetted
 from aicad.process import heat_capacity, material_of
-from aicad.structure.frame import usable_cores
+from aicad.strength.frame import usable_cores
 
 MOST_CORES = 4  # a flow of these sizes gains nothing from more
 

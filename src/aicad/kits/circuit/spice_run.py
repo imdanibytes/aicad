@@ -22,7 +22,7 @@ import numpy as np
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.program import Program, ProgramError, ProgramRun, Settled
 from aicad.kits.circuit.components import wave_at, wave_mean
-from aicad.structure.frame import usable_cores
+from aicad.strength.frame import usable_cores
 
 NGSPICE = Program(
     "ngspice", "ngspice", says=r"ngspice-(\d+)", tried=("42",),

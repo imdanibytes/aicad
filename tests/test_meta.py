@@ -76,7 +76,7 @@ PURE = ("aicad.errors", "aicad.diagnostics", "aicad.checks", "aicad.profile", "a
         "aicad.refs", "aicad.client", "aicad.tree", "aicad.paths", "aicad.measure_parse", "aicad.replies",
         "aicad.mcp_server", "aicad.reference", "aicad.prompts", "aicad.kits", "aicad.lints",
         "aicad._dirs", "aicad.skills", "aicad.compare", "aicad.trace", "aicad.timing", "aicad.verdicts", "aicad.thread",
-        "aicad.parts", "aicad.access", "aicad.help.pages", "aicad.structure", "aicad.help.names",
+        "aicad.parts", "aicad.access", "aicad.help.pages", "aicad.help.names",
         "aicad.help.find", "aicad.fab", "aicad.kits.wiring", "aicad.kits.wiring",
         "aicad.analysis")
 PURE_MODULES = [(name, path) for name, path in _modules() if any(name == p or name.startswith(p + ".") for p in PURE)
@@ -108,7 +108,7 @@ def _imports(tree: ast.AST, module: str) -> set[str]:
 
 @pytest.mark.parametrize("module, path", PURE_MODULES, ids=[name for name, _ in PURE_MODULES])
 def test_pure_layers_never_import_ocp_or_the_kernel(module, path):
-    """R3 plan: nor the kernel's section solve (sectionproperties, shapely), imported by `aicad.structure.kernel.warping`."""
+    """R3 plan: nor the kernel's section solve (sectionproperties, shapely), imported by `aicad.strength.kernel.warping`."""
     imported = _imports(ast.parse(path.read_text()), module)
     bad = {m for m in imported if m in ("OCP", "aicad.kernel", "sectionproperties", "shapely")
            or m.startswith(("OCP.", "aicad.kernel", "sectionproperties.", "shapely."))}

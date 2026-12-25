@@ -6,7 +6,7 @@ import pytest
 from aicad import M3, M3_HEATSET, M5, Assembly, Box, Datum, Holes, N, Part, build, hole, joint, mm, xyz
 from aicad.kits import mech
 from aicad.profile import Profile
-from aicad.structure import Load, Support, holds_ok
+from aicad.kits.structure import Load, Support, holds_ok
 
 # no infill reduction: the textbook section
 SOLID = Profile(process="fdm", material="petg", sections={"fdm": {"infill": 1.0}})
@@ -168,7 +168,7 @@ def test_a_step_is_an_unrecognised_notch():
 
 RIG = '''
 from aicad import Assembly, Box, Datum, N, Part, mm
-from aicad.structure import Load, Support, holds_ok
+from aicad.kits.structure import Load, Support, holds_ok
 
 
 class Bar(Part):
@@ -199,7 +199,7 @@ def test_a_changed_service_temp_checks_holds_again(tmp_path, monkeypatch):
     """The cached verdicts (`aicad.verdicts`) are keyed by the root's key, whose class state holds every class's
     `service_temp`: an ancestor's change misses, so holds is measured again at the new temperature (E1 Task 1's
     review: `service_temp` keyed where holds reads it)."""
-    import aicad.structure.kernel.structure_measured as structure
+    import aicad.kits.structure.kernel.structure_measured as structure
     from aicad.cache import BuildCache
     from aicad.project import build_file
 

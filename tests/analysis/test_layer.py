@@ -13,7 +13,7 @@ from aicad.analysis import (FACETS, Backbone, CableKey, CoordKey, Coupled, Decla
                             schedule)
 from aicad.errors import AicadError
 from aicad.profile import Profile
-from aicad.structure.data import Heat
+from aicad.strength.data import Heat
 
 
 @dataclass(frozen=True)
@@ -36,9 +36,9 @@ class Stub:
 
 BONE = Backbone({"part": [PartKey("a.x"), PartKey("a.y")], "cable": [CableKey("a.c")]},
                 {"service_temp": lambda: ({PartKey("a.x"): (50.0, "a.py:3"), PartKey("a.y"): (25.0, "project")}, {}),
-                 "modulus": lambda: ({PartKey("a.x"): (1500.0, "petg: aicad.structure.data")}, {}),
-                 "strength": lambda: ({PartKey("a.x"): (40.0, "petg: aicad.structure.data")}, {}),
-                 "heat": lambda: ({PartKey("a.x"): (HALVED, "petg: aicad.structure.data")}, {})})
+                 "modulus": lambda: ({PartKey("a.x"): (1500.0, "petg: aicad.strength.data")}, {}),
+                 "strength": lambda: ({PartKey("a.x"): (40.0, "petg: aicad.strength.data")}, {}),
+                 "heat": lambda: ({PartKey("a.x"): (HALVED, "petg: aicad.strength.data")}, {})})
 HALVED = Heat(((0.0, 1.0), (100.0, 0.0)), ((0.0, 1.0), (100.0, 0.5)), None, "melted")
 WARM = {"temperature": DeclaredTemperature(), "modulus": DeclaredModulus(), "strength": DeclaredStrength()}
 
@@ -193,7 +193,7 @@ def test_the_readers_give_service_temp_and_modulus_as_before():
         assert part_temperature(p, profile) == (want.value, want.origin)
     assert part_temperature(holder.plain, profile)[1] == "project"
     assert part_modulus(holder.plain, profile) == (mechanical_of(holder.plain, profile)[1].e.value,
-                                                   "petg: aicad.structure.data")
+                                                   "petg: aicad.strength.data")
 
 
 def test_one_backbone_per_run():
@@ -334,7 +334,7 @@ def test_a_solved_temperature_reaches_every_check_that_reads_a_parts():
     from aicad.check_run import CheckRun, running
     from aicad.checks import Input
     from aicad.run_context import facet_inputs
-    from aicad.structure.holds import Holds
+    from aicad.kits.structure.holds import Holds
 
     holder = _Holder()
     holder.record()

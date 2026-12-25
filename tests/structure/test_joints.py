@@ -9,8 +9,8 @@ from aicad import M2, M2_HEATSET, M3, M3_FLAT, M3_HEATSET, Assembly, Box, Holes,
 from aicad.core.graph import ModelError
 from aicad.core.units import Quantity, UnitError, force_text
 from aicad.profile import Profile
-from aicad.structure import data as d
-from aicad.structure import joints as jt
+from aicad.strength import data as d
+from aicad.strength import joints as jt
 
 PETG = Profile(process="fdm", material="petg")
 PETG_D = d.material("petg")
@@ -317,7 +317,7 @@ def test_the_shank_bearing_line_names_the_weaker_plys_strength():
 def test_a_brackets_guessed_stiffness_is_a_placeholder_whatever_its_count():
     """No coupon test behind a bracket's stiffness makes the joint a placeholder, one bracket or two, one of them
     given (#208)."""
-    from aicad.structure.joint_springs import bracket
+    from aicad.kits.structure.joint_springs import bracket
 
     kinds = {bracket(size=20.0, count=n, given=given).kind for n, given in ((1, ()), (2, ()), (2, (1e6, None)))}
     assert kinds == {"placeholder"}

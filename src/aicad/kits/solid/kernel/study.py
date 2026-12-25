@@ -13,7 +13,7 @@ from aicad.kits.solid.solid_fatigue import used
 from aicad.analysis.kernel.mesher import in_parallel, side_by_side
 from aicad.kits.solid.peaks import highest, hot, settled, unread
 from aicad.kits.solid.solid_statics import one_thread, per_tet, thermal_strain
-from aicad.structure.frame import usable_cores
+from aicad.strength.frame import usable_cores
 
 TIGHT = "tightened"
 SWING = "through "  # a sim's name after it: the share of its endless strength each body uses in it, not a stress

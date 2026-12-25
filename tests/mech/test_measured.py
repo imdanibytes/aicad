@@ -27,12 +27,12 @@ import pytest
 
 from aicad import M5, Assembly, N, build, deg, joint, mm, screw_fits
 from aicad.core.graph import ModelError
-from aicad.structure.kernel import stiffness_measured as tip
+from aicad.kits.structure.kernel import stiffness_measured as tip
 from aicad.kits.cnc.kernel import tip_calibrate as tc
 from aicad.kits import cnc
 from aicad.kits.cnc import Bracket, Extrusion, TNut
 from aicad.kits.cnc import frame_data as fd
-from aicad.structure import springs
+from aicad.strength import springs
 from tests.mech.test_tnut_corner import _Beam
 
 FORCE = 10.0  # N: the check's load and the dial's push
@@ -132,7 +132,7 @@ def all_given():
 def model(captured, axis: str, s: float) -> float:
     """The tip's motion (mm) along `axis` at the check's load with the loop's joints scaled by `s`, every other term at
     its centre, the kernel's own solve: the machine whose dial is read."""
-    from aicad.structure.kernel.stiffness_report import placed_load
+    from aicad.kits.structure.kernel.stiffness_report import placed_load
 
     node, loop, decl = captured
     c = "xyz".index(axis)

@@ -21,7 +21,7 @@ from tests.architecture.source import modules
 
 # (module, the function or class it is in, None at module level): (count, why it stays)
 ALLOWED = {
-    ("aicad.structure.data", "capacity"): (2, "a fastener's pull-out in a printed material, per (fastener kind, "
+    ("aicad.strength.data", "capacity"): (2, "a fastener's pull-out in a printed material, per (fastener kind, "
                                               "size, material): a joint's figure, not the material's"),
 }
 

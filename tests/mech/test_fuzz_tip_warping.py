@@ -8,10 +8,10 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from aicad import mm
-from aicad.structure.kernel.plate_measured import PlateAttachment
-from aicad.structure.kernel.stiffness_loops import _member_band, _warping
+from aicad.kits.structure.kernel.plate_measured import PlateAttachment
+from aicad.kits.structure.kernel.stiffness_loops import _member_band, _warping
 from aicad.kits.cnc import EXTRUSIONS, Extrusion
-from aicad.structure import member_bands as mb
+from aicad.kits.structure import member_bands as mb
 
 E, G = 69000.0, 26000.0
 KINDS = st.sampled_from(["rail", "screws", "point", "joint"])

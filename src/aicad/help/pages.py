@@ -136,7 +136,6 @@ _AREAS = {
     "aicad.thread.mate": "checks (aicad.checks, aicad.access)", "aicad.catalog": "hardware (aicad.catalog)",
     "aicad.core.units": "units", "aicad._build": "building", "aicad.project": "building",
     "aicad.kernel.evaluate": "building", "aicad.diagnostics": "building",
-    "aicad.structure": "structure (aicad.structure: loads, supports, holds_ok)",
     "aicad.fab.declare": FAB_AREA,
     "aicad.drawing.decl": "drawings (a part's drawing(): aicad help drawing)",
     "aicad.sim": "simulation mode (a part's probes(): aicad help sim)",
@@ -257,7 +256,7 @@ def property_lines() -> list[str]:
 def strength_lines() -> list[str]:
     """E1: the printed materials' stiffness and strength, as `holds` reads them, each value with its source and
     specimen recipe; the metals' typical E and yield; how an allowable is composed."""
-    from aicad.structure import data as d
+    from aicad.strength import data as d
 
     out = ["Strength (aicad help structure; holds reads these): printed specimens, 100% infill, as the makers test them",
            "  material  E  across-layer E  in-plane strength  across the layers  compressive  HDT (ABS, ASA: a hook "
@@ -504,14 +503,6 @@ _CORE_TOPICS = (
      "part traits: what a part is to the engineering checks (rail, carriage, foot, ...), for parts of your own",
      ("part traits: what a part is to the engineering checks (rail, carriage, foot, ...), for parts of your own "
       "(aicad help traits)")),
-    ("structure", "aicad.structure:structure_text",
-     "holds_ok(): loads, supports, the frame model, its bounds and validity, allowables, joints and seams",
-     ("frame strength: holds_ok(), loads and supports, the frame model's bounds and validity, printed allowables, "
-      "joints and seams (the text of aicad help structure)")),
-    ("stiffness", "aicad.structure.stiffness_help:stiffness_text",
-     "stiffness_ok at any point: the loop, springs, joints, plates, sections, bands, the report, the first mode",
-     ("a point's stiffness: structure.stiffness_ok: the loop, springs, the joint table, bands, break-evens, play and "
-      "the accuracy evidence (the text of aicad help stiffness)")),
     ("grow", "aicad.help.grown_bodies:grow_text",
      "grown bodies: Grow's brief, the layout, forms, flat or flanged, each process's rules, grown_ok's reads",
      ("grown bodies: a part's body grown from its brief (space, keep, avoid, loads, supports), forms, flanged "

@@ -2,9 +2,9 @@
 supply. Heat, air, current, plastic and strength meet in it. Each fault is one line changed.
 
 By hand: 240W into 30 m3/h of air lifts it 240 / (1.16 x 1005 x 30/3600) = 24.7K; into 5 m3/h, 148K."""
-from aicad import (A, Assembly, Box, Datum, Extrude, Load, N, Part, Power, Sketch, Support, V, W, holds_ok, min_wall, mm,
-                   no_interference)
+from aicad import (A, Assembly, Box, Datum, Extrude, N, Part, Power, Sketch, V, W, min_wall, mm, no_interference)
 from aicad.kits import thermal
+from aicad.kits.structure import Load, Support, holds_ok
 from aicad.kits.wiring import KF301_508, Cable, cables_ok, electrics_ok
 
 __main_part__ = None

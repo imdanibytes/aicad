@@ -10,7 +10,7 @@ import pytest
 
 from aicad import M3, M3_HEATSET, Assembly, Box, Datum, Holes, N, Part, build, hole, mm, xyz
 from aicad.profile import Profile
-from aicad.structure import Load, Support, holds_ok
+from aicad.kits.structure import Load, Support, holds_ok
 
 SOLID = Profile(process="fdm", material="petg", sections={"fdm": {"infill": 1.0}})
 P, SIDE = 20.0, 10.0  # N: the post pulled up at its top, and pushed along +y there (a moment on the foot's joint)
@@ -61,7 +61,7 @@ class Footed(Assembly):
 
 @pytest.fixture(scope="module")
 def footed():
-    import aicad.structure.kernel.structure_measured as ks
+    import aicad.kits.structure.kernel.structure_measured as ks
 
     readings = []
     real = ks.verdict
@@ -104,8 +104,8 @@ def test_with_its_joints_pinned_the_patch_bears_on_the_screws_line(footed):
 
 def test_a_joints_screws_and_its_tab_are_reported_each_in_its_worst_reading(monkeypatch):
     # the screws fail only rigid (made so), the tab worst pinned: each is said, neither hidden behind the other
-    from aicad.structure.joints import ScrewRating
-    from aicad.structure.kernel import structure_readings as ks  # where the joints are rated
+    from aicad.strength.joints import ScrewRating
+    from aicad.kits.structure.kernel import structure_readings as ks  # where the joints are rated
 
     real = ks._rate_joint
 

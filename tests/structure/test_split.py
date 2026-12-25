@@ -11,7 +11,7 @@ from aicad.core.graph import ModelError
 from aicad.errors import AicadError, UnknownRoleError
 from aicad.kits import fdm
 from aicad.profile import Profile
-from aicad.structure import Load, Support, holds_ok
+from aicad.kits.structure import Load, Support, holds_ok
 
 PETG = Profile(process="fdm", material="petg")
 

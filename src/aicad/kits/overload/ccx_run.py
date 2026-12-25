@@ -14,7 +14,7 @@ import numpy as np
 from aicad.analysis import elements as el
 from aicad.analysis.program import Answer, Program, ProgramError, ProgramRun, Settled
 from aicad.kits.solid.solid_loads import PressureLoad
-from aicad.structure.frame import usable_cores
+from aicad.strength.frame import usable_cores
 
 CALCULIX = Program(
     "CalculiX", "ccx", asks=("-v",), says=r"Version (\S+)", tried=("2.21",),

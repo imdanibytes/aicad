@@ -1,7 +1,7 @@
 """The stiffness check's reference figures (`structure.stiffness_ok`, engine spec §2.6), each with its source: the
 first mode's flag and what its model leaves out, the guides' play. A machine tool's own (its accuracy's evidence, its
 reference classes, its dial's range, its tool's fixes) are the CNC kit's (`aicad.kits.cnc.tip_data`). Pure."""
-from aicad.cards._core import Source
+from aicad.cards import Source
 
 HIWIN_PLAY = Source("Hiwin MGN/MGW catalogue H-MG22, Table 3.75", "MGN ZF 4-10µm clearance; Z0 0-3µm, reduced play to "
                     "very light preload; Z1 light preload", "maker",

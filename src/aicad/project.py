@@ -346,7 +346,17 @@ def _import_error(err: BaseException, file: str, root: Path | None = None) -> Pr
     elif isinstance(err, ImportError) and getattr(err, "name_from", None) and str(err.name).partition(".")[0] == "aicad":
         text += "".join(f": it is the {kit.name} kit's: from {kit.module} import {err.name_from}"
                         for kit in _kits_with(err.name_from))
+    elif isinstance(err, ModuleNotFoundError) and (kit := _kit_at(err.name)) is not None:
+        text += f": it is a kit: from {kit.module} import ..."
     return ProjectError(text, path=file, code="import-error", source=user_source)
+
+
+def _kit_at(name: str | None):
+    """The installed kit a module path in aicad ends in the name of (`aicad.<kit>`), else None."""
+    from aicad.kit import every_kit
+
+    parent, _, last = (name or "").rpartition(".")
+    return next((k for k in every_kit() if k.name == last), None) if parent == "aicad" else None
 
 
 def _kits_with(name: str) -> list:

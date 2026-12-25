@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from aicad import build_file
-from aicad.structure.kernel import stiffness_loops
+from aicad.kits.structure.kernel import stiffness_loops
 from tests.mech.test_tip_loop import IGNORE
 
 

@@ -19,7 +19,8 @@ import pytest
 from hypothesis import assume, event, given, settings
 from hypothesis import strategies as st
 
-from aicad import M4, N, build, feet_ok, mm, s, xyz
+from aicad import M4, N, build, mm, s, xyz
+from aicad.kits.structure import feet_ok
 from aicad.core.units import _DIMS, Quantity
 from aicad.errors import AicadError
 from aicad.kits import mech

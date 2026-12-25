@@ -6,12 +6,13 @@ import math
 import numpy as np
 import pytest
 
-from aicad import Assembly, Box, Datum, Load, N, Part, Support, build, deg, holds_ok, joint, mm
-from aicad.structure.kernel import structure_readings
+from aicad import Assembly, Box, Datum, N, Part, build, deg, joint, mm
+from aicad.kits.structure import Load, Support, holds_ok
+from aicad.kits.structure.kernel import structure_readings
 from aicad.kits.cnc import Extrusion
 from aicad.kits.cnc import frame_data as fd
 from aicad.profile import Profile
-from aicad.structure.sections import make
+from aicad.strength.sections import make
 
 SOLID = Profile(process="fdm", material="petg", sections={"fdm": {"infill": 1.0}})
 

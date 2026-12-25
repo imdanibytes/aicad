@@ -78,7 +78,7 @@ from aicad.core.graph import ModelError
 from aicad.core.part_fields import optional
 from aicad.core.relations import below
 from aicad.core.units import Quantity
-from aicad.kernel.access import (BLOCK, DESK, _Head, _bodies, _cables, _desk, _feet, _move, _name,
+from aicad.kernel.access import (BLOCK, DESK, _Head, _bodies, _cables, _desk, feet_below, _move, _name,
                                  _reach, _turn, scene, unit_key)
 from aicad.kernel.boxes import bnd_meeting
 from aicad.kernel.envelope import _envelope, sprung
@@ -789,7 +789,7 @@ def _scene_bodies(node, decl, at, left: frozenset) -> tuple[dict, list]:
         out.append(_Body(unit_key(node, unit), unit, placed, box if trsf is None else box.Transformed(trsf), shape,
                          trsf, start_overlap(node)))
     if decl.desk:
-        for unit, shape, box, _ in _desk(node, _feet(node)):
+        for unit, shape, box, _ in _desk(node, feet_below(node)):
             out.append(_Body(None, unit, shape, box))
     return moves, out
 

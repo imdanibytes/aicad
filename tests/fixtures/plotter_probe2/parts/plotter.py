@@ -59,9 +59,9 @@ electronics (parts/controller.py).
 
 Print files: `aicad export parts/plotter.py --format stl --each` (out/print/).
 """
-from aicad import (M3, M3_FLAT, Insert, ball_key, Angle, Assembly, Box, Datum, Holes, Length, Part, Pose, Support, deg, hole, holds_ok, mm,
+from aicad import (M3, M3_FLAT, Insert, ball_key, Angle, Assembly, Box, Datum, Holes, Length, Part, Pose, deg, hole, mm,
                    reach, screw_fits, xyz)
-from aicad.kits import mech
+from aicad.kits import mech, structure
 from aicad.parts import Foot
 
 from lib.controller import Controller
@@ -167,11 +167,11 @@ class Plotter(Assembly):
                 yield reach(ax.bridge.post_screws_a)
                 yield reach(ax.bridge.post_screws_b)
                 path = (ax.post_a, ax.post_b, ax.bridge, ax.rods, ax.mount)
-                sup = [Support(self.base), Support(ax.post_a.sole, "fixed"), Support(ax.post_b.sole, "fixed")]
+                sup = [structure.Support(self.base), structure.Support(ax.post_a.sole, "fixed"), structure.Support(ax.post_b.sole, "fixed")]
             else:
                 path = (ax.bridge, ax.rods, ax.mount)
-                sup = [Support(self.base), Support(ax.bridge.sole_a, "fixed"), Support(ax.bridge.sole_b, "fixed")]
-            yield holds_ok(*path, loads=ax.belt, supports=sup + [Support(ax.mount.sole, "fixed")])
+                sup = [structure.Support(self.base), structure.Support(ax.bridge.sole_a, "fixed"), structure.Support(ax.bridge.sole_b, "fixed")]
+            yield structure.holds_ok(*path, loads=ax.belt, supports=sup + [structure.Support(ax.mount.sole, "fixed")])
 
 
 __main_part__ = Plotter

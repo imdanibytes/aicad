@@ -10,8 +10,8 @@ import numpy as np
 from hypothesis import example, given
 from hypothesis import strategies as st
 
-from aicad.structure.frame import IllConditioned, Unsolved, solve
-from aicad.structure.frame_linear import Linear
+from aicad.strength.frame import IllConditioned, Unsolved, solve
+from aicad.strength.frame_linear import Linear
 from tests.structure.test_fuzz_linear import _chain, _rot, frames, slender, tip_loads
 
 def outcomes_linear(f, fixed, loads, ks=None, A=None, kept=None, modes=False):
@@ -72,7 +72,7 @@ def _dense(f, fixed, load):
     """An independent solve of a frame of springs and members with no ties: K on the free dofs, Jacobi-scaled, by
     `np.linalg.solve` and two steps of iterative refinement (unscaled, a dense solve of these frames was off by 1.6e-4
     where 40-digit arithmetic and both solvers agreed to 1e-6)."""
-    from aicad.structure.frame import _add_springs, _members
+    from aicad.strength.frame import _add_springs, _members
 
     n = len(f.nodes)
     K = _add_springs(_members(f)[0], f.springs)

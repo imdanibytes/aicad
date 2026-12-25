@@ -7,8 +7,8 @@ import numpy as np
 from hypothesis import given
 from hypothesis import strategies as st
 
-import aicad.structure.frame as fr
-from aicad.structure.frame_linear import Linear
+import aicad.strength.frame as fr
+from aicad.strength.frame_linear import Linear
 from tests.structure.test_fuzz_conditioning import assert_agree, outcomes_linear, outcomes_solve
 from tests.structure.test_fuzz_linear import _rot, frames, slender, tip_loads
 
@@ -30,7 +30,7 @@ def _reference_spectrum(f, fixed, ell=None):
         lin.A_kin = lin._kinematic(fr._kinematic_beams(f, ell))
     K = lin._reference(None)
     free = fr._free_motions(K).Q.shape[1]
-    d = fr._jacobi(K)
+    d = fr.jacobi_scale(K)
     w = np.linalg.eigvalsh(K / d[:, None] / d[None, :])
     return free, float(w[free] / w[-1]) if free < len(w) else np.inf
 
@@ -107,7 +107,7 @@ def _beside(ball: bool):
     free (a zero spring, nothing tied) or on a ball joint (its three turns free), and a 1 N·mm moment on the held
     beam's end. The free motions move none of the loaded node, yet their computed ones carried 1.5r·ε and 2.3r·ε
     of rounding there, and one solver called the moment a drive."""
-    from aicad.structure.frame import Beam, BeamFrame, Spring, Tie
+    from aicad.strength.frame import Beam, BeamFrame, Spring, Tie
     from tests.structure.test_fuzz_springs import KAPPA, E, G, _section
 
     R = _rot(1.0, 1.0, 0.0) if not ball else _rot(0.0, 0.0, 1.0)

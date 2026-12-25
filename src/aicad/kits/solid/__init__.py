@@ -28,7 +28,7 @@ from aicad.kit import Kit, register
 from aicad.kits.solid.asked import READS, Joined, joined_parts, number
 from aicad.kits.solid.steady import BUCKLING, MODE, SolidBuckling, BucklingSolve, SolidModes, ModeSolve, buckling, modes
 from aicad.kits.vibration import KIND
-from aicad.structure.fatigue import SURFACES
+from aicad.strength.fatigue import SURFACES
 
 
 @dataclass(frozen=True, eq=False)

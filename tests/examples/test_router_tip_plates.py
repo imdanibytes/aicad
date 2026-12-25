@@ -9,11 +9,11 @@ import numpy as np
 import pytest
 
 from aicad import build_file
-from aicad.structure.kernel import plate_measured as kp
-from aicad.structure.kernel import stiffness_measured as tip
-from aicad.structure.kernel import stiffness_loops
-from aicad.structure.kernel import stiffness_loops as tip_loops  # where the loop's shapes are read
-from aicad.structure import plates as sp
+from aicad.kits.structure.kernel import plate_measured as kp
+from aicad.kits.structure.kernel import stiffness_measured as tip
+from aicad.kits.structure.kernel import stiffness_loops
+from aicad.kits.structure.kernel import stiffness_loops as tip_loops  # where the loop's shapes are read
+from aicad.kits.structure import plates as sp
 from tests.mech.test_tip_loop import IGNORE, ROUTER
 from tests.mech.test_tip_plates import PLATES, BRACKETS
 
@@ -96,8 +96,8 @@ def test_a_superelements_energy_is_its_terms_share(router):
 def test_a_refusal_falls_back_and_a_broken_invariant_does_not(router, monkeypatch):
     """`_plate`: a `PlateError` is R2's band with its words; a `PlateInvariant` is a bug and propagates."""
 
-    from aicad.structure.kernel import plate_measured as kp
-    from aicad.structure.data import material
+    from aicad.kits.structure.kernel import plate_measured as kp
+    from aicad.strength.data import material
 
     _, loop, _, _ = router
     pm = loop.terms["left"].plate

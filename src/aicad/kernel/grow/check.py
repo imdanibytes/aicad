@@ -11,7 +11,7 @@ near) and to `BAND` times its sized width (and half the taper's allowance) each 
 it runs into is not its section); its width is the least over `SAMPLES` points along its middle (`MIDDLE`, clear of the joins, where
 fillets widen it); its area that times the thickness. A member whose middle lies in a keep is a tie inside that rigid body: in the frame, never judged.
 
-The frame (`aicad.structure.frame`): a Timoshenko beam per member at the modulus along its line (`GrowRules.at`: an
+The frame (`aicad.strength.frame`): a Timoshenko beam per member at the modulus along its line (`GrowRules.at`: an
 orthotropic material's, wood's across its grain or a print's across its layers, read at the member's angle), rigid
 joints where members meet, each keep a rigid body (its nodes held to one by arms), the supports held as the brief
 holds them in the plane (out of it every node is held, a planar body's frame): a signed contact ("u+" and the like)
@@ -71,7 +71,7 @@ from aicad.kernel.measure import check_result
 from aicad.kernel.nondestructive import nd_common
 from aicad.process import material_of, mechanical_at
 from aicad.profile import active_profile
-from aicad.structure.frame import Beam, BeamFrame, Tie, Unsolved, solve
+from aicad.strength.frame import Beam, BeamFrame, Tie, Unsolved, solve
 
 SAMPLES = 9          # chords read along each member's middle
 LEVELS = 4           # depths the body is sectioned at: the middles of this many equal slices of its thickness

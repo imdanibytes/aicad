@@ -8,8 +8,8 @@ import numpy as np
 import pytest
 
 from aicad.errors import AicadError
-from aicad.structure.frame import REF_FORCE, Beam, BeamFrame, Spring, Tie, Unsolved, _relative, reference, solve
-from aicad.structure.frame_linear import Linear
+from aicad.strength.frame import REF_FORCE, Beam, BeamFrame, Spring, Tie, Unsolved, _relative, reference, solve
+from aicad.strength.frame_linear import Linear
 
 E, G = 69000.0, 26000.0  # 6061, MPa
 B, H = 20.0, 40.0  # a 20 x 40 bar bending in z about y
@@ -89,7 +89,7 @@ def test_a_soft_spring_is_not_a_mechanism():
     sol = solve(f, fixed, loads)
     assert sol.u[tip][2] == pytest.approx(P * L ** 2 / 1.0 + P * L ** 3 / (3 * E * 1e3 * IY), rel=1e-3)
     # the relative cut alone reads it as a mechanism
-    from aicad.structure.frame import _add_springs, _members, _null, _rows
+    from aicad.strength.frame import _add_springs, _members, _null, _rows
 
     n = len(f.nodes)
     K = _add_springs(_members(f)[0], f.springs)
@@ -169,7 +169,7 @@ def test_the_locked_loads_control_moves():
 def test_a_spinning_part_is_named_by_its_turning():
     """`_free_part` counts a node's turning at half its member's length: a screw spinning about its own axis (its
     nodes on the axis do not move) outranks a part moving by rounding."""
-    from aicad.structure.kernel.structure_readings import _free_motion, _free_part
+    from aicad.kits.structure.kernel.structure_readings import _free_motion, _free_part
 
     mode = np.zeros((4, 6))
     mode[0, :3] = (1e-9, 0, 0)  # the rail: rounding

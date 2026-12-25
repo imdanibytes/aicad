@@ -4,9 +4,9 @@ import numpy as np
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad.structure.kernel.stiffness_loops import PoseSpring
-from aicad.structure.kernel.stiffness_report import contributions
-from aicad.structure.frame_linear import Linear
+from aicad.kits.structure.kernel.stiffness_loops import PoseSpring
+from aicad.kits.structure.kernel.stiffness_report import contributions
+from aicad.strength.frame_linear import Linear
 from tests.structure.test_fuzz_springs import _frame
 
 pairs = st.lists(st.tuples(st.floats(1e5, 1e11), st.floats(1e2, 1e7)), min_size=1, max_size=4)

@@ -394,7 +394,7 @@ whose connectors carry the real pins (the bridge a loop).
 Not checked (R2): the feet's M6 studs (a stud has no hole for screw_fits).
 """
 from aicad import *
-from aicad.kits import cnc, mech, sheet
+from aicad.kits import cnc, mech, sheet, structure
 from aicad.kits.cnc import C3D_201, ONSRUD_63_620, Board, EndMill, EndMillSpec, Spindle, controller_ok, cutting_force
 from aicad.kits.devices import LimitSwitch, PowerSupply, SpeedController, StepperDriver
 from aicad.parts import ClinchNut, Foot, clinch
@@ -1095,7 +1095,7 @@ class Router(Enclosure, Assembly):
         area = (xyz(x=-150 * mm, y=self.y_pos - 150 * mm, z=SPOIL_TOP),
                 xyz(x=150 * mm, y=self.y_pos + 150 * mm, z=SPOIL_TOP))
         yield mech.covers_ok(self.x.cutter.tip, area, by=[x, y, z], on=self.y.spoil)
-        yield feet_ok(self)
+        yield structure.feet_ok(self)
         # R2: the tip's stiffness against the spoilboard over the 9 poses, at the cuts the DC52's nose can hold in wood
         # and in aluminium; the cutter at each cut's peak at the router's feed (R2 fix B2): the docstring's "The cut"
         # and "The tip"

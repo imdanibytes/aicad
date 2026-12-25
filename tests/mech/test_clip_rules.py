@@ -459,7 +459,7 @@ def test_one_service_temperature_rule_for_holds_and_a_clips_adhesive(monkeypatch
     """T6 m1 (Decision 20): E1's holds and a clip's adhesive read one rule (`kernel.connections.service_temp`), each
     wording its why: a change to it reaches both."""
     from aicad.kernel import connections
-    from aicad.structure.kernel import structure_measured as structure
+    from aicad.kits.structure.kernel import structure_measured as structure
 
     monkeypatch.setattr(connections, "service_temp", lambda g, name, part, profile: (99.0, "stepper"))
     adhesive = _rules(row="HT_MB4A", fix="adhesive")["adhesive"]

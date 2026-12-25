@@ -82,7 +82,7 @@ def test_a_stiffer_bar_deflects_less_and_a_longer_one_more():
 def test_off_a_tool_it_reads_what_tip_ok_reads(monkeypatch):
     """A T-nut corner (a bracket's banded row on the loop, no cutter): every pose, band end and direction the same
     reading, and the same verdict and figures in the head lines (only the check's name and words differ)."""
-    from aicad.structure.kernel import stiffness_measured as tip
+    from aicad.kits.structure.kernel import stiffness_measured as tip
 
     got = []
     real = tip.solve_loop
@@ -105,7 +105,7 @@ def test_its_refusals_name_it_and_its_arguments():
     from aicad.kits.mech import Carriage
 
     block = Carriage("MGN12H")
-    from aicad import structure
+    from aicad.kits import structure
 
     with pytest.raises(ModelError) as exc:
         structure.stiffness_ok(block.rail, block, load=30 * N)
@@ -125,7 +125,7 @@ def test_its_refusals_name_it_and_its_arguments():
 
 def test_a_load_at_the_point_reads_as_its_vector(bar):
     """A `Load` of three forces on the point's own port is that vector."""
-    from aicad import structure
+    from aicad.kits import structure
 
     got = _check(build(cantilever(check=lambda s: structure.stiffness_ok(
         s.bar.end, s.base, load=structure.Load(s.bar.end, (0 * N, F * N, 0 * N)), within=1 * mm))()))
@@ -143,7 +143,7 @@ def test_a_load_at_the_point_reads_as_its_vector(bar):
     (lambda s, L: L(s.bar.end, 10 * N), "three forces"),
 ])
 def test_a_load_it_cannot_apply_is_refused_saying_what_it_takes(make, words):
-    from aicad import structure
+    from aicad.kits import structure
 
     got = _check(build(cantilever(check=lambda s: structure.stiffness_ok(
         s.bar.end, s.base, load=make(s, structure.Load), within=1 * mm))()))
@@ -152,7 +152,7 @@ def test_a_load_it_cannot_apply_is_refused_saying_what_it_takes(make, words):
 
 
 def test_a_point_on_the_ground_is_refused_naming_it():
-    from aicad import structure
+    from aicad.kits import structure
 
     got = _check(build(cantilever(check=lambda s: structure.stiffness_ok(s.base.side, s.base, load=F * N,
                                                                          within=1 * mm))()))
@@ -170,8 +170,8 @@ def test_a_loop_with_nothing_that_gives_says_it_reads_rigid():
 
 
 def test_a_structures_words_name_no_firmware_and_its_end_is_the_librarys():
-    from aicad.structure.kernel.stiffness_loops import LoopError, end_of
-    from aicad.structure.stiffness import GENERIC, StiffnessOk
+    from aicad.kits.structure.kernel.stiffness_loops import LoopError, end_of
+    from aicad.kits.structure.stiffness import GENERIC, StiffnessOk
 
     assert "firmware" not in GENERIC.play_fix and "cut" not in GENERIC.play_fix
     from aicad.kits.cnc.tip import VOICE

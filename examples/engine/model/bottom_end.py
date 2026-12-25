@@ -6,7 +6,7 @@ import math
 from aicad import N, Tolerance, check, gap, m, mm, rpm, thread
 from aicad.core.sources import Source
 from aicad.kits import mech
-from aicad.structure.data import strut_load
+from aicad.strength.data import strut_load
 from model.block.dims import LOWER, UPPER
 from model.dims import (
     BORE,
@@ -108,7 +108,7 @@ MIN_FILM = 0.0015 * mm  # an engine bearing's least film at its peak load (Trump
 def rod_buckling():
     """The rod's I-beam at its middle as a strut pinned at the gudgeon pin and the big end, its weaker axis (out of
     the crank's plane, where it is free to bow between the pin's float and the big end's), Johnson's parabola below
-    the transition (`aicad.structure.data.strut_load`), at the peak gas force."""
+    the transition (`aicad.strength.data.strut_load`), at the peak gas force."""
     w = BEAM_ROOT + BEAM_TIP          # the beam's width across x at its middle (both halves)
     pocket_w = w - 2 * FLANGE
     pocket_d = (ROD_W - WEB) / 2

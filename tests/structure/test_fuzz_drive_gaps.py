@@ -5,8 +5,8 @@ import numpy as np
 from hypothesis import given
 from hypothesis import strategies as st
 
-import aicad.structure.frame as fr
-from aicad.structure.frame_linear import Linear
+import aicad.strength.frame as fr
+from aicad.strength.frame_linear import Linear
 from tests.structure.test_fuzz_conditioning import outcomes_linear, outcomes_solve
 from tests.structure.test_fuzz_linear import _rot, slender
 from tests.structure.test_drive_gaps import _arm, _kinds

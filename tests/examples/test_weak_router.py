@@ -17,6 +17,7 @@ IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
 
 VARIANTS = '''
 from aicad import *
+from aicad.kits.structure import Load, holds_ok
 from aicad.kits import cnc, mech
 from aicad.kits.cnc import C3D_201, EndMillSpec
 from parts.router import WOOD_TIP, Router, tip_cut

@@ -1,14 +1,14 @@
 """The fdm kit's printing data (open core spec §4.5, O4 plan "Ownership"): a printed material's coupons are a value per
 (material, process), not a bulk figure, so each value here is given to the core's plastics (`aicad.materials.core`)
 under `fdm`: E and the in-plane strength (the core's `modulus` and `ultimate_strength`), and the kit's own properties
-along and across the layers, heat and creep. `aicad.structure.data.material` builds a `Printed` from them (the
+along and across the layers, heat and creep. `aicad.strength.data.material` builds a `Printed` from them (the
 `printed` model). The numbers and sources are E1's (spec §1), from docs/sources/research_notes/Frame
 strength for printed machines/ (printed_material_properties.md) and its report, retrieved 2026-10-11.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from aicad.core.sources import Source
 from aicad.materials import Model, Property, Value, Values
-from aicad.structure.data import PROPOSAL, Printed, figure
+from aicad.strength.data import PROPOSAL, Printed, figure
 
 PRUSAMENT_PLA = Source("Prusament PLA technical data sheet v1.1 (2022)", "tensile, flexural, HDT; ISO 527-1",
                        "maker", url="https://www.matterhackers.com/r/xFvGl8",
@@ -102,7 +102,7 @@ MODELS = (Model("printed", ("modulus", "across_modulus_ratio", "ultimate_strengt
 
 def printed(name: str, values: dict) -> Printed:
     """The `printed` model's builder (`aicad.materials.Model.build`): `name`'s `Printed` from its values under a
-    process (`aicad.structure.data.material`), each figure the one object of its value (`figure`)."""
+    process (`aicad.strength.data.material`), each figure the one object of its value (`figure`)."""
     figures = {attr: figure(values[prop], as_) if prop in values else None for attr, prop, as_ in FIELDS}
     bond = values.get(BOND)  # a band; a number alone (a project's) records no band
     return Printed(name, bond=bond.band if bond is not None and bond.band is not None else (), **figures)

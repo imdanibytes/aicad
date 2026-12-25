@@ -1,11 +1,11 @@
 """R2 (spec §4 "What it reports"): `tip_ok`'s reference figures, each with its source: the accuracy evidence printed
 beside every band (not multiplied into it), the routers' reference stiffness classes, and each kind of term's fix and
 test, a tool's own beside a structure's (what a straddle's deciding term suggests). The figures any stiffness check
-reads (the first mode's flag, the guides' play) are `aicad.structure.stiffness_data`'s, named here
+reads (the first mode's flag, the guides' play) are `aicad.kits.structure.stiffness_data`'s, named here
 too. Pure."""
 from aicad.cards import Source
-from aicad.structure.stiffness_data import FIRST_MODE_FLAG, GUIDE_PLAY, HIWIN_PLAY, MODE_OMITS  # noqa: F401
-from aicad.structure.stiffness import FIXES as STRUCTURE_FIXES
+from aicad.kits.structure.stiffness_data import FIRST_MODE_FLAG, GUIDE_PLAY, HIWIN_PLAY, MODE_OMITS  # noqa: F401
+from aicad.kits.structure.stiffness import FIXES as STRUCTURE_FIXES
 
 REPORT = "docs/sources/reports/Router stiffness and machining rules.md"
 ROSJORDET = Source("Røsjordet & Hovland, MIC 40(1) (2019) 11-25", "an untuned lumped model 11% off with its load "

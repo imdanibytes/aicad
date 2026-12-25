@@ -1,6 +1,6 @@
 """`structure.stiffness_ok(point, ground, load=, within= or k=, by=[slides])` (engine spec §2.6): the deflection at
 any point of a solved structure, relative to a ground part, under a stated load, as a band with its terms ranked, a
-three-way verdict and the target it was judged against. Measured by `aicad.structure.kernel.stiffness_measured`.
+three-way verdict and the target it was judged against. Measured by `aicad.kits.structure.kernel.stiffness_measured`.
 
     yield structure.stiffness_ok(self.arm.end, self.base, load=20*N, within=0.05*mm)
 
@@ -20,7 +20,7 @@ from aicad.core.part import Port, export_target
 from aicad.core.units import Quantity, force_text, require, value_text
 from aicad.errors import caller_source
 from aicad.mechanism import LinearMotion, motion_of
-from aicad.structure.holds import Load
+from aicad.kits.structure.holds import Load
 
 # each kind of term's (fix, test), in a structure's words (a check's `Voice.fixes` may add its own kinds)
 FIXES = {
@@ -86,10 +86,10 @@ class StiffnessOk(Declaration):
     is its words and `end` the kernel's model of its point (`module:class`: the point on its own part; `tip_ok`'s
     adds the tool)."""
 
-    measured_by = Measured("aicad.structure.kernel.stiffness_measured:run_stiffness_ok")
+    measured_by = Measured("aicad.kits.structure.kernel.stiffness_measured:run_stiffness_ok")
     scope = "assembly"
     voice: ClassVar[Voice] = GENERIC
-    end: ClassVar[str] = "aicad.structure.kernel.stiffness_loops:PointEnd"
+    end: ClassVar[str] = "aicad.kits.structure.kernel.stiffness_loops:PointEnd"
 
     point: object = None
     ground: object = None

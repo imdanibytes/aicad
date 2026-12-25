@@ -24,7 +24,7 @@ from aicad.kits import mech
 from aicad.kits.mech.statics import G
 from aicad.kits.mech import DcMotor
 from aicad.profile import Profile
-from aicad.structure.holds import Load
+from aicad.kits.structure.holds import Load
 
 from tests.mech.e5_rigs import ZERO, Pendulum, balancing_a, statics
 

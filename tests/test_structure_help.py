@@ -10,8 +10,8 @@ from aicad import build, skills
 from aicad.cli import main
 from aicad.help.pages import api_text, materials_text
 from aicad.profile import Profile
-from aicad.structure import structure_text
-from aicad.structure.help import STRUCTURE_EXAMPLE
+from aicad.kits.structure.structure_help import structure_text
+from aicad.kits.structure.structure_help import STRUCTURE_EXAMPLE
 
 
 def test_help_structure_covers_the_spec():
@@ -59,7 +59,7 @@ def test_help_materials_has_the_strength_table():
 def test_the_api_lists_the_structure_area():
     text = api_text()
     # R1 Task 10: and feet_ok
-    assert "structure (aicad.structure: loads, supports, holds_ok): feet_ok, holds_ok, Load, Support" in text
+    assert "aicad.kits.structure: feet_ok, FeetOk, Holds, holds_ok, Load, stiffness_ok, StiffnessOk, Support" in text
     assert any(line.startswith("aicad.kits.fdm: ") and "split" in line for line in text.splitlines())
 
 

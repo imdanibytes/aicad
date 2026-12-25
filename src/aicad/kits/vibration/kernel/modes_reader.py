@@ -27,8 +27,8 @@ from aicad.kits.vibration import (
     structure_key,
     view_name,
 )
-from aicad.structure.kernel.stiffness_measured import LoopRefused
-from aicad.structure.kernel.stiffness_report import first_modes
+from aicad.kits.structure.kernel.stiffness_measured import LoopRefused
+from aicad.kits.structure.kernel.stiffness_report import first_modes
 
 
 def structures(sub) -> list:

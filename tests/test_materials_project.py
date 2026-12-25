@@ -1,5 +1,5 @@
 """Open core O4 T4 and the T1/T2 fix batch (spec §4.5): a project's own materials join the registry for its builds; a
-value its property's readers need a source of is refused without one; `aicad.structure.data` reads the per-process
+value its property's readers need a source of is refused without one; `aicad.strength.data` reads the per-process
 model a kit declares (no kit's model or property named in the core), and keeps one object per material from its very
 first read."""
 import subprocess
@@ -13,7 +13,7 @@ from aicad.kit import Kit, KitError, registered
 from aicad.materials import Material, Model, Property, Value
 from aicad.process import material_density, mechanical_of, project_materials
 from aicad.profile import Profile, load_profile
-from aicad.structure import data as d
+from aicad.strength import data as d
 
 SRC = Source("a test", "its figures", "typical")
 
@@ -70,7 +70,7 @@ def test_every_value_of_a_sourced_property_has_a_source():
 def test_the_first_read_of_a_fresh_process_is_the_object_kept():
     """`material` reads the registry's generation after the kits load (the first read loads them), so the first call's
     object is the one the second gets."""
-    code = ("from aicad.structure.data import material, metals, printed\n"
+    code = ("from aicad.strength.data import material, metals, printed\n"
             "a = material('pla'); b = material('pla'); s = material('steel')\n"
             "print(a is b, s is material('steel'), printed()['pla'] is a, metals()['steel'] is s)")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=300, check=True)

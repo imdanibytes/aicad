@@ -32,7 +32,7 @@ def parse_conductivity(raw) -> float:
 PROPERTIES = (
     Property("density", DENSITY_UNIT, "its mass per volume: a part's mass is its volume times this", "core",
              example='"1.2g/cm3"'),
-    # the stresses `aicad.structure.data` builds a `Metal` or `Printed` of: each a `Sourced`, which a value without a
+    # the stresses `aicad.strength.data` builds a `Metal` or `Printed` of: each a `Sourced`, which a value without a
     # source cannot be (`sourced`)
     Property("modulus", STRESS, "its elastic (Young's) modulus E", "core", example="200000", sourced=True),
     Property("shear_modulus", STRESS, "its shear modulus G (else E/(2(1 + ν)))", "core", example="77000",
@@ -134,7 +134,7 @@ MATERIALS = (
 )
 
 
-# --- the metals' stiffness and strength (E1: what `aicad.structure.data.material` builds a `Metal` from) -------------
+# --- the metals' stiffness and strength (E1: what `aicad.strength.data.material` builds a `Metal` from) -------------
 
 METALS = Source("Engineering ToolBox", "Young's modulus and yield of common metals", "typical",
                 url="https://www.engineeringtoolbox.com/young-modulus-d_417.html",
@@ -199,7 +199,7 @@ C36000 = Source("Copper Development Association, C36000 free-cutting brass", "Su
 AA_6061 = Source("Aluminum Association / ASM, 6061-T6", "tensile strength 310MPa, yield 276MPa (typical)", "typical",
                  note="from memory, unread: the T6 temper's typical pair, as METALS' 276MPa yield")
 
-# a polished specimen's, fully reversed: what `aicad.structure.fatigue` lowers for a part's surface, size and load
+# a polished specimen's, fully reversed: what `aicad.strength.fatigue` lowers for a part's surface, size and load
 COPPER_FATIGUE = Source("Copper Development Association, C36000 free-cutting brass", "fatigue strength about 97 to 140MPa at "
                 "10^8 cycles, reversed bending", "typical",
                 url="https://makeitfrom.com/material-properties/UNS-C36000-CW603N-Free-Cutting-Brass",
@@ -249,7 +249,7 @@ def _metal(name: str, e: float, yield_: float, source: Source, g: float | None =
     return Values(name, values)
 
 
-# in the order the frame checks list them (`aicad.structure.data.metals`)
+# in the order the frame checks list them (`aicad.strength.data.metals`)
 VALUES = (
     _metal("steel_s355", 210000, 355, S355, g=81000, ultimate=(490, S355), hot=(400, HOT_S355)),
     _metal("steel_4130", 190000, 440, CHROMOLY, ultimate=(670, CHROMOLY), hot=(420, HOT_4130),

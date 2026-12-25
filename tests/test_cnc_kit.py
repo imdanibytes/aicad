@@ -19,7 +19,7 @@ def test_the_catalogue_sells_the_kits_parts_and_the_old_paths_are_gone():
     import aicad
     import aicad.parts as parts
     from aicad.kits.cnc import tool_data
-    from aicad.structure import springs
+    from aicad.strength import springs
 
     trips = importlib.import_module("aicad.kits.mech.trips")
     # the kit's catalogue is the kit's alone (open core O5): aicad.parts no longer re-exports it
@@ -31,17 +31,17 @@ def test_the_catalogue_sells_the_kits_parts_and_the_old_paths_are_gone():
                           (mech, ("tip_ok", "Dial"))]:
         assert not [n for n in names if hasattr(module, n)], module.__name__
     for old in ("aicad.parts.tools", "aicad.parts.boards", "aicad.parts.motors", "aicad.parts.board_data",
-                "aicad.kits.wiring.controller_ok", "aicad.kits.mech.tip", "aicad.structure.tip_data"):
+                "aicad.kits.wiring.controller_ok", "aicad.kits.mech.tip", "aicad.structure"):
         with pytest.raises(ModuleNotFoundError):
             importlib.import_module(old)
 
 
 def test_the_core_does_not_load_the_kit():
-    """`aicad.kits.mech` and `aicad.structure` read the kit's names only when asked (a fresh process)."""
+    """`aicad.kits.mech` and `aicad.kits.structure` read the kit's names only when asked (a fresh process)."""
     import subprocess
     import sys
 
-    probe = ("import sys, aicad.kits.mech, aicad.structure, aicad.structure.springs, aicad.kits.mech.trips; "
+    probe = ("import sys, aicad.kits.mech, aicad.kits.structure, aicad.strength.springs, aicad.kits.mech.trips; "
              "print(sorted(m for m in sys.modules if m.startswith('aicad.kits.cnc')))")
     out = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, check=True)
     # aicad.parts sells the kit's parts (Spindle, EndMill, controller_ok), never loads tip_ok

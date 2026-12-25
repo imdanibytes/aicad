@@ -9,8 +9,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-import aicad.structure.frame as fr
-import aicad.structure.frame_linear as frame_linear
+import aicad.strength.frame as fr
+import aicad.strength.frame_linear as frame_linear
 from aicad import build_file
 from tests.mech.test_tip_loop import IGNORE, ROUTER, STAGE
 

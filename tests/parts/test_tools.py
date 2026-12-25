@@ -320,7 +320,7 @@ def test_the_router_collets_numbers_say_whose_they_are():
 def test_a_cutter_on_a_holds_path_has_carbides_stiffness_and_strength():
     """B2 minor: an EndMill is carbide, and carbide has E and a strength (typical, a handbook's WC-6%Co): a holds path
     through a cutter is not refused for want of data."""
-    from aicad.structure import data as sdata
+    from aicad.strength import data as sdata
 
     carbide = sdata.material("carbide")
     assert carbide.e.value == pytest.approx(600000) and carbide.yield_.value == pytest.approx(1440)
@@ -335,7 +335,7 @@ class CutterRig(Assembly):
         self.cutter = EndMill("C3D_201", collet="ER11")
 
     def checks(self):
-        from aicad.structure import Load, Support, holds_ok
+        from aicad.kits.structure import Load, Support, holds_ok
 
         yield holds_ok(self.cutter, loads=Load(self.cutter.tip, (50 * N, 0 * N, 0 * N), kind="short"),
                     supports=Support(self.cutter.nut, "fixed"), deflection=0.001 * mm)

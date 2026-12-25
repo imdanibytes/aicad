@@ -16,11 +16,12 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from aicad.materials import dense
-from aicad import N, build, mm, structure
+from aicad import N, build, mm
+from aicad.kits import structure
 from aicad.kits import vibration
 from aicad.kits.vibration import lowest
 from aicad.profile import Profile
-from aicad.structure.modes import dunkerley, lumped_mode
+from aicad.kits.structure.modes import dunkerley, lumped_mode
 from tests.structure.e6_rigs import cantilever
 
 SLACK = 1e-9

@@ -16,7 +16,7 @@ from aicad.kits.mech.kernel.virtual_work import Statics
 from aicad.kits.mech.statics import G, Generalised, balance_fix
 from aicad.kits.mech import DcMotor, Nema
 from aicad.profile import Profile
-from aicad.structure.holds import Load
+from aicad.kits.structure.holds import Load
 
 from tests.mech.e5_rigs import Bar, Peg, Pendulum
 from tests.mech.test_statics import Driven

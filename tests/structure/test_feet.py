@@ -3,7 +3,8 @@ windows; the machine's weight shared by equal-stiffness feet under it, rigid; ov
 `foot-load`, an unrated foot (a Bumpon) is refused naming rated ones, feet in a line tip."""
 import pytest
 
-from aicad import Assembly, Box, Length, N, Part, Pose, build, feet_ok, kg, mm
+from aicad import Assembly, Box, Length, N, Part, Pose, build, kg, mm
+from aicad.kits.structure import feet_ok
 from aicad.parts import Foot
 from aicad.parts import foot_data as fd
 
@@ -201,7 +202,7 @@ def test_a_foot_of_your_own_with_no_source_is_declared():
 
 
 def test_feet_are_named_in_their_numbers_order():
-    from aicad.structure.kernel.feet_measured import _in_order
+    from aicad.kits.structure.kernel.feet_measured import _in_order
 
     assert sorted(["m.feet[10]", "m.feet[2]", "m.base", "m.feet[1]"], key=_in_order) == \
         ["m.base", "m.feet[1]", "m.feet[2]", "m.feet[10]"]

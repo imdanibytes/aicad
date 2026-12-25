@@ -16,7 +16,8 @@ from aicad.kits import mech
 from aicad.kits.mech.belt import BeltError
 from aicad.parts import Foot
 from aicad.profile import Profile
-from aicad.structure import Load, LoadError, Support, holds_ok
+from aicad.kits.structure import Load, Support, holds_ok
+from aicad.strength.loading import LoadError
 from tests.mech.test_belt_motion import Axis
 
 PETG = Profile(process="fdm", material="petg")
@@ -279,7 +280,7 @@ class Bridged(Assembly):
 def test_a_load_shared_by_several_holders_shares_its_moment():
     # m8: a load on a part off the path that hangs on two path parts: each takes half its force and half its moment
     # (the moment was dropped)
-    from aicad.structure.loading import PointLoad
+    from aicad.strength.loading import PointLoad
 
     g = Graph(build(Bridged(), PETG).built)
     f = PointLoad("plate", np.array([0.0, 0.0, 15.0]), np.array([0.0, 0.0, -4.0]), np.array([10.0, 0.0, 0.0]), "short",

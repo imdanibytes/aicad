@@ -100,7 +100,7 @@ the floor. Top-loaded from the face away from the bed, it needs nothing; designi
 A flange nut's flange goes under the carriage, its body up through it: the carriage's weight bears on the flange.
 Hung from the flange's screws, it pulls them out of the print (the load-path note).
 
-`holds_ok(*path, loads=..., supports=...)` checks a load path as a frame (aicad help structure): yield it on each belt
+`structure.holds_ok(*path, loads=..., supports=...)` (`from aicad.kits import structure`) checks a load path as a frame (aicad help structure): yield it on each belt
 loop (the motor's tower, what joins it to the idler's mount, the mount) and on the heaviest load (a bed on its
 blocks). The loads come from the model: each belt's tension, the weight, each drives check's peak; add a `Load` only
 for what the model cannot know (a pen pressing, a hand). belt_ok's frame rule then says what tension the tensioner
@@ -285,7 +285,7 @@ Carry the belt's pull at the belt's height: the X rods bearing on both towers' f
 bridge and the idler's mount, the rods then in compression), or ribs from the motor's plate to the idler's mount
 beside the belt; never only round a base below it. Each tower is held down to what it stands on (screws into
 inserts), and a printed part beside the motor is ABS or ASA (50C there halves PETG's allowable). Check it with
-holds_ok(...) on the loop and belt_ok's frame rule:
+structure.holds_ok(...) on the loop and belt_ok's frame rule:
 
     class LoopFrame(Part):
         """The motor's plate, a deck to the idler's mount and two ribs beside the belt, one ASA piece."""
@@ -304,7 +304,7 @@ holds_ok(...) on the loop and belt_ok's frame rule:
         def checks(self):
             travel = mech.Slide(self.carriage, along="+x", range=(-20 * mm, 20 * mm), at=0 * mm)
             yield from mech.belt_ok(self.belt, slide=travel)
-            yield holds_ok(self.frame, loads=self.belt)
+            yield structure.holds_ok(self.frame, loads=self.belt)
 
 With the probe's towers on a split base, holds names the folding tiles and the seams' couple; with the rods bearing on
 both towers (and the motor's bridge on foot blocks, not 6mm tabs bending across their layers) it passes.

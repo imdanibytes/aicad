@@ -35,8 +35,8 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from aicad.checks import FAIL
-from aicad.structure import springs as sp
-from aicad.structure.frame import REF_FORCE, REF_MOMENT, Beam, Spring
+from aicad.strength import springs as sp
+from aicad.strength.frame import REF_FORCE, REF_MOMENT, Beam, Spring
 from .stiffness_loops import Loop, LoopError, PoseSpring, _rounding, build_loop, end_of
 
 ENDS = ("stiff", "centre", "soft")
@@ -329,7 +329,7 @@ def measure_stiffness_ok(node, decl, profile, declared=()):
     if isinstance(got, LoopRefused):
         return check_result(node, decl, FAIL, got.message, code=got.code, inputs=got.inputs)
     loop, calibrated, readings = got
-    from aicad.structure.kernel.stiffness_report import report
+    from aicad.kits.structure.kernel.stiffness_report import report
 
     return report(node, decl, loop, readings, profile, calibrated=calibrated)
 

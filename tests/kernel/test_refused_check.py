@@ -6,7 +6,7 @@ import pytest
 from aicad import M3, Assembly, N, build, mm, no_interference, screw_fits
 from aicad.errors import AicadError
 from aicad.kits import mech
-from aicad.structure import Load, holds_ok
+from aicad.kits.structure import Load, holds_ok
 from tests.structure.test_holds import Over, Under
 
 
@@ -82,7 +82,7 @@ def test_no_declared_check_is_a_generator():
 
     mods = [importlib.import_module(m) for m in (
         "aicad.access", "aicad.checks", "aicad.kits.mech.belt_checks", "aicad.kits.mech.checks",
-        "aicad.kits.mech.covers", "aicad.kits.mech.sizing", "aicad.structure.feet", "aicad.structure.holds",
+        "aicad.kits.mech.covers", "aicad.kits.mech.sizing", "aicad.kits.structure.feet", "aicad.kits.structure.holds",
         "aicad.thread.mate")]
     declared = {id(f): f for m in mods for f in vars(m).values() if callable(f) and getattr(f, "__declares__", False)}
     declared = list(declared.values())

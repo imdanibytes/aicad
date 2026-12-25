@@ -11,7 +11,7 @@ from aicad.help.find import find
 from aicad.help.pages import STATES_EXAMPLE, TOPICS, addressing_text, topic_text
 from aicad.skills import skill_text
 from aicad.kits.cnc.help import TIP_EXAMPLE, tip_text
-from aicad.structure.stiffness_help import coupon_tip, stiffness_text
+from aicad.kits.structure.stiffness_help import coupon_tip, stiffness_text
 
 
 def _flat(text: str) -> str:
@@ -109,8 +109,8 @@ def test_the_page_prints_every_fix_and_test():
 def test_the_brace_row_is_the_codes_formula_and_names_its_k_b():
     """T12 I1: k_b·a²/2 (`joint_springs.brace`, the research's §3), with the k_b it assumes and its figure from it,
     against the 45-series row it is compared with."""
-    from aicad.structure.joint_springs import BRACKET_ROWS, brace
-    from aicad.structure.stiffness_help import BRACE_A, BRACE_K
+    from aicad.kits.structure.joint_springs import BRACKET_ROWS, brace
+    from aicad.kits.structure.stiffness_help import BRACE_A, BRACE_K
 
     assert brace(15e3, 100.0) == pytest.approx(15e3 * 100.0 ** 2 / 2)  # 75 kN·m/rad, N·mm/rad
     text = _flat(_pages())
@@ -120,13 +120,13 @@ def test_the_brace_row_is_the_codes_formula_and_names_its_k_b():
 
 
 @pytest.mark.parametrize("module, name, value, words", [
-    ("aicad.structure.springs", "GUIDE_LATERAL", (0.4, 0.6, 0.9), "lateral 0.6x"),
-    ("aicad.structure.joint_springs", "TWO_BRACKETS", (1.8, 1.4, 2.2), "1.8x one (1.4 to 2.2x)"),
+    ("aicad.strength.springs", "GUIDE_LATERAL", (0.4, 0.6, 0.9), "lateral 0.6x"),
+    ("aicad.kits.structure.joint_springs", "TWO_BRACKETS", (1.8, 1.4, 2.2), "1.8x one (1.4 to 2.2x)"),
     ("aicad.kits.cnc.tool_springs", "FLUTE_STIFF", 0.85, "flutes at 0.85·D"),
     ("aicad.kits.cnc.tool_springs", "FEW_SOFT", 0.55, "takes 0.55·D"),
-    ("aicad.structure.joint_springs", "T_NUT_SLIP", (21e3, 11e3, 36e3), "21kN/mm, 11 to 36"),
-    ("aicad.structure.stiffness_data", "GUIDE_PLAY", {"Z0": 0.004, "ZF": 0.012, "unbranded": 0.012}, "Z0 4µm, ZF"),
-    ("aicad.structure.springs", "PRELOAD_HOLDS", 3.0, "THK's 3 x its preload P0"),
+    ("aicad.kits.structure.joint_springs", "T_NUT_SLIP", (21e3, 11e3, 36e3), "21kN/mm, 11 to 36"),
+    ("aicad.kits.structure.stiffness_data", "GUIDE_PLAY", {"Z0": 0.004, "ZF": 0.012, "unbranded": 0.012}, "Z0 4µm, ZF"),
+    ("aicad.strength.springs", "PRELOAD_HOLDS", 3.0, "THK's 3 x its preload P0"),
 ])
 def test_the_pages_figures_follow_their_tables(monkeypatch, module, name, value, words):
     """T12 m5: the page reads its figures from the constants they describe, so a changed table changes the page."""

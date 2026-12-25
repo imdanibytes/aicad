@@ -1,4 +1,4 @@
-"""R3 plan Task 5 (spec §2, §10.1 "Sections"): the warping-function section solve (`aicad.structure.kernel.warping`) against
+"""R3 plan Task 5 (spec §2, §10.1 "Sections"): the warping-function section solve (`aicad.strength.kernel.warping`) against
 the textbook (Roark's rectangle and πd⁴/32 within 1%, a thin strip's bt³/3 within 2%) and the feasibility study's
 drawn 40 x 40 T-slot; `region` reading the solve on every slice but a plain rectangle, a circle or an annulus, with
 its C_w, shear centre and words; the store keyed so a moved or mirrored polygon hits, a corrupt entry a miss; and the
@@ -16,9 +16,9 @@ from OCP.TopoDS import TopoDS
 from OCP.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 
 from aicad.kernel import solve_store
-from aicad.structure.kernel import warping
-from aicad.structure.kernel.sections_solved import props, region
-from aicad.structure.sections import roark_rectangle
+from aicad.strength.kernel import warping
+from aicad.strength.kernel.sections_solved import props, region
+from aicad.strength.sections import roark_rectangle
 
 Z = np.array([0.0, 0.0, 1.0])
 

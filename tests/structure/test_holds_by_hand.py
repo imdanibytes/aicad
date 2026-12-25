@@ -5,9 +5,9 @@ import re
 
 import pytest
 
-from aicad import (Angle, Assembly, Box, Cylinder, Datum, Extrude, Holes, Length, Load, N, Part, Sketch, Support, build,
-                   deg, holds_ok, mm)
-from aicad.structure.data import hole_kt
+from aicad import Angle, Assembly, Box, Cylinder, Datum, Extrude, Holes, Length, N, Part, Sketch, build, deg, mm
+from aicad.kits.structure import Load, Support, holds_ok
+from aicad.strength.data import hole_kt
 
 
 YIELD = {"steel_s355": 355, "aluminium_6061": 276}

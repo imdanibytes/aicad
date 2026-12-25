@@ -1,4 +1,4 @@
-"""R3 Task 4 (spec §1): plates on `tip_ok`'s loop as Ritz superelements (`aicad.structure.kernel.plate_measured`). A
+"""R3 Task 4 (spec §1): plates on `tip_ok`'s loop as Ritz superelements (`aicad.kits.structure.kernel.plate_measured`). A
 rebuild reads the condensed plate from the solve store (no condensation); a stage whose moving plate has holes reads
 softer than the same stage's plate without. The router's plates are in `tests/examples/test_router_tip_plates.py`."""
 import shutil
@@ -8,11 +8,11 @@ import numpy as np
 import pytest
 
 from aicad import build_file
-from aicad.structure.kernel import plate_measured as kp
-from aicad.structure.kernel import stiffness_measured as tip
-from aicad.structure import plates as sp
-from aicad.structure.frame import BeamFrame, Tie
-from aicad.structure.frame_linear import Linear
+from aicad.kits.structure.kernel import plate_measured as kp
+from aicad.kits.structure.kernel import stiffness_measured as tip
+from aicad.kits.structure import plates as sp
+from aicad.strength.frame import BeamFrame, Tie
+from aicad.strength.frame_linear import Linear
 from tests.mech.test_fuzz_tip_plates import _plate as box_plate
 from tests.mech.test_fuzz_tip_plates import _screw
 from tests.mech.test_tip_loop import IGNORE, ROUTER, STAGE

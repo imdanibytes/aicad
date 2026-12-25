@@ -1,6 +1,6 @@
 """The loads `holds` checks (E1 spec §2), generated from the model: each part's weight at its centre of
 mass (gravity the built root's -z) and the agent's own `Load`s, beside what parts and checks publish
-(`aicad.structure.loading`: a belt's tension, a drive's peak force); each carried to the path through what joins the parts
+(`aicad.strength.loading`: a belt's tension, a drive's peak force); each carried to the path through what joins the parts
 (`kernel.connections`), and the supports that hold the path. Working units N, mm, N·mm."""
 import math
 from collections import deque
@@ -12,7 +12,7 @@ from aicad.core.part import port_origin
 from aicad.core.units import Quantity, record_text
 from aicad.kernel.evaluate import Built, placed_direction, port_frame
 from aicad.kernel.units import unit_of
-from aicad.structure.loading import PointLoad, is_line
+from aicad.strength.loading import LoadError, PointLoad, is_line
 from aicad.traits import capable, has
 
 G_MM = 9806.65  # mm/s², standard gravity (G2b's `drive_data.G`)
@@ -116,7 +116,6 @@ def user_force(node: Built, load, case: str, axes: Built | None = None) -> Point
     """A `Load` as a `PointLoad`: along its port's `load=` direction (else into its face, -n) or as given (x, y, z), and
     its moment, in the axes of the assembly that declared it (audit I2: `axes`, default `node`), placed into
     the world's as every port and the gravity are."""
-    from aicad.structure.holds import LoadError
 
     frame = port_frame(node.whole or node, load.port)  # A1: the tree as evaluated (a sub-assembly's own port)
     holder = holder_at(node, load.port, frame.origin)  # A1: a sub-assembly's port, on its unit there
@@ -143,7 +142,7 @@ def _node_of(b: Built, part) -> Built | None:
     return None
 
 
-def _structural(graph, name: str) -> bool:
+def carries_load(graph, name: str) -> bool:
     """Whether loads may pass through child `name`: not a line in tension (a belt's band touches its pulleys and
     clamps)."""
     return not is_line(graph.kids[name].part)
@@ -182,7 +181,7 @@ def carry(graph, force: PointLoad, path: set) -> list[Carried]:
         if depth_found is not None and len(chain) >= depth_found:
             break
         for nb in graph.neighbours(cur):
-            if nb in seen or not _structural(graph, nb):
+            if nb in seen or not carries_load(graph, nb):
                 continue
             if nb in path:
                 found.append((nb, chain + (cur,)))
@@ -262,7 +261,7 @@ def held_at(graph, p: str, nb: str, what: str) -> list[GroundHold]:
     holds only across its axis (force, and moment with the joints rigid), never along it or about it: a link of
     sliding joints alone is held so at each, and a linear bearing riding a rod holds `p` as its ride does (the Task 8
     they held a carriage along its rods)."""
-    from aicad.kernel.frame_model import _group, _joint
+    from aicad.kernel.frame_model import by_patch, screw_joint
 
     link = graph.link(p, nb)
     if link.slides and not (link.screws or link.contacts or link.touch or link.jointed):
@@ -271,8 +270,8 @@ def held_at(graph, p: str, nb: str, what: str) -> list[GroundHold]:
     if rides:
         return [_slid_held(p, entry(link), rides[0].axis, what, nb)]
     out = []
-    for screws, contact in _group(link.screws, link.contacts):
-        j = _joint(p, nb, screws, contact)
+    for screws, contact in by_patch(link.screws, link.contacts):
+        j = screw_joint(p, nb, screws, contact)
         out.append(GroundHold(p, j.point, (0, 1, 2, 3, 4, 5), j.held("pinned"), what, frame=j.frame, by=nb,
                         screws=tuple(screws), contact=contact))
     if not out:
@@ -308,7 +307,7 @@ def default_supports(graph, path: set) -> list[GroundHold]:
     out = []
     for p in sorted(path):
         for nb in graph.neighbours(p):
-            if nb in path or not _structural(graph, nb) or is_joint(graph, nb, path):
+            if nb in path or not carries_load(graph, nb) or is_joint(graph, nb, path):
                 continue
             if has(graph.kids[nb].part, "foot"):
                 out.append(GroundHold(p, entry(graph.link(p, nb)), (0, 1, 2), (0, 1, 2), f"the foot {nb}", foot=True))
@@ -331,7 +330,7 @@ def stands(graph, start: str, path: set) -> bool:
             found = True
             break
         for nb in graph.neighbours(cur):
-            if nb not in seen and nb not in path and _structural(graph, nb):
+            if nb not in seen and nb not in path and carries_load(graph, nb):
                 seen.add(nb)
                 queue.append(nb)
     memo[key] = found
@@ -344,7 +343,7 @@ def neighbour_supports(graph, path: set) -> list[GroundHold]:
     out = []
     for p in sorted(path):
         for nb in graph.neighbours(p):
-            if nb not in path and _structural(graph, nb) and not is_joint(graph, nb, path):
+            if nb not in path and carries_load(graph, nb) and not is_joint(graph, nb, path):
                 out += held_at(graph, p, nb, nb)
     return out
 

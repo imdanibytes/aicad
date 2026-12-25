@@ -167,7 +167,7 @@ def bends(part, profile=None) -> list[dict]:
     Empty for a straight tube."""
     from aicad.kits.weld import bend_stations, wall_at
     from aicad.process import material_of
-    from aicad.structure.data import metals
+    from aicad.strength.data import metals
 
     if not optional(part, "centreline"):
         return []

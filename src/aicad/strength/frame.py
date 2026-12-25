@@ -292,7 +292,7 @@ class BeamFrame:
         return len(self.nodes) - 1
 
 
-def _axes(p, q, y_hint):
+def beam_axes(p, q, y_hint):
     x = np.subtract(q, p)
     L = float(np.linalg.norm(x))
     x = x / L
@@ -687,7 +687,7 @@ def _relative(Kr, Fr, size):
     return _relative_one(_relative_eigen(Kr), Fr, size)
 
 
-def _jacobi(K) -> np.ndarray:
+def jacobi_scale(K) -> np.ndarray:
     """The Jacobi scale `d` = sqrt|diag K| that `_relative_eigen`, `_free_motions` and `_hold` share (the
     three copies disagreed): a zero diagonal, a dof nothing holds, at the largest's (1 when nothing
     is held at all), never floored at 1e-300, whose 1/1e-150 blew a zero row degenerate with other free motions up
@@ -699,7 +699,7 @@ def _jacobi(K) -> np.ndarray:
 
 def _relative_eigen(Kr):
     """`_relative`'s eigenvalue problem, once for any number of loads: `(d, w, V)`."""
-    d = _jacobi(Kr)
+    d = jacobi_scale(Kr)
     Ks = Kr / d[:, None] / d[None, :]
     w, V = np.linalg.eigh(Ks)
     return d, w, V
@@ -795,7 +795,7 @@ def _free_motions(K) -> _Free:
     `_Ambiguous`. They are refined by two steps of inverse iteration shifted to the free run's top, so both solvers
     land on the same motions (an eigenvector of the run carries rounding/(each soft mode) of the soft modes, which no
     refinement takes below that: each load's reach, `_Free.bound`)."""
-    d = _jacobi(K)  # a dof nothing holds at the largest (at 1e-150 its free motion's `spread` read 1e-150,
+    d = jacobi_scale(K)  # a dof nothing holds at the largest (at 1e-150 its free motion's `spread` read 1e-150,
     # or 1e300 mixed with another, and an undriven load was refused)
     Ks = K / d[:, None] / d[None, :]
     w, V = np.linalg.eigh(Ks)
@@ -834,7 +834,7 @@ def _hold(K, Q):
     frame's scaled pivot to 1e-13, under the pivot floor, and `Linear` raised a raw `LinAlgError`."""
     if not Q.shape[1]:
         return K
-    d = _jacobi(K)
+    d = jacobi_scale(K)
     DQ = d[:, None] * np.linalg.qr(d[:, None] * Q)[0]
     return K + DQ @ DQ.T
 
@@ -963,7 +963,7 @@ def _response(K, B):
     """The loads' response (columns) on a symmetric `K` whose factor failed: a solve on the Jacobi-scaled matrix's
     eigenvectors, each eigenvalue floored at rounding's of the largest (so the softest modes the loads reach dominate,
     as they do the true response), for the members it bends."""
-    d = _jacobi(K)
+    d = jacobi_scale(K)
     w, V = np.linalg.eigh(K / d[:, None] / d[None, :])
     w = np.maximum(np.abs(w), ROUNDED * max(float(np.abs(w).max()), 1e-300))
     return (V @ ((V.T @ (np.asarray(B, float).reshape(len(d), -1) / d[:, None])) / w[:, None])) / d[:, None]
@@ -975,7 +975,7 @@ def _members(frame: BeamFrame):
     K = np.zeros((6 * n, 6 * n))
     kept = []
     for b in frame.beams:
-        L, R = _axes(frame.nodes[b.i], frame.nodes[b.j], b.y)
+        L, R = beam_axes(frame.nodes[b.i], frame.nodes[b.j], b.y)
         kl = beam_local(b.E, b.G, b.A, b.Iy, b.Iz, b.J, b.Ay, b.Az, L)
         T = np.kron(np.eye(4), R)
         idx = np.r_[6 * b.i:6 * b.i + 6, 6 * b.j:6 * b.j + 6]
@@ -1073,7 +1073,7 @@ def _kinematic_beams(frame: BeamFrame, ell: float) -> list:
             out[b] = W[c]
     for b, beam in enumerate(frame.beams):
         if out[b] is None:
-            L, R = _axes(frame.nodes[beam.i], frame.nodes[beam.j], beam.y)
+            L, R = beam_axes(frame.nodes[beam.i], frame.nodes[beam.j], beam.y)
             T = np.kron(np.eye(4), R)
             kl = beam_local(beam.E, beam.G, beam.A, beam.Iy, beam.Iz, beam.J, beam.Ay, beam.Az, L)
             out[b] = _kinematic_rows((frame.nodes[beam.i], frame.nodes[beam.j]), ell, T.T @ kl @ T)

@@ -14,6 +14,7 @@ from aicad import build_file
 from tests.mech.test_tip_loop import IGNORE, ROUTER
 
 HOLDY = '''from aicad import *
+from aicad.kits.structure import holds_ok
 from parts.router import Router
 
 

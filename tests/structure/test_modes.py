@@ -1,4 +1,4 @@
-"""R3 Task 7 (spec §3, §10.1 "The first mode"): `aicad.structure.modes` on a two-mass chain, ground–k1–m1–k2–m2,
+"""R3 Task 7 (spec §3, §10.1 "The first mode"): `aicad.kits.structure.modes` on a two-mass chain, ground–k1–m1–k2–m2,
 whose three figures have closed forms: Dunkerley's 1/ω² = m1/k1 + m2(1/k1 + 1/k2), the chain's own first mode from
 its 2x2 eigenproblem, and Rayleigh's quotient on the static shape under a load at m2. And `carry`: a node's motion
 carried rigidly to a mass point, one node or the mean of several, a rigid motion read exactly."""
@@ -7,7 +7,7 @@ import math
 import numpy as np
 import pytest
 
-from aicad.structure.modes import MassPoint, band, carry, dunkerley, held, lumped_mode, mass_matrix, rayleigh
+from aicad.kits.structure.modes import MassPoint, band, carry, dunkerley, held, lumped_mode, mass_matrix, rayleigh
 
 K1, K2, M1, M2 = 400.0, 250.0, 3.0, 1.5  # N/mm, kg
 
@@ -84,7 +84,7 @@ def test_mass_matrix_is_block_diagonal():
 
 def test_held_is_the_chain_with_that_mass_held():
     """Holding m1 (its dof at zero) leaves m2 on k2 alone: F_c = 1/k2, and the static shape under f at m2 is f/k2."""
-    from aicad.structure.modes import held
+    from aicad.kits.structure.modes import held
 
     F, _ = chain()
     f = 10.0
@@ -98,9 +98,9 @@ def test_held_is_the_chain_with_that_mass_held():
 def test_held_is_the_frame_with_that_node_fixed():
     """A cantilever of three beams, masses carried from nodes 2 and 3: conditioning on unit loads at node 1's six dofs
     reads exactly the frame solved with node 1 fixed as well (one reduction, not two)."""
-    from aicad.structure.frame import Beam, BeamFrame
-    from aicad.structure.frame_linear import Linear
-    from aicad.structure.modes import held
+    from aicad.strength.frame import Beam, BeamFrame
+    from aicad.strength.frame_linear import Linear
+    from aicad.kits.structure.modes import held
 
     f = BeamFrame()
     nodes = [f.node((100.0 * i, 0.0, 0.0)) for i in range(4)]

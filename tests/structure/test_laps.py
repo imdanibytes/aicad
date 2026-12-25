@@ -6,7 +6,7 @@ import pytest
 from aicad import M3, M3_FLAT, M3_HEATSET, Assembly, Box, Datum, Holes, N, Part, build, hole, mm, xyz
 from aicad.kernel.connections import Graph, corners
 from aicad.profile import Profile
-from aicad.structure import Load, Support, holds_ok
+from aicad.kits.structure import Load, Support, holds_ok
 
 SOLID = Profile(process="fdm", material="petg", sections={"fdm": {"infill": 1.0}})
 SCREWS = (-13.0, 0.0, 13.0)  # the seam's three screws across it, at x -12
@@ -51,7 +51,7 @@ class Seam(Assembly):
 
 @pytest.fixture(scope="module")
 def seam():
-    import aicad.structure.kernel.structure_measured as ks
+    import aicad.kits.structure.kernel.structure_measured as ks
 
     readings = []
     real = ks.verdict
@@ -203,7 +203,7 @@ def test_a_u_bolted_round_a_part_joins_the_part(far):
 
 def test_contacts_that_did_not_settle_are_said(monkeypatch):
     # out of passes, the frame solver reports the state reached (Solution.converged False): holds says so
-    from aicad.structure.kernel import structure_readings as ks  # where the frame is solved
+    from aicad.kits.structure.kernel import structure_readings as ks  # where the frame is solved
 
     real = ks.solve
     monkeypatch.setattr(ks, "solve", lambda frame, fixed, loads, **kw: real(frame, fixed, loads, passes=0))

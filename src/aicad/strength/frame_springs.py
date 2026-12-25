@@ -12,7 +12,7 @@ from typing import ClassVar
 import numpy as np
 
 from aicad.kit import function, kits, per_registry
-from aicad.structure.springs import Band
+from aicad.strength.springs import Band
 
 
 @dataclass(frozen=True)

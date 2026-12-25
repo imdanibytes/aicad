@@ -628,7 +628,7 @@ _POOL, _POOL_MODULES = None, 0
 
 
 def _one_thread():
-    """A context in which BLAS runs on one thread (`aicad.structure.frame._bounded_blas`'s pattern: one controller,
+    """A context in which BLAS runs on one thread (`aicad.strength.frame._bounded_blas`'s pattern: one controller,
     made again when modules were imported since; a cap, never a raise)."""
     global _POOL, _POOL_MODULES
     if _POOL is None or len(sys.modules) != _POOL_MODULES:

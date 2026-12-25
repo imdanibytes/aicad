@@ -7,10 +7,10 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-import aicad.structure.frame as fr
+import aicad.strength.frame as fr
 from aicad.errors import AicadError
-from aicad.structure.frame import Beam, BeamFrame, Super, solve
-from aicad.structure.frame_linear import Linear
+from aicad.strength.frame import Beam, BeamFrame, Super, solve
+from aicad.strength.frame_linear import Linear
 from tests.structure.test_fuzz_conditioning import SLENDER, assert_agree, outcomes_linear, outcomes_solve
 from tests.structure.test_fuzz_linear import _rot, frames, slender, tip_loads
 from tests.structure.test_fuzz_springs import KAPPA, E, G, _section

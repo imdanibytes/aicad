@@ -1,5 +1,5 @@
 """`feet_ok` measured (R1 spec §2): the machine's weight (its bodies' masses, `kernel.mass`) at its centre of mass,
-shared over its feet (`aicad.parts.Foot` units below it, `kernel.access._feet`) as equal-stiffness springs under a
+shared over its feet (`aicad.parts.Foot` units below it, `kernel.access.feet_below`) as equal-stiffness springs under a
 rigid machine: R_i = W (1/n + d_i · A⁻¹ e), d_i a foot's offset from the feet's centroid, A = Σ d_i d_iᵀ, e the
 centre of mass's offset; the feet on the plane it stands on alone (the lowest foot's bottom, `STAND_TOL`). Feet in a
 line, or a share below zero (the machine lifts off a foot: it tips, or rocks on the others), fail."""
@@ -78,7 +78,7 @@ def shares(points, centre) -> list[float] | None:
 
 def measure_feet(node: Built, decl, profile):
     from aicad.checks import short_name
-    from aicad.kernel.access import _feet
+    from aicad.kernel.access import feet_below
     from aicad.kernel.measure import check_result
     from aicad.kernel.units import rel, units
 
@@ -86,7 +86,7 @@ def measure_feet(node: Built, decl, profile):
     if decl.machine is not node.part:
         raise ModelError(f"feet_ok({short_name(decl.machine)}) checks the machine it is yielded in: yield "
                          f"feet_ok(self) in that machine's checks()", path=path, code="bad-check-args")
-    every = sorted(_feet(node), key=lambda u: _in_order(rel(node, u.part)))
+    every = sorted(feet_below(node), key=lambda u: _in_order(rel(node, u.part)))
     if not every:
         raise ModelError(f"{path} stands on no aicad.parts.Foot: add {_rated()}", path=path, code="bad-check-args")
     #: only the feet on the plane it stands on (the lowest foot's bottom, as reach's desk

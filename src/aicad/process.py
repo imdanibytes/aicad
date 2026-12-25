@@ -61,7 +61,7 @@ the moulding lints read no draft or way out for them.
 **Shop** (R2): `shop_of` reads a part's `shop` ("send-out" or "self", inherited), else `[cnc] shop`: the CNC lints'
 error line (`aicad.kits.machining.cnc_rules`).
 
-**Mechanical data and service temperature** (E1): `mechanical_of` reads a material's stiffness and strength (`aicad.structure.data`); `service_temp_of` a part's `service_temp` (°C, a class attribute, inherited; 25°C by default), `bad-profile` when it is not a number from -50 to 300.
+**Mechanical data and service temperature** (E1): `mechanical_of` reads a material's stiffness and strength (`aicad.strength.data`); `service_temp_of` a part's `service_temp` (°C, a class attribute, inherited; 25°C by default), `bad-profile` when it is not a number from -50 to 300.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
@@ -681,12 +681,12 @@ def turn_axis_of(part, profile) -> ResolvedValue:
 
 
 def mechanical_of(part, profile):
-    """`(name, data)`: `part`'s effective material and its stiffness and strength (`aicad.structure.data.Printed` or
+    """`(name, data)`: `part`'s effective material and its stiffness and strength (`aicad.strength.data.Printed` or
     `Metal`, built from the registry's values), or `(name, None)` when aicad has none for it (E1). A material printed
-    under more than one process is read under the part's own (`aicad.structure.data.per_process`); one printed
+    under more than one process is read under the part's own (`aicad.strength.data.per_process`); one printed
     under one only (each today: the fdm kit's coupons) is read under it whatever the part's process. The project's
     own materials join the registry (`project_materials`)."""
-    from aicad.structure.data import material
+    from aicad.strength.data import material
 
     name = material_of(part, profile).value
     if not isinstance(name, str):
@@ -843,7 +843,7 @@ def strengths_of(part, profile) -> tuple:
     one; a material's own `compressive_strength`, where given (the project's `[materials.<name>]`), is its compression;
     each at the part's declared `service_temp`.
     A material with no strength data is `grow-process`, naming the keys that give it."""
-    from aicad.structure.data import metal_figures
+    from aicad.strength.data import metal_figures
 
     name, data = mechanical_of(part, profile)
     own = material_value(part, profile, "compressive_strength")

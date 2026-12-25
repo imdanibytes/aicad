@@ -25,7 +25,7 @@ from aicad.kits.mech.catalogue.dc_motors import DcMotor
 from aicad.kits.mech.catalogue.motors import Nema
 from aicad.kits.mech.catalogue.servos import Servo
 from aicad.checks import part_in_checks
-from aicad.structure import Load
+from aicad.kits.structure import Load
 
 LINES = 4  # several motions: each one's line on a grid of the others at 4 intervals (both ends), as springs_ok
 F0_BAND = 0.10  # an extension spring's initial tension, +-10% from the coiler (typical: makers quote +-10 to 15%)

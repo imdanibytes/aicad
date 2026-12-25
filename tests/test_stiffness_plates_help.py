@@ -15,7 +15,7 @@ import pytest
 from aicad.help.pages import topic_text
 from aicad.skills import resource_text, skill_text
 from aicad.kits.cnc.help import PLATE_SAMPLE, SAMPLE, tip_text
-from aicad.structure.stiffness_help import FORM_PLATE, stiffness_text
+from aicad.kits.structure.stiffness_help import FORM_PLATE, stiffness_text
 
 ROOT = Path(__file__).parents[1]
 
@@ -99,19 +99,19 @@ def test_the_quoted_plate_term_is_the_builds():
     """The plate term the page reads is `SAMPLE`'s (tests/examples/test_weak_router.py holds each SAMPLE line to the
     router's built report), and its words are the kernel's term's (`tip.py`'s short form)."""
     assert PLATE_SAMPLE in SAMPLE
-    source = (ROOT / "src" / "aicad" / "structure" / "kernel" / "stiffness_loops.py").read_text(encoding="utf-8")
+    source = (ROOT / "src" / "aicad" / "kits" / "structure" / "kernel" / "stiffness_loops.py").read_text(encoding="utf-8")
     assert "a plate (Ritz, its patches \"" in source and "\"rigid at their screw centres to mean)\"" in source
     assert "(not a superelement)" in source and "; not a superelement (" in source
-    assert "a clamped washer may be stiffer" in (ROOT / "src" / "aicad" / "structure" / "kernel" / "plate_measured.py").read_text()
+    assert "a clamped washer may be stiffer" in (ROOT / "src" / "aicad" / "kits" / "structure" / "kernel" / "plate_measured.py").read_text()
 
 
 def test_the_pages_kernel_figures_are_the_kernels():
     """The page is pure (tests/test_meta.py), so it states the kernel's constants as text: each is held here."""
-    from aicad.structure.kernel import plate_measured as kp
+    from aicad.kits.structure.kernel import plate_measured as kp
     from aicad.kernel import solve_store
-    from aicad.structure.kernel import warping
-    from aicad.structure.kernel import stiffness_loops
-    from aicad.structure import plates as sp
+    from aicad.strength.kernel import warping
+    from aicad.kits.structure.kernel import stiffness_loops
+    from aicad.kits.structure import plates as sp
     from aicad.kits.cnc.tip_data import CALIBRATION
 
     text = _flat(_pages())

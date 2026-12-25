@@ -7,7 +7,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from aicad.checks import CheckFilter
-from aicad.structure import frame
+from aicad.strength import frame
 
 
 @given(st.integers(6, 18), st.integers(1, 4), st.data(), st.integers(0, 2 ** 32 - 1))
@@ -22,7 +22,7 @@ def test_a_load_off_a_zero_rows_free_motions_is_solved(n, free, data, seed):
     x, motion = frame._relative(k, f, size)
     assert motion is None  # the load does no work on any free motion
     assert float(np.linalg.norm(k @ x - f)) <= 1e-7 * size
-    assert frame._jacobi(k)[zero] == np.sqrt(max(float(np.abs(np.diag(k)).max()), 1.0))
+    assert frame.jacobi_scale(k)[zero] == np.sqrt(max(float(np.abs(np.diag(k)).max()), 1.0))
 
 
 prefix = st.text("abc_", min_size=1, max_size=4)

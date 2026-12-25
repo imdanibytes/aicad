@@ -4,7 +4,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad.structure import member_bands as mb
+from aicad.kits.structure import member_bands as mb
 
 E, G = 69000.0, 26000.0
 J = st.floats(1.0, 1e7)

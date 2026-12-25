@@ -113,7 +113,7 @@ class FdmSettings(Settings):
         "exceeds-build-volume, axis by axis; mech.Rack's longest\n"
         "piece; a part larger than the bed is cut with fdm.split (aicad help fdm)", read=_read_volume)
     # E1: the perimeters a slicer lays round every section (a count), the core's density (0 to 1), and the safety
-    # factors (short, sustained) or None for E1's design choices (2.5, 4): `aicad.structure` reads them (the
+    # factors (short, sustained) or None for E1's design choices (2.5, 4): `aicad.strength.data` reads them (the
     # walls-plus-infill section, the allowable)
     walls: int = setting(3, "3", "the perimeters a slicer lays round each section: holds and screw_fits(load=) count them solid",
                          check=_bad_walls)

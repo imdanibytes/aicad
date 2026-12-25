@@ -61,7 +61,7 @@ from aicad import (M6, M6_FLAT, M10, Assembly, Box, Cylinder, Datum, Extrude, Fi
                    Thread, build_order, check, deg, hex_key, hole, kN, mm, no_interference, reach, screw_fits,
                    thread, threads_mate)
 from aicad.kits import mech
-from aicad.structure.data import material as strength_of
+from aicad.strength.data import material as strength_of
 
 TR16 = thread.trapezoidal("Tr16x4")
 DRAFT = 1.5 * deg  # the pattern's draft on every cast wall

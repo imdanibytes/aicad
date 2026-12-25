@@ -17,8 +17,8 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 from OCP.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Pln, gp_Pnt
 
-from aicad.structure.kernel.sections_solved import _loops_core, _plausible, props, region
-from aicad.structure import member_bands as mb
+from aicad.strength.kernel.sections_solved import _loops_core, _plausible, props, region
+from aicad.kits.structure import member_bands as mb
 
 
 @given(st.floats(20, 120), st.floats(20, 120), st.floats(2, 15), st.floats(-0.3, 0.3), st.floats(-0.3, 0.3),
@@ -334,7 +334,7 @@ def test_a_necked_or_small_bored_faces_core_is_the_true_core(drawn):
     from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism
     from OCP.gp import gp_Quaternion, gp_Trsf, gp_Vec
 
-    from aicad.structure.kernel.sections_solved import slice_regions
+    from aicad.strength.kernel.sections_solved import slice_regions
     from tests.structure.test_printed_core import face, polygon
 
     g, L, H, n, holes, t, turn = drawn

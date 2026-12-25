@@ -1,5 +1,5 @@
 """Slicing a placed part (E1 spec §3): the stations along an axis where a member is read, and each station's
-regions as `aicad.structure.sections.StationSection`s: a planar face from `BRepAlgoAPI_Common` of the body with a large
+regions as `aicad.strength.sections.StationSection`s: a planar face from `BRepAlgoAPI_Common` of the body with a large
 plane face, its area, centroid and second moments by `BRepGProp.SurfaceProperties` (exact for the face), its class
 from its loops (a circle round a concentric circle, or none: round; holes: closed, Bredt with the wall's ∮ds/t read
 round it; else solid when convex or not thin, else thin open, ½∮t³/3 with the wall's inscribed circle read round
@@ -45,7 +45,7 @@ from aicad.kernel.nondestructive import BooleanFailed, nd_common, nd_cut
 from aicad.errors import AicadError
 from aicad.kernel.faces import FaceKey, edges_of, faces_of
 from aicad.core.vec import calipers
-from aicad.structure.sections import (CONVEX, THIN, HoleRim, StationSection, _basis, effective, hull_area, make, principal,
+from aicad.strength.sections import (CONVEX, THIN, HoleRim, StationSection, _basis, effective, hull_area, make, principal,
                                      rectangle_shear, torsion, wall_circuit, walls)
 from aicad.kernel.common import wires as _wires
 
@@ -793,7 +793,7 @@ def _rectangle(face, area: float, normal) -> bool:
 def region(face, normal, walls_t: float = 0.0, phi: float = 1.0, name: str = "", source: str | None = None) -> StationSection:
     """One region of a slice as a `Section`: its integrals, its class and J, its effective section under `walls_t` of
     walls and a core of stiffness share `phi` (`name` the part it is a slice of and `source` its line, for a
-    refusal). R3 (spec §2): J is the warping solve's (`aicad.structure.kernel.warping`, with its C_w and shear centre) on every
+    refusal). R3 (spec §2): J is the warping solve's (`aicad.strength.kernel.warping`, with its C_w and shear centre) on every
     region but a plain rectangle (`_rectangle`: Roark's, exact enough), a circle or an annulus (πd⁴/32, exact); the
     class still names its `kind`, which its other readings take (the core, the plate bands). Where the solve raises,
     J is the class rule's and `j_source` says so and why (R3 plan Decision 7)."""
@@ -866,7 +866,7 @@ def region(face, normal, walls_t: float = 0.0, phi: float = 1.0, name: str = "",
         twist = rule_j() * rectangle_shear(area / short, short)
         j, j_source = rule_j(), "Roark's rectangle (a plain rectangle: exact enough)"
     else:
-        from aicad.structure.kernel.warping import solve_section
+        from aicad.strength.kernel.warping import solve_section
 
         try:
             solved = solve_section(face, normal, area)

@@ -22,7 +22,7 @@ from aicad.core.graph import ModelError
 from aicad.kits import fluid
 from aicad.kits.fluid.wall_notches import root_radius, thread_kt
 from aicad.profile import Profile
-from aicad.structure import fatigue
+from aicad.strength import fatigue
 
 from .test_passages import Pipe
 

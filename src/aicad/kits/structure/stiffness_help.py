@@ -23,7 +23,7 @@ FORM_PLATE = "<n>. <part>: <material>, a plate (Ritz, its patches rigid at their
 def coupon_tip(end: str = "centre") -> float:
     """How far 1kg on a 200mm arm moves the arm's end (mm) on one 2020 bracket at its row's `end` (centre, soft,
     stiff)."""
-    from aicad.structure.joint_springs import bracket
+    from aicad.kits.structure.joint_springs import bracket
 
     return COUPON_LOAD * COUPON_ARM / getattr(bracket(20.0), end)[4] * COUPON_ARM
 
@@ -31,17 +31,17 @@ def coupon_tip(end: str = "centre") -> float:
 def stiffness_text() -> str:
     """The page."""
     from aicad.library.catalogue_search import all_items
-    from aicad.structure import frame
-    from aicad.structure.data import STUBBY, preload
-    from aicad.structure.joint_springs import (BRACKET_ROWS, K_SCREW, NUT_FACTOR, OUT_OF_PLANE, PINNED_LIMIT,
+    from aicad.strength import frame
+    from aicad.strength.data import STUBBY, preload
+    from aicad.kits.structure.joint_springs import (BRACKET_ROWS, K_SCREW, NUT_FACTOR, OUT_OF_PLANE, PINNED_LIMIT,
                                                SLIP_MU, T_NUT_SLIP, TWO_BRACKETS, brace)
-    from aicad.structure.member_bands import BEAM_ASPECT, OUT_OF_PLANE_SOFT, PLATE_RATIO, SOFT_IN_PLANE, STIFF
-    from aicad.structure.plates import CAP as PLATE_CAP
-    from aicad.structure.plates import DEGREE as PLATE_DEGREE
-    from aicad.structure.springs import (CLEARANCE_SOFTER, GUIDE_LATERAL, GUIDE_REVERSE, KINDS, PRELOAD_HOLDS,
+    from aicad.kits.structure.member_bands import BEAM_ASPECT, OUT_OF_PLANE_SOFT, PLATE_RATIO, SOFT_IN_PLANE, STIFF
+    from aicad.kits.structure.plates import CAP as PLATE_CAP
+    from aicad.kits.structure.plates import DEGREE as PLATE_DEGREE
+    from aicad.strength.springs import (CLEARANCE_SOFTER, GUIDE_LATERAL, GUIDE_REVERSE, KINDS, PRELOAD_HOLDS,
                                          PRELOAD_P0, PUSH_PULL)
-    from aicad.structure.stiffness import ACCURACY, FIXES
-    from aicad.structure.stiffness_data import FIRST_MODE_FLAG, GUIDE_PLAY, MODE_OMITS
+    from aicad.kits.structure.stiffness import ACCURACY, FIXES
+    from aicad.kits.structure.stiffness_data import FIRST_MODE_FLAG, GUIDE_PLAY, MODE_OMITS
 
     SFU1204 = next(i for i in all_items() if i.kind == "ball_screw" and i.name == "SFU1204")  # a kit's row
 
@@ -52,9 +52,9 @@ def stiffness_text() -> str:
     s_brace = brace(BRACE_K, BRACE_A)
     fixes = [f"    {cls}: {fix}; test: {test}" for cls, (fix, test) in FIXES.items()]
     return "\n".join(wrapped_lines([
-        "aicad stiffness: how far a point of a structure deflects under a stated load, against the tolerance you",
-        "state (structure.stiffness_ok, aicad.structure); a machine tool's tip under its cut is the CNC kit's case",
-        "(tip_ok: aicad help tip)",
+        "aicad stiffness: how stiff a structure is: how far a point deflects under a stated load, against the tolerance",
+        "you state (structure.stiffness_ok, aicad.kits.structure); a machine tool's tip under its cut is the CNC kit's",
+        "case (tip_ok: aicad help tip)",
         "",
         "structure.stiffness_ok holds any point against a ground part under a stated load, as a loop of springs and",
         "beams solved at each pose, not FEA: a bracket's end, a caliper's jaw under its clamp, an arm's tip. Each",

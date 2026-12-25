@@ -53,27 +53,14 @@ _CORE_HEAD = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragil
              "printed-thread-small",
              # a carriage hung from a lead screw nut's screws (D1)
              "load-path",
-             # E1: a passing screw_fits(load=) or holds that warns: a joint carrying load with no capacity data
+             # E1: a passing screw_fits(load=) (or a kit's frame check) that warns: a joint carrying load with no capacity data
              "capacity-unknown",
-             # E1: a passing holds (or belt_ok frame rule) that warns: only its pinned bound fails (joint fixity
-             # decides it), a member outside the beam model, a printed part near its HDT
-             "fixity-decides", "needs-fea", "printed-near-heat",
              # E1 Fix C1: a passing screw_fits into a through nut trap whose screw's tip stands out of the far face
              "screw-protrudes",
-             # R1: a foot loaded under its window (it isolates poorly)
-             "foot-load",
              # a screw short of 2·d in aluminium
              "short-engagement",
-             # a passing holds that carries nothing: its worst member under 1e-6 of its allowable, or the agent's
-             # loads netting to zero with no supports= (probe FINDINGS quick fix 11)
-             "holds-vacuous",
-             # R2: a passing holds whose case's load reaches no ground on the path (its only holds are where the load
-             # comes in), a block past its stated preload
-             "load-not-carried", "preload-exceeded",
-             # R2: a passing tip_ok whose band straddles its target (the deciding terms named with their fixes), whose
-             # play alone is over its allowance, whose first mode (R3: the lumped model's) is under 30Hz, a torqued face-to-face
-             # joint past its decompression moment or its slip capacity (μ a placeholder: a warning until sourced)
-             "stiffness-straddles", "limit-band", "play-exceeds", "low-first-mode", "decompresses", "slips")
+             # a limit held by the value and not by its band
+             "limit-band")
 _CORE_TAIL = (  # two parts sharing volume as built, made or bought (`kernel.overlaps`)
              "parts-overlap",
              # W1: a thread relation engaged short, bottoming out, or short of a pitch past its nut
@@ -300,12 +287,10 @@ STOPPING = frozenset({
     # end, a signal with no net, a level its role does not take, pins that disagree with the port's Power or overrun
     # its socket's poles
     "bad-pin",
-    # E1 (aicad.structure): a load on no port, a support on nothing, a path that is not connected
+    # E1 (aicad.strength.loading): a load on no port, a support on nothing, a path that is not connected
     "bad-load",
-    # E1: a holds frame that is a mechanism under its loads, its joints rigid (a singular frame)
-    "structure-unsolved",
-    # (aicad.structure.frame): a frame with springs whose softest modes leave no clear gap to tell a free
-    # motion from a soft one (holds, tip_ok)
+    # (aicad.strength.frame): a frame with springs whose softest modes leave no clear gap to tell a free
+    # motion from a soft one
     "ill-conditioned",
     # a thread refused at its line (G2a, aicad.thread): an unknown designation, a size below the FDM floor, a profile
     # that does not fit its stock

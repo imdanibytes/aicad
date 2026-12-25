@@ -3,8 +3,9 @@ recipes after them (G2b spec §6), built by tests/skills/test_belt_axis_recipes.
 tests/skills/test_belt_loop_recipe.py; the A1 recipe (A1 spec §7), built by tests/skills/test_two_axes_recipe.py; the R1 recipe
 (R1 spec §5), built by tests/skills/test_ballscrew_axis_recipe.py; the R2 recipe last (a router's tool tip), a project file on
 examples/router, built in a copy of it by tests/skills/test_tool_tip_recipe.py."""
-from aicad import (M3, Assembly, Box, Cylinder, Datum, Extrude, Holes, Length, N, Part, Pose, Sketch, Stack, check,
-                   deg, hole, holds_ok, joint, min_wall, mm, reach, s, screw_fits, xyz)
+from aicad import (M3, Assembly, Box, Cylinder, Datum, Extrude, Holes, Length, N, Part, Pose, Sketch, Stack, check, deg,
+                   hole, joint, min_wall, mm, reach, s, screw_fits, xyz)
+from aicad.kits import structure
 from aicad.cards import nema_motor
 from aicad.kits.mech import clamp_pitch_offset
 from aicad.kits import mech
@@ -347,7 +348,7 @@ class StiffLoop(Assembly):
     def checks(self):
         travel = mech.Slide(self.carriage, along="+x", range=(-20 * mm, 20 * mm), at=0 * mm)
         yield from mech.belt_ok(self.belt, slide=travel)
-        yield holds_ok(self.frame, loads=self.belt)
+        yield structure.holds_ok(self.frame, loads=self.belt)
         yield screw_fits(M3, 8 * mm, through=self.frame.screws, into=self.motor.screw_holes)
         yield screw_fits(M3, 25 * mm, through=self.frame.pull, into=self.slider.nut)
 

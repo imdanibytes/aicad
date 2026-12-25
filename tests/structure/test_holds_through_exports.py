@@ -6,9 +6,10 @@ import types
 
 import pytest
 
-from aicad import Assembly, Load, N, Support, build, holds_ok, mm
+from aicad import Assembly, N, build, mm
+from aicad.kits.structure import Load, Support, holds_ok
 from aicad.profile import Profile
-from aicad.structure.help import STRUCTURE_EXAMPLE
+from aicad.kits.structure.structure_help import STRUCTURE_EXAMPLE
 
 PETG = Profile(process="fdm", material="petg")
 
@@ -376,7 +377,7 @@ def test_ties_within_float_noise_keep_their_order():
 
     import numpy as np
 
-    from aicad.structure.kernel.structure_readings import _more, _turned
+    from aicad.kits.structure.kernel.structure_readings import _more, _turned
 
     u = np.zeros((6, 6))
     u[3, 5], u[5, 5] = 0.01, 0.01 * (1 + 1e-8)  # two joints turned alike, the second by a hair more

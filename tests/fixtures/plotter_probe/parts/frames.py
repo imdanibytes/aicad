@@ -1,6 +1,6 @@
 """The probe's plotter (G2b after-probe, `parts/plotter.py`, with E1's `strut` flag) under the checks E1's tests read:
 holds on the X belt loop, and belt_ok's frame rule, as built and strutted."""
-from aicad import holds_ok
+from aicad.kits.structure import holds_ok
 from aicad.kits import mech
 from parts.plotter import Plotter
 

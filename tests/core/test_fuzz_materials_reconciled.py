@@ -9,7 +9,7 @@ from aicad.kits.mech.stands import _ultimate
 from aicad.kits.mould.mould_rules import elastomer
 from aicad.kits.sheet.sheet_rules import uts
 from aicad.kits.weld import weld_frame
-from aicad.structure import fatigue
+from aicad.strength import fatigue
 
 METALS = ("steel", "steel_4130", "steel_s355", "stainless_316", "aluminium_6061", "brass", "aluminium_a356")
 

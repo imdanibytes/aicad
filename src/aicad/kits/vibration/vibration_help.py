@@ -5,7 +5,8 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 PAGE = """\
 aicad help vibration: an assembly's first mode as a facet (the analysis layer, step P8)
 
-    from aicad import Hz, N, mm, structure
+    from aicad import Hz, N, mm
+    from aicad.kits import structure
     from aicad.kits import vibration
     def checks(self):
         arm = structure.stiffness_ok(self.arm.end, self.base, load=10 * N, within=0.1 * mm)
@@ -24,7 +25,7 @@ with why. The entity is the checking assembly itself (aicad analyse prints it as
 
 modulus: the loop's members read their Young's modulus by facet name, so an analysis of the same checks() that
 writes modulus (a hot modulus) is solved first and the mode is read on it (vibration.modes(modulus="<name>") where
-several do); without one, the material's E in aicad.structure.data (aicad help materials). An enclosing assembly's
+several do); without one, the material's E in aicad.strength.data (aicad help materials). An enclosing assembly's
 own modulus analysis does not reach it: the mode reads what its own checks() compose.
 
 vibration.modes(of=None, modulus=None): of is the stiffness check's declaration (or its name); left out, the only
@@ -32,7 +33,7 @@ stiffness check of the same checks(). vibration.mode_ok(at_least=, modes=None): 
 at or over at_least (30 * Hz, or a plain number of Hz), else fail mode-too-low.
 
 What it leaves out: the stiffness check's own list (its feet's and the ground's give, each part's give between its
-nodes), higher modes and mode shapes, damping, and any change of modulus with temperature (aicad.structure.data
+nodes), higher modes and mode shapes, damping, and any change of modulus with temperature (aicad.strength.data
 states none). Both are heavy alone (aicad help levels): aicad analyse FILE, aicad build FILE --level heavy, or aicad
 build FILE --only vibration."""
 

@@ -12,7 +12,7 @@ from aicad.analysis.kernel.mesher import MeshRefused
 from aicad.kits.solid.kernel.running import built_of, cases_of, read_joint, under
 from aicad.kits.solid.kernel.study import SWING, matters, study
 from aicad.analysis.elements import NotSolved
-from aicad.structure.fatigue import metal, surface_factor
+from aicad.strength.fatigue import metal, surface_factor
 
 
 def _stress_area(d: float, pitch: float) -> float:

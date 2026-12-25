@@ -9,8 +9,8 @@ import pytest
 from aicad import M3, Assembly, Box, Datum, Holes, Insert, N, Part, build, hole, mm, xyz
 from aicad.kits.mech import Rod
 from aicad.profile import Profile
-from aicad.structure import Load, Support, holds_ok
-from aicad.structure.help import STRUCTURE_EXAMPLE
+from aicad.kits.structure import Load, Support, holds_ok
+from aicad.kits.structure.structure_help import STRUCTURE_EXAMPLE
 
 PETG = Profile(process="fdm", material="petg")
 HOLDS = '''        yield holds_ok(self.tower, self.base, loads=Load(self.tower.top, (-10 * N, 0 * N, 0 * N), kind="short"),

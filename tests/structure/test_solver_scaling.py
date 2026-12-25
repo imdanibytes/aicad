@@ -7,7 +7,7 @@ floor, an exact zero row degenerate with other free motions mixed into them (LAP
 eigenspace), its 1/1e-150 blew the free motions and the solution up: |Kx - F|/|F| reached 2.3e123."""
 import numpy as np
 
-from aicad.structure import frame
+from aicad.strength import frame
 
 
 def _degenerate(seed: int, n: int = 12, free: int = 3, zero: int = 4):
@@ -23,12 +23,12 @@ def _degenerate(seed: int, n: int = 12, free: int = 3, zero: int = 4):
 
 def test_the_three_scalings_are_one_and_a_zero_diagonal_is_the_largest():
     k, _ = _degenerate(0)
-    d = frame._jacobi(k)
+    d = frame.jacobi_scale(k)
     assert d[4] == np.sqrt(max(np.abs(np.diag(k)).max(), 1.0))  # as `_hold` and D2's `_free_motions` took it
     assert np.allclose(np.delete(d, 4), np.sqrt(np.abs(np.delete(np.diag(k), 4))))
     assert np.array_equal(frame._relative_eigen(k)[0], d)
     zeros = np.zeros((12, 12))
-    assert np.array_equal(frame._jacobi(zeros), np.ones(12))  # nothing held anywhere: unit scaling
+    assert np.array_equal(frame.jacobi_scale(zeros), np.ones(12))  # nothing held anywhere: unit scaling
 
 
 def test_a_load_off_a_degenerate_zero_rows_free_motions_is_solved_not_blown_up():
@@ -44,7 +44,7 @@ def test_a_load_off_a_degenerate_zero_rows_free_motions_is_solved_not_blown_up()
 def test_the_open_walls_discriminant_never_goes_under_zero():
     """m13: a piece whose line runs through another's middle (c = g² exactly, rounding a hair under): the sqrt took
     a negative and warned `invalid value encountered in sqrt` (seen from test_fuzz_members), its NaN masked."""
-    from aicad.structure.sections import walls
+    from aicad.strength.sections import walls
 
     quad = np.array([[1.7, 2.9], [8.989041646776242, 3.299839807374754], [23.16728513295397, 11.388561068900506],
                      [23.96696474770348, -3.1895222246519803]])  # (0,0), (1,0), (3,1), (3,-1) turned 0.0548, x7.3
@@ -59,7 +59,7 @@ def test_an_mgn_zf_block_is_a_clearance_class_with_no_preload():
     from dataclasses import replace
 
     from aicad.kits.mech.catalogue.data import MGN12H
-    from aicad.structure import springs as sp
+    from aicad.strength import springs as sp
 
     for spec in (MGN12H, replace(MGN12H, name="MY12", rail="MY12")):  # Hiwin's series, and a block of your own
         p0, words = sp.preload_p0(spec, "ZF")

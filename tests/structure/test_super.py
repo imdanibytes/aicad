@@ -6,17 +6,17 @@ per-pose factorisation (`Linear`, its K given per band end as a spring's stiffne
 import numpy as np
 import pytest
 
-import aicad.structure.frame as fr
-import aicad.structure.frame_linear as frame_linear
+import aicad.strength.frame as fr
+import aicad.strength.frame_linear as frame_linear
 from aicad.errors import AicadError
-from aicad.structure.frame import Beam, BeamFrame, IllConditioned, Spring, Super, kinematic, solve
-from aicad.structure.frame_linear import Linear
+from aicad.strength.frame import Beam, BeamFrame, IllConditioned, Spring, Super, kinematic, solve
+from aicad.strength.frame_linear import Linear
 from tests.structure.test_fuzz_springs import KAPPA, E, G, _section
 
 
 def _beam_K(f, b) -> np.ndarray:
     """Beam `b`'s 12x12 stiffness in world axes, over its nodes i then j: a `Super`'s K for it."""
-    L, R = fr._axes(f.nodes[b.i], f.nodes[b.j], b.y)
+    L, R = fr.beam_axes(f.nodes[b.i], f.nodes[b.j], b.y)
     T = np.kron(np.eye(4), R)
     return T.T @ fr.beam_local(b.E, b.G, b.A, b.Iy, b.Iz, b.J, b.Ay, b.Az, L) @ T
 
@@ -204,7 +204,7 @@ def test_a_condensed_plate_is_a_super_as_it_is_and_reads_as_the_plate():
     """Task 3's `condense` K, taken as it is: the 300 x 200 plate on four screw groups held in translation, 100N along
     its normal at a fifth, reads in both solvers what the plate's own solve reads, at both couplings, the soft end
     given to `Linear` as a band end's K."""
-    from aicad.structure.plates import condense
+    from aicad.kits.structure.plates import condense
     from tests.structure.test_plates import plate_300x200, respond, screwed
 
     plate, pats = plate_300x200(), screwed()

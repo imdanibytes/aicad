@@ -17,8 +17,8 @@ import pytest
 
 from aicad import build_file
 from aicad.kernel import mass
-from aicad.structure.kernel import stiffness_measured as tip, stiffness_report as tip_report
-from aicad.structure import modes
+from aicad.kits.structure.kernel import stiffness_measured as tip, stiffness_report as tip_report
+from aicad.kits.structure import modes
 from tests.mech.test_tip_fixes import FIXES
 
 ROUTER = Path(__file__).parents[2] / "examples" / "router"

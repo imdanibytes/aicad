@@ -20,7 +20,7 @@ from aicad.core.units import mm, require, value_text
 from aicad.errors import AicadError, caller_source
 from aicad.flexible import Flexible
 from aicad.kits.mech.swing import Swing
-from aicad.structure.loading import Loading
+from aicad.strength.loading import Loading
 
 SENSES = {"ccw": 1, "cw": -1}
 

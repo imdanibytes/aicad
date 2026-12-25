@@ -9,11 +9,11 @@ from types import SimpleNamespace
 import pytest
 
 from aicad import build_file
-from aicad.structure.kernel import stiffness_measured as tip, stiffness_report as tip_report
-from aicad.structure.kernel import stiffness_loops
+from aicad.kits.structure.kernel import stiffness_measured as tip, stiffness_report as tip_report
+from aicad.kits.structure.kernel import stiffness_loops
 from aicad.kits.cnc.kernel import tip_tool  # E6: the tool's holder is the tool end's
 from aicad.kits.mech.belt import Belt
-from aicad.structure.frame import IllConditioned
+from aicad.strength.frame import IllConditioned
 from tests.mech.test_tip_shared import IGNORE, ROUTER, SHARED
 
 
@@ -108,7 +108,7 @@ def test_a_bounded_joint_whose_own_member_has_no_beams_takes_the_loops_softest_m
     """fix-C3-report concern 1 (T4 I3: never pinned inside the band): a one-screw joint between a member with no beams
     and a block reads EC3's soft end over the loop's softest member that can scale it, never pinned at its soft end;
     where the joined member scales it, its own reading stands."""
-    from aicad.structure.frame import Beam
+    from aicad.strength.frame import Beam
 
     nodes = [(0.0, 0.0, 0.0), (100.0, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, 200.0, 0.0)]
 

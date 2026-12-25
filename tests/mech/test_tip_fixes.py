@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 
 from aicad import build_file
-from aicad.structure.kernel import stiffness_measured as tip
-from aicad.structure.kernel import stiffness_loops
+from aicad.kits.structure.kernel import stiffness_measured as tip
+from aicad.kits.structure.kernel import stiffness_loops
 from tests.mech.test_tip_loop import IGNORE, ROUTER, STAGE
 
 FIXES = STAGE.replace("__main_part__ = TipStage", '''
@@ -112,7 +112,7 @@ def test_each_direction_reads_on_its_own_where_another_drives_a_free_motion(proj
 def too_soft(tmp_path_factory):
     """The undriven stage with aicad's `TOO_SOFT` at 1, so every held solve is too soft to read (R3: R2 forced its
     grey band here, `FREE_LEAK` at 1e30 or `REACH_CAP` at 1e-300, retired with it)."""
-    from aicad.structure import frame
+    from aicad.strength import frame
 
     root = Path(shutil.copytree(ROUTER, tmp_path_factory.mktemp("s") / "router", ignore=IGNORE))
     (root / "parts" / "tipfixes.py").write_text(FIXES)

@@ -1,9 +1,9 @@
 """The probe's plotter with its two axes as sub-assemblies (A1 planning): the same parts, places and checks as
 parts/plotter.py (the E1 after-probe's flat model, verbatim), the axes placed (Y turned 90deg) instead of mapped by
 `Place`, every part a check names reached through the axis' exports."""
-from aicad import (M2, M3, M3_FLAT, Angle, Assembly, Length, Pose, Support, ball_key, deg, holds_ok, mm, no_interference,
-                   reach, s, screw_fits)
-from aicad.kits import mech
+from aicad import (M2, M3, M3_FLAT, Angle, Assembly, Length, Pose, ball_key, deg, mm, no_interference, reach, s,
+                   screw_fits)
+from aicad.kits import mech, structure
 from aicad.parts import Foot
 
 from lib.controller import Controller
@@ -88,11 +88,11 @@ class NPlotter(Assembly):
                 yield reach(ax.bridge.post_screws_a)
                 yield reach(ax.bridge.post_screws_b)
                 path = (ax.post_a, ax.post_b, ax.bridge, ax.rods, ax.mount)
-                sup = [Support(self.base), Support(ax.post_a.sole, "fixed"), Support(ax.post_b.sole, "fixed")]
+                sup = [structure.Support(self.base), structure.Support(ax.post_a.sole, "fixed"), structure.Support(ax.post_b.sole, "fixed")]
             else:
                 path = (ax.bridge, ax.rods, ax.mount)
-                sup = [Support(self.base), Support(ax.bridge.sole_a, "fixed"), Support(ax.bridge.sole_b, "fixed")]
-            yield holds_ok(*path, loads=ax.belt, supports=sup + [Support(ax.mount.sole, "fixed")])
+                sup = [structure.Support(self.base), structure.Support(ax.bridge.sole_a, "fixed"), structure.Support(ax.bridge.sole_b, "fixed")]
+            yield structure.holds_ok(*path, loads=ax.belt, supports=sup + [structure.Support(ax.mount.sole, "fixed")])
 
 
 __main_part__ = NPlotter

@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from aicad.errors import AicadError
-from aicad.structure.frame import (
+from aicad.strength.frame import (
     BeamFrame, IllConditioned, Unsolved, _Ambiguous, _Free, _TooSoft, _at_one_point, _checked, _condense, _digest,
     _free_motions, _hold, _ill, _kinematic_beams, _kinematic_rows, _kinematic_supers, _length_scale, _loaded, _members,
     _null, _read, _relative_eigen, _relative_one, _rigid_null, _rows, _single, _spring_scale, _stiffness, _super_K,

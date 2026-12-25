@@ -51,9 +51,9 @@ Checklists (evidence)
 import math
 
 from aicad import (
-    Angle, Assembly, Length, build_order, buy, centre_of_mass, check, deg, feet_ok, mm, no_interference, rpm, s,
+    Angle, Assembly, Length, build_order, buy, centre_of_mass, check, deg, mm, no_interference, rpm, s,
 )
-from aicad.kits import mech
+from aicad.kits import mech, structure
 from aicad.kits.mech import Rod
 
 from lib.specs import (
@@ -126,7 +126,7 @@ class Fan(Assembly):
         yield mech.turns_ok(self, self.osc)
         yield mech.transmission_ok(self.osc, "anchor", between=("pivot", "rod_crank"), least=40 * deg)
         yield mech.drives_ok(self.head.osc_drive, self.osc, speed=5 * rpm, accel=0.5 * s)
-        yield feet_ok(self)
+        yield structure.feet_ok(self)
 
         # IEC 60335-2-80 10deg inclined-plane tip stability (inscribed polygon radius of the 5 feet)
         cx, cy, cz = centre_of_mass(self)

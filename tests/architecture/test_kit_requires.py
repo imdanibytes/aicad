@@ -7,7 +7,7 @@
   the count recorded beside it.
 
 The kits are the registry's (`aicad.kit.every_kit()`), wherever they live: a kit in `aicad.kits.<name>`, in
-`aicad.structure.modes` or anywhere else is covered, its package's modules with it, and a new kit edits nothing here.
+`aicad.kits.structure.modes` or anywhere else is covered, its package's modules with it, and a new kit edits nothing here.
 The `declared` kit is the core's own facets (temperature, modulus), which the core reads.
 
 An import counts in every spelling: `import a.b`, `from a import b` (the submodule `a.b` too), a relative import, an
@@ -138,7 +138,7 @@ def test_the_core_reaches_no_further_into_a_kit():
     more = {m: sorted(names) for m, names in got.items() if len(names) > want.get(m, 0)}
     fewer = {m: (len(got.get(m, ())), most) for m, most in want.items() if len(got.get(m, ())) < most}
     assert not more, (f"core modules reaching further into a kit than recorded (let the kit publish it instead, as a "
-                      f"belt does its load, aicad.structure.loading): {more}")
+                      f"belt does its load, aicad.strength.loading): {more}")
     assert not fewer, f"core modules reaching less into a kit: lower ALLOWED to (got, recorded): {fewer}"
 
 
@@ -192,8 +192,8 @@ def test_a_docstring_or_a_sentence_naming_a_kit_is_no_dependency():
 
 
 def test_a_kit_anywhere_is_covered():
-    """A kit living outside `aicad.kits` (a vibration kit as `aicad.structure.modes`) is read from the registry, not
+    """A kit living outside `aicad.kits` (a kit in `aicad.strength.frame`) is read from the registry, not
     by its path: a core module importing it is caught."""
-    kits = {**_registry(), "modes": "aicad.structure.modes"}
-    got = {name for name in imported(_module("from aicad.structure import modes\nimport aicad.structure.data"))}
-    assert [n for n in got if _kit_of(n, kits) == "modes"] == ["aicad.structure.modes"]
+    kits = {**_registry(), "frame": "aicad.strength.frame"}
+    got = {name for name in imported(_module("from aicad.strength import frame\nimport aicad.strength.data"))}
+    assert [n for n in got if _kit_of(n, kits) == "frame"] == ["aicad.strength.frame"]

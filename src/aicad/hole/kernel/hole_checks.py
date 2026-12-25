@@ -780,7 +780,7 @@ def measure_screw_fits(node: Built, decl, profile) -> HoleOutcome:
     torque = getattr(decl, "torque", None)
     if torque is not None:  # R2 (spec §2): its preload, F = T/(K·d), K 0.2 to 0.3
         from aicad.checks import Input
-        from aicad.structure.data import PRELOAD, cite, preload
+        from aicad.strength.data import PRELOAD, cite, preload
 
         d = decl.screw.d.value
         lo, hi = preload(torque.value, d, 0.3), preload(torque.value, d, 0.2)
@@ -1056,14 +1056,14 @@ def _fix(governs: str, kind: str, slot: bool) -> str:
 def _rated(decl, profile, o: HoleOutcome, t_built: Built, i_built: Built, n: int, t_through: float,
            t_into: float, wall: float | None = None) -> HoleOutcome:
     """E1 (spec §4): a passing fit under `decl.load` (along the screws) and `decl.shear` (across them), each shared
-    evenly by its `n` screws, rated per screw (`aicad.structure.joints.rate`, its boss's share of pull-out from the
+    evenly by its `n` screws, rated per screw (`aicad.strength.joints.rate`, its boss's share of pull-out from the
     profile's walls and infill): a failure on a rating over 1 naming what governs and its fix; `capacity-unknown`
     when a capacity has no data; the ratings' lines in the record. `t_through` and `t_into` the plies the shank bears
     on (the grip; the engagement or the nut's height); `wall` a nut trap's wall over its nut. A warning the fit
     already carries (`screw-protrudes`) is kept, a rating's unknown capacity then said beside it."""
     from aicad.checks import Input
     from aicad.core.units import Quantity, force_text
-    from aicad.structure import joints as jt
+    from aicad.strength import joints as jt
 
     if decl.load is None and decl.shear is None:
         return o
@@ -1078,7 +1078,7 @@ def _rated(decl, profile, o: HoleOutcome, t_built: Built, i_built: Built, n: int
     rating = jt.rate(jt.Share(pull, across), kind=spec.purpose, screw=decl.screw, into=into, through=through,
                      case_kind=decl.kind, profile=profile, t_through=max(t_through, 0.0), t_into=max(t_into, 0.0),
                      slot=slot, boss=boss, wall=wall)
-    inputs = tuple(Input(f"each screw ({decl.kind})", line, "derived", "aicad.structure.joints: each line names its "
+    inputs = tuple(Input(f"each screw ({decl.kind})", line, "derived", "aicad.strength.joints: each line names its "
                          "sources") for line in rating.lines)
     each = (f"each of {n} screws carries {force_text(Quantity(pull, 'force'))} along it and "
             f"{force_text(Quantity(across, 'force'))} across ({decl.kind})")

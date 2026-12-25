@@ -134,7 +134,7 @@ def test_with_no_tensioner_a_frame_that_slackens_the_belt_past_its_running_range
 def test_a_declared_holds_on_a_part_with_no_data_is_not_modelled():
     # line_frame sets its path up as measure_holds does: a part with no stiffness data is named, not passed to the
     # frame model (E1 Fix C1: an obscure "kernel failed to measure")
-    from aicad import holds_ok
+    from aicad.kits.structure import holds_ok
     from aicad.kits import mech
     from aicad.project import build_file
 

@@ -16,7 +16,7 @@ from hypothesis import strategies as st
 
 from aicad import mm
 from aicad.kits import mech
-from aicad.structure import fatigue
+from aicad.strength import fatigue
 
 WIRES = st.sampled_from(sorted(mech.spring.FATIGUE))
 METALS = st.sampled_from(["steel", "steel_4130", "stainless_316", "aluminium_6061", "brass"])

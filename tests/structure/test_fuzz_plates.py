@@ -10,7 +10,7 @@ import numpy as np
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad.structure.plates import Patch, Plate, condense
+from aicad.kits.structure.plates import Patch, Plate, condense
 from tests.structure.test_plates import grid, group
 
 E_AL, NU_AL = 69000.0, 0.33

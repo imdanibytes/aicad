@@ -3,7 +3,7 @@
 aicad's own checks read, and what each is when no requested analysis writes it. Each fallback is a plugin like any other:
 `temperature` from a part's `service_temp` (25°C when none is declared) and a cable's `cables_ok(ambient=)`; `mean_temperature`
 from its `temperature`; `air` from
-`electrics_ok(ambient=)`; `modulus` and `strength` from `aicad.structure.data`'s figures at the part's `temperature`,
+`electrics_ok(ambient=)`; `modulus` and `strength` from `aicad.strength.data`'s figures at the part's `temperature`,
 solved or declared. Their solves are the reads their keys would make, so the facet store keeps none (`stored=False`).
 Their views (`service_temp`; the room figures `modulus` and `strength`; `heat`, the curves both fall by) are given on
 every analysis subtree too, so a kit's solve reads the core's fallbacks without declaring them.
@@ -105,7 +105,7 @@ class DeclaredAir:
 
 @dataclass(frozen=True)
 class DeclaredModulus:
-    """`modulus`'s fallback: each part's material's Young's modulus (MPa, `aicad.structure.data`) at the part's
+    """`modulus`'s fallback: each part's material's Young's modulus (MPa, `aicad.strength.data`) at the part's
     `temperature` (a part with no data in aicad has none)."""
 
     name: ClassVar[str] = "declared.modulus"
@@ -123,7 +123,7 @@ class DeclaredModulus:
 @dataclass(frozen=True)
 class DeclaredStrength:
     """`strength`'s fallback: each part's material's strength (MPa: a metal's yield, a print's in-plane tensile
-    strength, `aicad.structure.data`) at the part's `temperature`."""
+    strength, `aicad.strength.data`) at the part's `temperature`."""
 
     name: ClassVar[str] = "declared.strength"
     version: ClassVar[int] = 1
@@ -153,11 +153,11 @@ KIT = register(Kit(
               means="the temperature of the air round a part (the room's, or its enclosure's); by default a check's "
                     "own electrics_ok(ambient=)"),
         Facet("modulus", ("part",), "MPa", fallback="declared.modulus",
-              means="a part's Young's modulus; by default its material's in aicad.structure.data (aicad help "
+              means="a part's Young's modulus; by default its material's in aicad.strength.data (aicad help "
                     "materials) at its temperature"),
         Facet("strength", ("part",), "MPa", fallback="declared.strength",
               means="a part's strength, a metal's yield or a print's in-plane tensile strength; by default its "
-                    "material's in aicad.structure.data (aicad help materials) at its temperature"),
+                    "material's in aicad.strength.data (aicad help materials) at its temperature"),
     ),
     fallbacks=(DeclaredTemperature, SameThroughout, DeclaredAir, DeclaredModulus, DeclaredStrength), stored=False,
     # on any subtree, so a kit's solve reads the core's fallbacks without declaring a view of its own
@@ -166,9 +166,6 @@ KIT = register(Kit(
            KitView("strength", "aicad.analysis.kernel.backbone_reader:strengths"),
            KitView("heat", "aicad.analysis.kernel.backbone_reader:heats")),
     readers=(
-        Reader("holds_ok, belt_ok: frame", ("strength[part]", "modulus[part]", "temperature[part]"),
-               "each member's and joint's strength and stiffness at its temperature (a stepper's 50°C for the "
-               "strength of a part beside one, unless declared)", ("aicad.structure.kernel.structure_measured",)),
         Reader("screw_fits(load=), grown_ok", ("strength[part]", "modulus[part]"),
                "each part's strength at its temperature, and its stiffness where the check reads one",
                ("aicad.hole.kernel.hole_checks", "aicad.kernel.grow.check")),

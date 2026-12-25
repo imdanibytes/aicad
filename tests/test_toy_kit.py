@@ -349,7 +349,7 @@ def test_its_trait(kit):
     block its capability says it is, where a cast part of its process alone is a member."""
     from aicad import traits
     from aicad.help import trait_kinds as traits_help
-    from aicad.structure.kernel.stiffness_loops import loop_kind
+    from aicad.kits.structure.kernel.stiffness_loops import loop_kind
     from tests.kits_toy.pottery.parts import KilnShelfPost
 
     class Cast(Part):

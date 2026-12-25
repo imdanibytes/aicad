@@ -497,19 +497,12 @@ def test_each_registered_lint_matches_its_implementation():
                                            "printed-thread-small",  # G2a Task 4: an M5 thread's warning
                                            # the mech kit's belt, drive, lift and sag warnings (G2b, R1) are
                                            # its Kit(warnings=) since open core O6: in `warned`
-                                           # E1: warnings from screw_fits(load=), holds and belt_ok's frame rule,
-                                           # not lints (Tasks 6, 7, 8; Fix C1's screw-protrudes)
-                                           "capacity-unknown", "fixity-decides", "needs-fea", "printed-near-heat",
-                                           "screw-protrudes",
-                                           # R1: feet_ok's warning (Task 10), not a lint
-                                           "foot-load",
+                                           # E1: warnings from screw_fits(load=) (Fix C1's screw-protrudes)
+                                           "capacity-unknown", "screw-protrudes",
                                            # a screw short of 2·d in aluminium (cables_ok's own are the
                                            # wiring kit's Kit(warnings=): in `warned`)
                                            "short-engagement",
-                                           # a passing holds that carries nothing (probe FINDINGS quick fix 11)
-                                           "holds-vacuous", "load-not-carried", "preload-exceeded",
-                                           "stiffness-straddles", "limit-band", "play-exceeds", "low-first-mode", "decompresses",
-                                           "slips",
+                                           "limit-band",
                                            # F1: the fab pack's screw lengths, not a lint (Task 2)
                                            "fab-screw-length",
                                            # F1: a B-rep hole no feature lists, raised by the pack (Task 6)

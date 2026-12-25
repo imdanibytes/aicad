@@ -25,7 +25,7 @@ from aicad.kernel.mass import MassReader
 from aicad.mechanism import Coordinate
 from aicad.kits.mech.statics import G, stencil, turn_rate
 from aicad.profile import Profile
-from aicad.structure.holds import Load
+from aicad.kits.structure.holds import Load
 
 from tests.mech.e5_rigs import ZERO, Pendulum, balancing_a, statics
 

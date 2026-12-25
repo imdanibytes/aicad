@@ -5,7 +5,7 @@ merged here, the section's handler (`aicad.kit.SECTIONS`):
   joint's `kind=` take beyond the core's seven, merged into `aicad.core.relations.KINDS` after the core's, in the
   kits' load order (each kit's in its declared order).
 - `frame_springs=("module:Class", ...)`: its finders of the springs its parts are in a load path's frame
-  (`aicad.structure.frame_springs.FrameSprings`);
+  (`aicad.strength.frame_springs.FrameSprings`);
 - `part_checks=("module:function", ...)`: the checks its features bring to the part that has them, each
   `function(part) -> [Declaration]`, measured with the part's own `checks()` (a split print's seams, their screws);
 - `joins=("module:function", ...)`: the pairs of parts its calls in an assembly joined, each `function(assembly) ->
@@ -71,7 +71,7 @@ def invalid(kit) -> str | None:
                     f"callable, finder(built) -> [Relation]")
     if not (isinstance(kit.frame_springs, tuple)
             and all(isinstance(f, str) and _FUNCTION.fullmatch(f) for f in kit.frame_springs)):
-        return ("frame_springs is a tuple of \"module:Class\" names, each an aicad.structure.frame_springs.FrameSprings, "
+        return ("frame_springs is a tuple of \"module:Class\" names, each an aicad.strength.frame_springs.FrameSprings, "
                 f"got {kit.frame_springs!r}")
     for field, gives in (("part_checks", "function(part) -> [Declaration]"), ("joins", "function(assembly) -> [Join]")):
         value = getattr(kit, field)

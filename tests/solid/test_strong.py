@@ -9,7 +9,7 @@ from aicad.catalog import M8
 from aicad.kits import mech, solid
 from aicad.kits.solid.kernel import study
 from aicad.parts import Screw
-from aicad.structure import fatigue
+from aicad.strength import fatigue
 
 LONG, WIDE, DEEP, LOAD = 80.0, 10.0, 12.0, 400.0
 BEAM = 250 / (6 * LOAD * LONG / (WIDE * DEEP**2))  # steel's yield over the stress at the bar's root

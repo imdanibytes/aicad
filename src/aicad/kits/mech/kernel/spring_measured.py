@@ -4,7 +4,7 @@ their one-way contacts. A ball-screw drive is an axial spring along the screw at
 the nut is screwed to and the part the support is (the nut, the screw and the support are the spring: the frame
 carries no members for them). `frame_model.build_model` places them for `holds`; the tip check places them per pose.
 
-Each spring (`GuideSpring`, `DriveSpring`) carries its band (`aicad.structure.springs`) and its rating: a block's equivalent static load
+Each spring (`GuideSpring`, `DriveSpring`) carries its band (`aicad.strength.springs`) and its rating: a block's equivalent static load
 against its C0 (Hiwin's static safety), a drive's axial force against its fixed support's permissible axial load
 (THK). Working units N, mm, N·mm."""
 import math
@@ -14,8 +14,8 @@ import numpy as np
 
 from aicad.cards import Source
 from aicad.core.part_fields import optional
-from aicad.structure import springs as sp
-from aicad.structure.frame_springs import DriveTrain, FrameSpring, FrameSprings, Rated
+from aicad.strength import springs as sp
+from aicad.strength.frame_springs import DriveTrain, FrameSpring, FrameSprings, Rated
 from aicad.traits import capable, has
 
 # Hiwin's static safety f_s = C0/P: 1.25 to 3.0 normal, 3.0 to 5.0 with jolting and vibration (a router cuts):

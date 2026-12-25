@@ -257,7 +257,7 @@ BENCH_NO_FEET = " at the bench (desk=False; nothing stands on aicad.parts.Foot, 
 DESK_DEPTH = 500.0  # mm
 
 
-def _feet(node) -> list:
+def feet_below(node) -> list:
     """The `aicad.parts.Foot` units with a body below `node` (A1: at any depth). Only feet below the checking node
     count: a sub-assembly's own checks get no desk from feet in the machine above it."""
     return [u for u in _units_of(node).values() if has(u.part, "foot") and u.solids()]
@@ -267,17 +267,17 @@ def _bench(node, decl, feet=None) -> str:
     """A pass's words for `desk=False` (A1): at the bench, with the desk left out, or with no feet to stand on."""
     if decl.desk:
         return ""
-    return BENCH if (_feet(node) if feet is None else feet) else BENCH_NO_FEET
+    return BENCH if (feet_below(node) if feet is None else feet) else BENCH_NO_FEET
 
 
 def _desk(node, feet=None) -> list:
-    """A1 (spec §6): when `node` stands on `aicad.parts.Foot`s (`feet`, else `_feet`), the plane under the lowest of
+    """A1 (spec §6): when `node` stands on `aicad.parts.Foot`s (`feet`, else `feet_below`), the plane under the lowest of
     them as a solid slab `DESK_DEPTH` round the machine and as deep: `[(DESK, shape, box, None)]`, else []. The feet
     are taken to point down: the plane is the world's horizontal, under the built root's gravity (-z), whatever
     way the feet face (a machine laid on its side gets a desk at its lowest foot's z all the same)."""
     from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
 
-    feet = _feet(node) if feet is None else feet
+    feet = feet_below(node) if feet is None else feet
     if not feet:
         return []
     z0 = min(_box(f.shape).CornerMin().Z() for f in feet)
@@ -659,7 +659,7 @@ def _reach(node, decl, profile, only=None, brief: bool = False, left=None, heads
         bodies = _bodies(node, moves, bands, left)
     except BandBroken as broke:
         return _Reached(check_result(node, decl, FAIL, f"reach: {broke.message}", code=broke.code), None, [], [])
-    feet = _feet(node)
+    feet = feet_below(node)
     if decl.desk:
         bodies += _desk(node, feet)
     found = _heads(node, decl, moves, left, profile) if heads is None else heads(moves, left)
@@ -761,7 +761,7 @@ def fast_reach(node, decl, profile):
     cables = _cables(node, decl)
     left = (states.left_of(node, decl) if decl.without else _left_out(node, decl)) | cables
     positions = list(decl.at.moveds) if isinstance(decl.at, AnyOf) else [decl.at]
-    feet = _feet(node)
+    feet = feet_below(node)
     blocked, heads, tilting, broken = None, {}, {}, None
     for at in positions:
         moves, bands = scene(node, decl, at)

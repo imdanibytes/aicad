@@ -75,7 +75,7 @@ LOOPS: dict = {}  # each check's (node, loop, decl), as the report read them (R2
 
 @pytest.fixture(scope="module")
 def tips(project):
-    from aicad.structure.kernel import stiffness_report as tip_report
+    from aicad.kits.structure.kernel import stiffness_report as tip_report
 
     real = tip_report.report
 
@@ -223,8 +223,8 @@ def test_the_deciding_set_settles_the_straddle_and_no_smaller_part_of_it_does(ti
     101µm, a straddle still)."""
     from itertools import combinations
 
-    from aicad.structure.kernel import stiffness_measured as tip
-    from aicad.structure.kernel.stiffness_report import _along
+    from aicad.kits.structure.kernel import stiffness_measured as tip
+    from aicad.kits.structure.kernel.stiffness_report import _along
 
     checked = []
     for name in ("wood", "aluminium"):

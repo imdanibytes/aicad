@@ -6,8 +6,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-import aicad.structure.frame as fr
-import aicad.structure.frame_linear as frame_linear
+import aicad.strength.frame as fr
+import aicad.strength.frame_linear as frame_linear
 
 ROUTER = Path(__file__).parents[2] / "examples" / "router"
 IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
@@ -24,7 +24,7 @@ def router(tmp_path_factory):
     real_free, real_verdict = fr._free_motions, fr._Free.verdict
 
     def free_motions(K):
-        d = fr._jacobi(K)
+        d = fr.jacobi_scale(K)
         rel = np.linalg.eigvalsh(K / d[:, None] / d[None, :])
         rel = rel / rel[-1]
         got = real_free(K)

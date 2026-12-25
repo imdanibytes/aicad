@@ -30,11 +30,12 @@ import pytest
 from hypothesis import assume, event, given, settings
 from hypothesis import strategies as st
 
-from aicad import Assembly, Box, Cylinder, Datum, Part, Pose, build, deg, evaluate, feet_ok, mm, xyz
+from aicad import Assembly, Box, Cylinder, Datum, Part, Pose, build, deg, evaluate, mm, xyz
+from aicad.kits.structure import feet_ok
 from aicad.core.part import ParamError
 from aicad.core.units import UnitError
 from aicad.kernel.faces import bounds, volume
-from aicad.structure.kernel.feet_measured import _inside, shares
+from aicad.kits.structure.kernel.feet_measured import _inside, shares
 from aicad.kits import mech
 from aicad.parts import Foot, PartError
 from aicad.parts import foot_data as fd

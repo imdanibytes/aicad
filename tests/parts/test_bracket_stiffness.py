@@ -20,7 +20,7 @@ from aicad import N, build, m, mm
 from aicad.errors import AicadError
 from aicad.kits.cnc import Bracket
 from aicad.kits.cnc import frame_data as fd
-from aicad.structure import joint_springs as js
+from aicad.kits.structure import joint_springs as js
 from tests.mech.test_measured import blocks, corner, tip_of
 
 

@@ -8,7 +8,7 @@
 ### Changed
 
 - The compliant mechanism solve and its rules are the flex kit's: `aicad.kits.flex.flexure` and `aicad.kits.flex.flex_rules` were `aicad.structure.flexure` and `aicad.flex_rules`.
-- Kits may use `aicad.structure.data`, `aicad.analysis.kernel.backbone_reader`, `aicad.kernel.fields`, `aicad.kernel.measure.distance` and `aicad.kernel.sketch`.
+- Kits may use `aicad.strength.data`, `aicad.analysis.kernel.backbone_reader`, `aicad.kernel.fields`, `aicad.kernel.measure.distance` and `aicad.kernel.sketch`.
 
 ### Removed
 

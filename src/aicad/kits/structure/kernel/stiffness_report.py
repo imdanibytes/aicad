@@ -22,15 +22,15 @@ from dataclasses import dataclass
 import numpy as np
 
 from aicad.checks import FAIL, PASS, Input
-from aicad.structure.kernel.stiffness_measured import (
+from aicad.kits.structure.kernel.stiffness_measured import (
     LoopRefused, um_text, along_words, band_of, free_at, loop_readings, settled, solve_pose,
 )
-from aicad.structure.kernel.stiffness_loops import end_of, solved
-from aicad.structure.stiffness import GENERIC
-from aicad.structure import springs as sp
-from aicad.structure import stiffness_data as td
-from aicad.structure.frame import IllConditioned
-from aicad.structure.joint_springs import SLIP_MU
+from aicad.kits.structure.kernel.stiffness_loops import end_of, solved
+from aicad.kits.structure.stiffness import GENERIC
+from aicad.strength import springs as sp
+from aicad.kits.structure import stiffness_data as td
+from aicad.strength.frame import IllConditioned
+from aicad.kits.structure.joint_springs import SLIP_MU
 from aicad.core.part_fields import optional
 
 TOP = 5  # terms printed; the record carries all
@@ -198,8 +198,8 @@ def _mass_points(node, decl, loop, profile, k: int) -> list:
     from the spec's "nearest node of its own", kept as the conservative reading: on the router it reads the mode lower
     than the nearest node does (R3 Task 7's probe: X 20.1 against 21.3Hz with the machine hung from its work)."""
     from aicad.kernel.mass import mass_inertia
-    from aicad.structure.kernel.stiffness_loops import _moves, _shift
-    from aicad.structure.modes import MassPoint
+    from aicad.kits.structure.kernel.stiffness_loops import _moves, _shift
+    from aicad.kits.structure.modes import MassPoint
 
     names = list(node.children)
     carried, vectors = _moves(node, names, decl)
@@ -228,7 +228,7 @@ def _mass_points(node, decl, loop, profile, k: int) -> list:
 
 def _carried(masses: list, U: np.ndarray) -> np.ndarray:
     """The mass points' six motions (6m, L) under `L` solutions `U` (L, n, 6): `modes.carry`'s T·u, node by node."""
-    from aicad.structure.modes import _rigid
+    from aicad.kits.structure.modes import _rigid
 
     out = np.zeros((6 * len(masses), U.shape[0]))
     for i, mp in enumerate(masses):
@@ -240,7 +240,7 @@ def _carried(masses: list, U: np.ndarray) -> np.ndarray:
 
 def _unit_loads(masses: list) -> list:
     """A unit load at each mass point's six dofs, on its nodes: Tᵀ·e (a force f at arm r from a node: f and r × f)."""
-    from aicad.structure.modes import _rigid
+    from aicad.kits.structure.modes import _rigid
 
     loads = []
     for mp in masses:
@@ -259,14 +259,14 @@ def _ground(node, decl, loop, k: int) -> tuple[list, str]:
     graph, across parts off the loop that no slide carries, to the stationary loop parts it carries (the root: the
     router's base); each is held at its own frame node nearest the foot's top. None with no foot (the machine then
     hangs from the work alone, and the words say so). The static loop never reads this: it is the mode's alone."""
-    from aicad.kernel.access import _feet
+    from aicad.kernel.access import feet_below
     from aicad.kernel.connections import graph
     from aicad.kernel.faces import bounds
-    from aicad.structure.kernel.feet_measured import STAND_TOL
-    from aicad.structure.kernel.stiffness_loops import _moves, _unit
+    from aicad.kits.structure.kernel.feet_measured import STAND_TOL
+    from aicad.kits.structure.kernel.stiffness_loops import _moves, _unit
 
     voice = decl.voice
-    every = _feet(node)
+    every = feet_below(node)
     if not every:
         return [], f"{voice.ground} alone (no aicad.parts.Foot under {voice.whole})"
     z0 = min(bounds(f.shape)[2] for f in every)
@@ -316,8 +316,8 @@ def _first_mode(node, decl, loop, c: int, f: float, profile, k: int, memo: dict)
     `(kind, what)`: ("band", `Modes`); ("zero", words) where a unit load drives a free motion (a mass on a part
     nothing holds that way: a mode at 0Hz); ("unknown", why) where the mode's own solve can't read direction `c` or
     its bounds come out of order; None with no mass. `IllConditioned` where aicad can't read the solve."""
-    from aicad.structure.kernel.stiffness_measured import _free_words, mode_solve
-    from aicad.structure import modes
+    from aicad.kits.structure.kernel.stiffness_measured import _free_words, mode_solve
+    from aicad.kits.structure import modes
 
     if k not in memo:
         masses = _mass_points(node, decl, loop, profile, k)

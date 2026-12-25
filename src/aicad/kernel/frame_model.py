@@ -4,7 +4,7 @@ every way (one screw); a planar contact one-way along its normal; a rod pressed 
 bare `joint()` rigid, or a ball), the loads where they reach the path, the supports. Built once (the slicing is the
 cost), tied once per bound. R2 (spec §5): a carriage on its rail is a guide spring in place of their one-way
 contacts, and a ball-screw drive whose nut and fixed support stand on the path an axial spring along its screw
-(`aicad.structure.frame_springs`): each spring at its band's stiff end with the joints rigid, at its soft end with
+(`aicad.strength.frame_springs`): each spring at its band's stiff end with the joints rigid, at its soft end with
 them pinned, so the bounds still bracket."""
 from dataclasses import dataclass, field
 
@@ -14,8 +14,8 @@ from aicad.core.units import Quantity, record_text
 from aicad.kernel.connections import corners, on_face
 from aicad.kernel.loads import entry
 from aicad.kernel.members import build_member, member_modulus, section_reduction
-from aicad.structure.frame import BeamFrame, Spring, Tie
-from aicad.structure.frame_springs import springs_on
+from aicad.strength.frame import BeamFrame, Spring, Tie
+from aicad.strength.frame_springs import springs_on
 
 BOUNDS = ("rigid", "pinned")
 LINE = 0.5  # mm: screws within this of one line are a row (a hinge in the pinned bound)
@@ -122,7 +122,7 @@ def axes_across(n) -> tuple:
     return tuple(map(tuple, (n, a, np.cross(n, a))))
 
 
-def _group(screws, contacts) -> list[tuple[list, object]]:
+def by_patch(screws, contacts) -> list[tuple[list, object]]:
     """The screws of one link grouped by the contact patch they pass through (one screw alone when none)."""
     groups: dict = {}
     for s in screws:
@@ -132,7 +132,7 @@ def _group(screws, contacts) -> list[tuple[list, object]]:
     return [(ss, contacts[key[1]] if key[0] == "patch" else None) for key, ss in groups.items()]
 
 
-def _joint(a: str, b: str, screws, contact) -> FrameJoint:
+def screw_joint(a: str, b: str, screws, contact) -> FrameJoint:
     """The joint of a screw group: `a` the heads' part and `b` the part they are driven into (the screws' own, whatever
     order the link names them), its rows, its pattern."""
     a, b = screws[0].a, screws[0].b
@@ -164,7 +164,7 @@ def _bearing_points(contact, screws, outline) -> list:
     """Where a screwed patch that is not a lap bears: under a row of screws (a joint free to turn about it when
     pinned) at the two ends of the patch's extent along the row, its `outline` (`corners`) projected on it; else at
     the patch's centre."""
-    j = _joint("", "", screws, contact)
+    j = screw_joint("", "", screws, contact)
     if j.pattern != "line":
         return [contact.centre]
     line = np.asarray(j.frame[1], float)
@@ -172,7 +172,7 @@ def _bearing_points(contact, screws, outline) -> list:
     return [tuple(j.point + min(along) * line), tuple(j.point + max(along) * line)]
 
 
-def _edge(j: FrameJoint) -> tuple | None:
+def patch_extent(j: FrameJoint) -> tuple | None:
     """The joint's contact patch's extent in its rows (u along the line, v across), from the screws' centroid."""
     if j.contact is None:
         return None
@@ -239,7 +239,7 @@ def build_model(node, graph, path: list, profile, links: dict, carried: list, he
 
         joins[a].append(entry(link))
         joins[b].append(entry(link))
-        groups[(a, b)] = _group(link.screws, link.contacts)
+        groups[(a, b)] = by_patch(link.screws, link.contacts)
         for ss, _ in groups[(a, b)]:
             for s in ss:
                 attach[a].append(s.point)
@@ -320,7 +320,7 @@ def build_model(node, graph, path: list, profile, links: dict, carried: list, he
                 model.bonds.append(("contact", c.a, c.b, Tie(i, k, rows, (0,), one_way=True, tag=("contact", c)), c,
                                     None))
         for ss, contact in groups[(a, b)]:
-            j = _joint(a, b, ss, contact)
+            j = screw_joint(a, b, ss, contact)
             ma, mb = members[j.a], members[j.b]  # the heads' part first, whichever order the link names them
             j.nodes = (ma.attach(frame, j.point), mb.attach(frame, j.point))
             n = np.asarray(j.frame[0])
@@ -328,7 +328,7 @@ def build_model(node, graph, path: list, profile, links: dict, carried: list, he
             if j.lap:
                 ca, cb = frame.nodes[ma.nearest(frame, j.point)], frame.nodes[mb.nearest(frame, j.point)]
                 j.lever = abs(float(np.subtract(cb, ca) @ np.asarray(j.frame[0])))
-            j.edge = _edge(j)
+            j.edge = patch_extent(j)
             j.plies = (_ply(node.children[j.a].shape, j, -1), _ply(node.children[j.b].shape, j, +1))
             # its patch's corners, each at its ply's own station; rows from a into b. Bearing at a corner is the
             # tipping limit: the longest lever from a shoulder to the screws, so the couple across a seam read from it
@@ -375,18 +375,18 @@ def build_model(node, graph, path: list, profile, links: dict, carried: list, he
         on = members[h.holder].attach(frame, h.point)
         model.supports.append((h, on, frame.node(h.point)))
         if h.rated and h.screws:  # its screw group, read as a joint is: rated from the support's reaction
-            j = _joint(h.holder, h.by, list(h.screws), h.contact)
+            j = screw_joint(h.holder, h.by, list(h.screws), h.contact)
             j.support, j.nodes = True, (on, on)
-            j.edge = _edge(j)
+            j.edge = patch_extent(j)
             j.plies = (_ply(node.children[j.a].shape, j, -1), _ply(node.children[j.b].shape, j, +1))
             model.held_joints[id(h)] = j
     _where(list(model.held_joints.values()))
     for h in spare:
         on = members[h.holder].attach(frame, h.point)
         model.spares.append((h, on, frame.node(h.point)))
-    from aicad.kernel.loads import _structural
+    from aicad.kernel.loads import carries_load
 
-    model.near = {p: [nb for nb in graph.neighbours(p) if _structural(graph, nb)] for p in path}
+    model.near = {p: [nb for nb in graph.neighbours(p) if carries_load(graph, nb)] for p in path}
     first = members[path[0]]
     model.anchor = next(iter(first.nodes.values()))
     model.base_ties = len(frame.ties)

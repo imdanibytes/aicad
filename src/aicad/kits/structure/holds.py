@@ -1,11 +1,11 @@
 """Loads, supports and `holds_ok()` (E1 spec §2, §3): the declarations a part yields from `checks()`; the kernel
-measures them (`aicad.structure.kernel.structure_measured`).
+measures them (`aicad.kits.structure.kernel.structure_measured`).
 
     yield holds_ok(self.x_motor_tower, self.base, self.x_idler_tower,      # the parts on the load path
                 loads=self.x_belt, deflection=0.5 * mm)                  # or loads=all (the default)
     yield holds_ok(self.bracket, loads=Load(self.bracket.tip, 20 * N, kind="short"), supports=Support(self.wall))
 
-Loads come from the model: what its parts and checks publish (`aicad.structure.loading`: a `mech.Belt`'s tension, a
+Loads come from the model: what its parts and checks publish (`aicad.strength.loading`: a `mech.Belt`'s tension, a
 `mech.drives_ok` check's peak force), each part's weight ("weight"), and the agent's own `Load`s. A load on a part off the path reaches it
 through what joins them (screws, contacts, a press-fit rod, a joint()). Supports: `Support`s, else the feet under the
 path and the parts off it that stand on feet. Errors are `bad-load`, at the line.
@@ -15,22 +15,16 @@ import math
 from dataclasses import dataclass
 
 from aicad.checks import Declaration, Measured, check_part, short_name
-from aicad.core.graph import ModelError
 from aicad.core.part import Part, PartPattern, Port, export_target
 from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
-from aicad.structure import loading
-from aicad.structure.data import KINDS
+from aicad.strength import loading
+from aicad.strength.loading import LoadError
+from aicad.strength.data import KINDS
 from aicad.checks import declares
 
 SUPPORTS = ("fixed", "pinned", "feet")
 WEIGHT = "weight"
-
-
-class LoadError(ModelError):
-    """A load, support or path `holds` cannot take (E1 spec §7): `bad-load`, at the line, naming the fix."""
-
-    code = "bad-load"
 
 
 def _bad(message: str, source) -> LoadError:
@@ -109,7 +103,7 @@ class Holds(Declaration):
     `loads` (None: all the model's; else parts and checks that load the frame, `Load`s and "weight"), `supports` (`Support`s; () for
     the defaults), `deflection` (a limit, or None)."""
 
-    measured_by = Measured("aicad.structure.kernel.structure_measured:run_holds")
+    measured_by = Measured("aicad.kits.structure.kernel.structure_measured:run_holds")
     scope = "assembly"
 
     path: tuple = ()

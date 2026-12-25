@@ -196,7 +196,7 @@ class ExtrusionSpec(BoughtIn):
         catalogue spec `dataclasses.replace`d with your own) is taken as given."""
         if self.outline is None or getattr(self.j, "source", None) not in (TORSION_SOLVED, TORSION_SOLVED_CELLS):
             return None
-        from aicad.structure.member_bands import IT_FIXTURE
+        from aicad.kits.structure.member_bands import IT_FIXTURE
 
         if self.modules == 1:
             return sourced(Quantity(self.j.value * (1 - IT_FIXTURE), "L4 M0 T0 A0"), TORSION_STRENGTH)

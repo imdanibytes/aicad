@@ -9,8 +9,8 @@ import numpy as np
 import pytest
 
 from aicad.errors import AicadError
-from aicad.structure.frame import FREE_CUT, FREE_GAP, REF_FORCE, Beam, BeamFrame, IllConditioned, Tie, Unsolved, _Ambiguous, _free_motions, reference, solve
-from aicad.structure.frame_linear import Linear
+from aicad.strength.frame import FREE_CUT, FREE_GAP, REF_FORCE, Beam, BeamFrame, IllConditioned, Tie, Unsolved, _Ambiguous, _free_motions, reference, solve
+from aicad.strength.frame_linear import Linear
 from tests.structure.test_fuzz_conditioning import M2, assert_agree, outcomes_linear, outcomes_solve
 from tests.structure.test_fuzz_linear import R_I1, slender, tip_loads
 from tests.structure.test_fuzz_springs import KAPPA, E, G, _frame, _section

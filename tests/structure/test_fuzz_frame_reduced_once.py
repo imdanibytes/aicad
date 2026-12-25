@@ -16,7 +16,7 @@ import numpy as np
 from hypothesis import assume, given
 from hypothesis import strategies as st
 
-import aicad.structure.frame as fr
+import aicad.strength.frame as fr
 from tests.structure.test_fuzz_linear import frames
 
 # two solves of one frame, its products taken in another order, agree to its conditioning (`TOO_SOFT`: ε·1e13 of

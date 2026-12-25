@@ -17,8 +17,15 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from aicad.core.graph import ModelError
 from aicad.core.part_fields import optional
 from aicad.kit import function
+
+
+class LoadError(ModelError):
+    """A load, support or path a frame check cannot take: `bad-load`, at the line, naming the fix."""
+
+    code = "bad-load"
 
 
 @dataclass(frozen=True)

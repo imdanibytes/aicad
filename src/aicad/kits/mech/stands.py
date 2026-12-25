@@ -901,10 +901,10 @@ def stands_ok(linkage, *, loads, feet, stops=(), at=None, friction: float | None
            safety: float = SAFETY, sides: int = 2, weight=True, curve: str = "c", name: str | None = None) -> list:
     """The module docstring's checks of `linkage` at drive `at` (default: where it is built) under `loads` (`Push`es
     and `Sling`s) and its own weight (`weight`), on `feet` (`(link, (u, v))`: where it stands on the floor) and
-    `stops` (`Stop`s). `material` the tubes' metal (`aicad.structure.data`), `sides` 2 (a chair's left and right,
+    `stops` (`Stop`s). `material` the tubes' metal (`aicad.strength.data`), `sides` 2 (a chair's left and right,
     each load split between them by lever) or 1 (one plane), `curve` the tubes' EN 1993-1-1 buckling curve."""
     from aicad.process import active_project, service_temp_of
-    from aicad.structure.data import material as metal_of
+    from aicad.strength.data import material as metal_of
 
     source = caller_source()
     if friction is not None and (not is_number(friction) or friction < 0):
@@ -940,7 +940,7 @@ def stands_ok(linkage, *, loads, feet, stops=(), at=None, friction: float | None
             raise _bad(f"stands: {short_name(link)} is no link of {linkage.name}", source)
     metal = metal_of(material, project=active_project())  # the project's own values of it too
     if metal is None or not hasattr(metal, "yield_"):
-        raise _bad(f"stands material {material!r} has no metal's yield in aicad.structure.data", source)
+        raise _bad(f"stands material {material!r} has no metal's yield in aicad.strength.data", source)
     for link in linkage.links:
         temp = service_temp_of(link, active_profile()).value
         if metal.at(temp).melted:

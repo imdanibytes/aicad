@@ -109,7 +109,7 @@ def wanted() -> int:
 
 
 def cores() -> int:
-    from aicad.structure.frame import usable_cores
+    from aicad.strength.frame import usable_cores
 
     return usable_cores()
 

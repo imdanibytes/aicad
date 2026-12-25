@@ -1,5 +1,5 @@
 """A space frame of round tubes (the bicycle's finding 4): tubes between nodes and rigid arms between nodes, solved by
-`aicad.structure.frame` (the direct stiffness method, Timoshenko beams), and each tube's stresses read at its ends.
+`aicad.strength.frame` (the direct stiffness method, Timoshenko beams), and each tube's stresses read at its ends.
 
     sf = SpaceFrame()
     a, b = sf.node((0, 0, 0)), sf.node((500, 0, 0))
@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from aicad.errors import AicadError
-from aicad.structure.frame import Beam, BeamFrame, Tie, solve
+from aicad.strength.frame import Beam, BeamFrame, Tie, solve
 
 FIBRES = 36  # the fibres round a tube a stress is read at: every 10deg
 DOFS = {"x": 0, "y": 1, "z": 2, "rx": 3, "ry": 4, "rz": 5}
@@ -119,7 +119,7 @@ class SpaceFrame:
 
     def solve(self, holds: dict, loads: dict) -> "SpaceSolution":
         """`holds` node -> held dofs (`dofs_of`), `loads` node -> (fx, fy, fz, mx, my, mz) (N, N·mm). A frame the
-        holds leave free to move is `aicad.structure.frame.Unsolved`."""
+        holds leave free to move is `aicad.strength.frame.Unsolved`."""
         fixed = {n: dofs_of(d) for n, d in holds.items()}
         f = {n: np.asarray(v, float) for n, v in loads.items()}
         return SpaceSolution(self, solve(self.frame, fixed, f), f)

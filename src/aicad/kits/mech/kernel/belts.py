@@ -3,7 +3,7 @@ its other children (`port_frame`), solved in the plane of its first wrap (`aicad
 a 1.38mm x width rectangle from the belt's tooth tips to its back, swept along the pitch-line path
 (`BRepOffsetAPI_MakePipeShell`: 0.9ms for an open belt, G2b plan, Measured 2). `BeltBody` is what the kernel asks of it
 (`aicad.flexible`): its body as placed, its band re-solved at a sweep's step from the moved frames
-(`solve_belt(..., moves=)`), the length to buy; `pull` is the load it puts on the frame (`aicad.structure.loading`).
+(`solve_belt(..., moves=)`), the length to buy; `pull` is the load it puts on the frame (`aicad.strength.loading`).
 
 All lengths mm, in the assembly's own frame."""
 import math
@@ -31,7 +31,7 @@ from aicad.core.vec import cross as _cross
 from aicad.core.vec import dot as _dot
 from aicad.core.vec import unit as _unit
 from aicad.kernel.common import moved_point as _moved
-from aicad.structure.loading import Acting, PointLoad
+from aicad.strength.loading import Acting, PointLoad
 
 PLANE_TOL = 0.5  # mm: a wrap's belt frame or a clamp's point off the belt's plane
 AXIS_TOL = 0.25  # deg: a wrap's axis off the plane's normal (Gates' 1/4, p. 64)

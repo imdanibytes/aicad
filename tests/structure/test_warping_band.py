@@ -10,7 +10,7 @@ import pytest
 from aicad.cards._core import Source, sourced
 from aicad.core.units import Quantity
 from aicad.kits.cnc import frame_data as fd
-from aicad.structure import member_bands as mb
+from aicad.kits.structure import member_bands as mb
 
 E, G = 69000.0, 26000.0  # 6061, the feasibility study's A4
 U = (6.063e5, 1.787e9)  # the router's X bed U, plain station: the study's FE J (mm⁴) and C_w (mm⁶)

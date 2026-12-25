@@ -6,7 +6,7 @@ the shank bearing on the plies; the torque cap reported. Each capacity ÷ the sa
 import math
 from dataclasses import dataclass, field
 
-from aicad.structure import data as d
+from aicad.strength import data as d
 from aicad.core.units import newtons_text as _n
 
 
@@ -18,7 +18,7 @@ METAL_UNKNOWN = ("metal on metal: capacity unknown (the screw's own strength, it
                  "the screw's proof load and its thread's strip-out against this load from their makers' data")
 
 
-def _sc(m) -> str:
+def crush_symbol(m) -> str:
     """Where a printed material's compressive strength comes from."""
     return ("σ_c, Amza 2021" if m.s_c is not None else "its σ_XY for σ_c: none sourced") + (
         f", at its temperature{m.warm}" if m.warm else "")
@@ -152,7 +152,7 @@ def rate(share: Share, *, kind: str, screw, into, through, case_kind: str, profi
         ring = math.pi * max(r_head ** 2 - r_walls ** 2, 0.0)  # beyond them, on infill
         k_in = d.infill_strength(fdm.infill)
         head = (printed_through.compressive.value * (solid + k_in.value * ring), solid + ring, ring, k_in)
-    sc_text = _sc(printed_through) if printed_through is not None else "σ_c"
+    sc_text = crush_symbol(printed_through) if printed_through is not None else "σ_c"
     if share.tension > 0:
         if kind != "clearance" and printed_into is not None:  # a nut beyond, or metal: the plastic round the head
             creep = printed_into.creep if printed_into.creep is not None else d.CREEP_ASSUMED
@@ -215,7 +215,7 @@ def rate(share: Share, *, kind: str, screw, into, through, case_kind: str, profi
                           f"(derived: a week of clamp loss, Amza)"
                           f"{f' less its pull {_n(share.tension)}' if share.tension > 0 else ''} / {_sf(sf)} = "
                           f"{_n(slip)}")
-        sc = _sc(weaker[0]) if weaker else "σ_c"
+        sc = crush_symbol(weaker[0]) if weaker else "σ_c"
         if share.shear <= slip:
             lines.append(f"shear {_n(share.shear)} held by friction: {clamp_text}")
         elif bearing is None:  # no printed ply at the screw: its shank's bearing is not rated

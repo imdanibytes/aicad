@@ -7,8 +7,8 @@ import numpy as np
 from hypothesis import example, given
 from hypothesis import strategies as st
 
-from aicad.structure.frame import REF_FORCE, REF_MOMENT, Beam, BeamFrame, Spring, Unsolved, solve
-from aicad.structure.frame_linear import Linear
+from aicad.strength.frame import REF_FORCE, REF_MOMENT, Beam, BeamFrame, Spring, Unsolved, solve
+from aicad.strength.frame_linear import Linear
 from tests.structure.test_fuzz_linear import _rot
 from tests.structure.test_fuzz_springs import KAPPA, E, G, _section
 
@@ -66,7 +66,7 @@ def crit(with_rod=True):
 
 def verdicts(f, fixed, load):
     """`(Linear's, solve's)` for one load: "mechanism", "refused" or its displacements."""
-    from aicad.structure.frame import IllConditioned
+    from aicad.strength.frame import IllConditioned
 
     out = []
     try:

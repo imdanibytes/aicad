@@ -13,7 +13,7 @@ What it searches, each line by its label and line number:
 
 A line is a hit when it holds one of the words (case-insensitive, as part of a word too). Hits rank by: the words
 within two lines of it (all of them first), the words on the line itself, those of them that are whole words, a
-name page whose name is a word (its header first) or a topic whose name is (its first line), a heading, then the source (the help pages and names before the
+name page whose name is a word (its header first) or a topic whose name is (its first line), a topic's first line, a heading, then the source (the help pages and names before the
 skills and guides, before the examples). Within one source a hit two lines from a better one is left out, and at
 most `PER_SOURCE` of a source's hits are shown; the text shows the best `LIMIT`, then the rest counted by source.
 Several words with no line near all of them fall back to lines with some, and say so. No hit at all says so and
@@ -150,12 +150,13 @@ def _whole(word: str, line: str) -> bool:
     return re.search(rf"(?<![a-z0-9_]){re.escape(word)}(?![a-z0-9_])", line) is not None
 
 
-def _heading(doc: Doc, index: int, text: str) -> bool:
+def _heading(doc: Doc, index: int, text: str) -> int:
+    """How much of a heading the line is: 2 a help page's first line, which says what the page is about, 1 a heading."""
     if doc.kind == "guide":
-        return text.startswith("#")
+        return int(text.startswith("#"))
     if doc.kind == "help":
-        return index > 0 and bool(text) and not text.startswith(" ")
-    return False
+        return 2 if index == 0 else int(bool(text) and not text.startswith(" "))
+    return 0
 
 
 def _snippet(text: str, words: list[str], width: int = SNIPPET) -> str:

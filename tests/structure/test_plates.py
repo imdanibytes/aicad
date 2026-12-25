@@ -1,4 +1,4 @@
-"""R3 Task 3 (spec §1, §10.1 "Plates"): the Ritz plate superelement (`aicad.structure.plates`) against the plate
+"""R3 Task 3 (spec §1, §10.1 "Plates"): the Ritz plate superelement (`aicad.kits.structure.plates`) against the plate
 fixtures, each through the public API on a unit square (D = 1, ν 0.3, t = 1): R2's corner coefficient 0.025507·q·a⁴/D
 (`member_bands.CORNERS`), Li et al.'s central point 0.039142·P·a²/D (`LI_POINT`) and Batista's four simply supported
 edges 0.00406235·q·a⁴/D (`BATISTA`). A uniform load is a patch too: one mean patch over the whole square at tensor
@@ -11,8 +11,8 @@ import math
 import numpy as np
 import pytest
 
-from aicad.structure import member_bands as mb
-from aicad.structure.plates import CAP, DEGREE, Patch, Plate, PlateError, PlateInvariant, condense
+from aicad.kits.structure import member_bands as mb
+from aicad.kits.structure.plates import CAP, DEGREE, Patch, Plate, PlateError, PlateInvariant, condense
 
 NU = 0.3
 E_UNIT = 12 * (1 - NU ** 2)  # D = 1 at t = 1
@@ -410,7 +410,7 @@ def test_a_point_just_past_the_edge_is_on_the_plate_by_the_same_reach_as_a_hole(
 def test_a_broken_invariant_is_a_bug_not_a_fallback(monkeypatch):
     """The internal checks raise `PlateInvariant` (an AssertionError), never `PlateError`, which the kernel turns into
     R2's band: a numerical bug can't pass as a plate the superelement can't model."""
-    import aicad.structure.plates as plates
+    import aicad.kits.structure.plates as plates
 
     assert issubclass(PlateInvariant, AssertionError) and not issubclass(PlateInvariant, PlateError)
     monkeypatch.setattr(plates, "RIGID_TOL", 0.0)
@@ -430,8 +430,8 @@ def test_a_built_plate_is_read_once_on_every_edge_and_over_an_edge_hole():
     """`chord` on a triangle's edge or corner counts it once, not once per triangle; a hole drilled along the plate
     leaves its outline's area alone, and the chord over that area is the plate's volume (#196)."""
     from aicad import Box, Datum, Holes, Part, build, mm
-    from aicad.structure import plates
-    from aicad.structure.kernel.plate_measured import gate
+    from aicad.kits.structure import plates
+    from aicad.kits.structure.kernel.plate_measured import gate
 
     class Drilled(Part):
         def build(self):

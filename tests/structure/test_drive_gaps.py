@@ -19,10 +19,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-import aicad.structure.frame as fr
+import aicad.strength.frame as fr
 from aicad import build_file
-from aicad.structure.frame import REF_FORCE, REF_MOMENT, Beam, BeamFrame, Spring, Tie, Unsolved, solve
-from aicad.structure.frame_linear import Linear
+from aicad.strength.frame import REF_FORCE, REF_MOMENT, Beam, BeamFrame, Spring, Tie, Unsolved, solve
+from aicad.strength.frame_linear import Linear
 from tests.structure.test_frame import A, B, IY, IZ
 from tests.structure.test_frame import E as E_LEG
 from tests.structure.test_frame import G as G_LEG
@@ -186,7 +186,8 @@ def test_a_drive_mid_loop_is_a_step_and_the_loop_reaches_the_frames_mechanism(mo
 
 
 def _stage(tmp_path_factory, lines: list[str], name: str):
-    stage = ("\nfrom aicad import *\nfrom lib.stage import Stage\n\n\nclass OneStage(Stage):\n    def checks(self):\n"
+    stage = ("from aicad.kits.structure import Load, Support, holds_ok\nfrom aicad import *\nfrom lib.stage import Stage\n"
+             "\n\nclass OneStage(Stage):\n    def checks(self):\n"
              + "\n".join(lines) + "\n\n\n__main_part__ = OneStage\n")
     root = Path(shutil.copytree(ROUTER, tmp_path_factory.mktemp(name) / "router", ignore=IGNORE))
     (root / "parts" / "one.py").write_text(stage)

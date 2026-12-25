@@ -1,0 +1,15 @@
+# aicad kit help (aicad.help.kit_files): what aicad help, aicad help <name>, --find and the MCP resources read of this kit
+format = 1
+prefix = "structure"
+
+[[topic]]
+name = "structure"
+page = "aicad.kits.structure.structure_help:structure_text"
+summary = "holds_ok(): loads, supports, the frame model, its bounds and validity, allowables, joints and seams"
+resource = "frame strength: holds_ok(), loads and supports, the frame model's bounds and validity, printed allowables, joints and seams (the text of aicad help structure)"
+
+[[topic]]
+name = "stiffness"
+page = "aicad.kits.structure.stiffness_help:stiffness_text"
+summary = "stiffness_ok at any point: the loop, springs, joints, plates, sections, bands, the report, the first mode"
+resource = "a point's stiffness: structure.stiffness_ok: the loop, springs, the joint table, bands, break-evens, play and the accuracy evidence (the text of aicad help stiffness)"

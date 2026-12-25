@@ -7,8 +7,8 @@ import pytest
 from aicad import M3, M3_HEATSET, Assembly, Box, Cylinder, Datum, Holes, Part, build, hole, joint, mm, xyz
 from aicad.kernel.connections import Graph, on_face
 from aicad.kernel.members import build_member, member_axis
-from aicad.structure.frame import BeamFrame
-from aicad.structure.sections import about
+from aicad.strength.frame import BeamFrame
+from aicad.strength.sections import about
 
 
 class Portal(Part):
@@ -378,8 +378,8 @@ def test_a_beam_across_a_turned_step_bends_about_its_own_axes():
 
 def test_a_stations_stress_is_read_in_its_own_axes_whatever_the_beams():
     """A beam whose y is not its station's e1 (a step turned the axes): the same moment gives the same stress."""
-    from aicad.structure.kernel.structure_readings import _stress
-    from aicad.structure.sections import make
+    from aicad.kits.structure.kernel.structure_readings import _stress
+    from aicad.strength.sections import make
 
     S = np.diag([10 * 20 ** 3 / 12, 20 * 10 ** 3 / 12, 0.0])  # 20 (x) by 10 (y)
     sec = make(200, (0, 0, 0), (0, 0, 1), S, "solid", 4578.0, 200, S,

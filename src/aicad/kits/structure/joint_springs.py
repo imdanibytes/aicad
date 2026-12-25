@@ -22,9 +22,9 @@ Units N, mm, N·mm/rad. Pure."""
 import math
 from dataclasses import dataclass
 
-from aicad.cards._core import Source
-from aicad.structure.data import Factor, preload
-from aicad.structure.springs import Band, middle
+from aicad.cards import Source
+from aicad.strength.data import Factor, preload
+from aicad.strength.springs import Band, middle
 
 NOTE = "docs/sources/research_notes/Router stiffness and machining rules/joint_rotational_stiffness.md"
 MACILLO = Source("Macillo 2013 thesis, Tables 3.4 and 3.8 (R2 research)", "a screw in aluminium 8.6 to 12.7 kN/mm a "
@@ -134,13 +134,13 @@ def member_turn(beams: list, nodes: list, rows) -> tuple:
     on `nodes`) in series, each one's compliance about a row r its l/(G·J)·(r·x)² + l/(E·Iy)·(r·y)² + l/(E·Iz)·(r·z)²
     in its own axes (E·I/L square to a uniform member, G·J/L about its axis); `math.inf` with no beams. A member of
     several chains sums them all, which reads it softer (the soft side)."""
-    from aicad.structure.frame import _axes
+    from aicad.strength.frame import beam_axes
 
     out = []
     for r in rows:
         c = 0.0
         for b in beams:
-            length, axes = _axes(nodes[b.i], nodes[b.j], b.y)
+            length, axes = beam_axes(nodes[b.i], nodes[b.j], b.y)
             x, y, z = (sum(a * q for a, q in zip(ax, r)) for ax in axes)
             c += length * (x * x / (b.G * b.J) + y * y / (b.E * b.Iy) + z * z / (b.E * b.Iz))
         out.append(math.inf if c <= 0 else 1.0 / c)

@@ -1431,7 +1431,7 @@ def _engineering(node, decl, call, kind: str):
     from aicad.kernel.measure import named_child, check_exported, home_of, reported_at
     from aicad.kits.mech.slide import LeadScrewPair, Slide
     from aicad.mechanism.moving import Exported
-    from aicad.structure import Load
+    from aicad.kits.structure import Load
 
     named = getattr(decl, {"drives": "motor", "sag": "rod", "lifts": "servo"}[kind])
     # the motion it measures: drives' slide; sag's load slide, lifts' follower, when the load is one

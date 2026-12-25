@@ -43,7 +43,7 @@ A kit's module ends with its declaration, registered on import:
   `relate()` and a joint's `kind=` read, and `relation_finders`, its finders of relations on a built tree (each a
   `"module:function"` name or a callable, `finder(built) -> [Relation]`, run by `aicad.kernel.related` after the
   core's), `frame_springs`, its finders of the
-  springs its parts are in a load path's frame (`"module:Class"` names, `aicad.structure.frame_springs.FrameSprings`),
+  springs its parts are in a load path's frame (`"module:Class"` names, `aicad.strength.frame_springs.FrameSprings`),
   `part_checks`, the checks its features bring to the part that has them, `joins`, the pairs of parts its calls in an
   assembly joined (both `"module:function"` names),
   and `flows`, the kinds of connection it adds (`aicad.core.connect.Flow`), by its handler,

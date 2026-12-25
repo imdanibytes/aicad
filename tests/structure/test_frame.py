@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from aicad.errors import AicadError
-from aicad.structure.frame import Beam, BeamFrame, Tie, Unsolved, beam_local, solve
+from aicad.strength.frame import Beam, BeamFrame, Tie, Unsolved, beam_local, solve
 
 E, NU = 1500.0, 0.3
 G = E / (2 * (1 + NU))
@@ -290,7 +290,7 @@ def test_a_redundant_contact_released_is_not_engaged_again_on_rounding(monkeypat
     # pressed by 1kN and tipped both ways: the even split pulls at one corner (250 - 150 - 150), yet the block stands
     # on the other three (the fourth corner is redundant); its release moves the frame by rounding alone, which must
     # not close it again (E1 Fix B: the probe's patches cycled until out of passes)
-    import aicad.structure.frame as fr
+    import aicad.strength.frame as fr
 
     f, ground, top, corners = _block_on_corners()
     n = len(f.nodes)
@@ -334,7 +334,7 @@ def test_a_null_space_lapack_fails_to_converge_on_is_found_another_way(monkeypat
     """A1 after-probe 3: LAPACK's divide-and-conquer SVD (numpy's) fails to converge on some finite constraint matrices
     (the probe's belt loop with its carriage run out: 62 x 694, entries down to 5e-34), and `holds` read "the kernel
     failed to measure this check". The transpose takes another path and gives the same null space."""
-    from aicad.structure import frame as fr
+    from aicad.strength import frame as fr
 
     C = np.array([[1.0, 1.0, 0.0], [0.0, 1.0, 1.0]])
     want = fr._null(C, 3)

@@ -21,7 +21,7 @@ from OCP.TopoDS import TopoDS
 from OCP.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Pln, gp_Pnt
 
 OCCT = getattr(OCP, "__version__", "unknown")
-FIXED = (f"OCCT-054 appears fixed in this OCCT version ({OCCT}): re-check src/aicad/structure/kernel/sections_solved.py (aicad never "
+FIXED = (f"OCCT-054 appears fixed in this OCCT version ({OCCT}): re-check src/aicad/strength/kernel/sections_solved.py (aicad never "
          "retries an offset reversed) and the catalog entry")
 
 

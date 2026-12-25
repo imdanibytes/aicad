@@ -22,7 +22,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from aicad.structure.frame import _jacobi
+from aicad.strength.frame import jacobi_scale
 
 # the ordering's slack, relative: rounding in F's solve, its symmetrisation and a held block's Schur complement (whose
 # cancellation reads about 1e-6 on a stiffness over five decades, the fuzz's); a model inconsistent with itself is off
@@ -81,7 +81,7 @@ def held(F_mm: np.ndarray, F_mf: np.ndarray, F_ff: np.ndarray, work: float, q: n
     F_ff = _sym(F_ff)
     if not F_ff.size:
         return _sym(F_mm), work, np.asarray(q, float)
-    d = _jacobi(F_ff)
+    d = jacobi_scale(F_ff)
     S = np.linalg.pinv(F_ff / np.outer(d, d), rcond=1e-12, hermitian=True) / np.outer(d, d)
     F_mf = np.asarray(F_mf, float)
     lam = -S @ np.asarray(h, float)

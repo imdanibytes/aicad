@@ -10,7 +10,7 @@ from aicad.materials import density
 from aicad.process import mechanical_of, service_temp_of
 from aicad.profile import Profile, load_profile
 from aicad.settings import ProfileError
-from aicad.structure import data as d
+from aicad.strength import data as d
 
 MPA = Quantity(1.0, "stress")
 

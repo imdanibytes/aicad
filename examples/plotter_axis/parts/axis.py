@@ -53,10 +53,10 @@ warning); cables (none modelled: one axis alone; examples/plotter routes the mac
 import math
 
 from aicad import (M2, M3, Angle, Assembly, Box, Cylinder, Datum, Extrude, Holes, Length, Part, Pose, Sketch, deg,
-                   M3_HEATSET, Support, hole, holds_ok, joint, min_wall, mm, no_interference, reach, s, screw_fits, xyz)
+                   M3_HEATSET, hole, joint, min_wall, mm, no_interference, reach, s, screw_fits, xyz)
 from aicad.cards import nema_motor
 from aicad.kits.mech import clamp_pitch_offset
-from aicad.kits import mech
+from aicad.kits import mech, structure
 from aicad.kits.mech import LM8UU, Idler, LinearBearing, Nema, Pulley, Rod, Servo, ServoHorn
 from aicad.parts import Foot, set_screw
 
@@ -318,7 +318,7 @@ class PlotterAxis(Assembly):
         yield reach(self.servo.tab_holes, at=x.to(0 * mm))
         yield reach([self.sleeve.grub_a, self.sleeve.grub_b], at=x.to(0 * mm))
         yield reach([self.pulley.grub_a, self.pulley.grub_b])
-        yield holds_ok(self.bridge, self.rods, self.mount, loads=self.belt, supports=Support(self.base))
+        yield structure.holds_ok(self.bridge, self.rods, self.mount, loads=self.belt, supports=structure.Support(self.base))
         yield screw_fits(M3, 12 * mm, through=self.base.bridge_holes, into=self.bridge.inserts)
         yield screw_fits(M3, 12 * mm, through=self.base.mount_holes, into=self.mount.inserts)
         # screwed up from under the board at the bench, before it stands on its feet: the desk would block them

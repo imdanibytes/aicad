@@ -490,7 +490,7 @@ TINY = 1e-9  # mm: a slack this small is none (numeric tolerance)
 
 def _loop_frame(node, belt, profile, declared, reader) -> tuple:
     """`line_frame` of the parts between `belt`'s wraps, to its tensioner's where it has one."""
-    from aicad.structure.kernel.structure_measured import line_frame
+    from aicad.kits.structure.kernel.structure_measured import line_frame
 
     over, tensioner = [w.part for w in belt.wraps], belt.tensioner
     to, moving = (over[-1], ()) if tensioner is None else (tensioner.part, tensioner.moving)
@@ -509,7 +509,7 @@ def _frame(solved, belt, node, profile, declared, reader, on: str = ON) -> tuple
     from aicad.kits.mech.kernel.belts import open_length
     from aicad.core.units import mm_record as _mm
     from aicad.core.units import newtons_record as _n
-    from aicad.structure import data as sd
+    from aicad.strength import data as sd
 
     T = span_tension(belt)
     path, readings, why = _loop_frame(node, belt, profile, declared, reader)

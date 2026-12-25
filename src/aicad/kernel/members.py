@@ -20,11 +20,11 @@ from aicad.analysis.kernel.backbone_reader import facet
 from aicad.core.part import source_of
 from aicad.kernel.evaluate import Built, placed_direction
 from aicad.kernel.faces import faces_of
-from aicad.structure.kernel.sections_solved import slice_regions, stations
+from aicad.strength.kernel.sections_solved import slice_regions, stations
 from aicad.kernel.units import uname
-from aicad.structure.data import KAPPA, NU, core_stiffness
-from aicad.structure.frame import Beam, BeamFrame, Tie
-from aicad.structure.sections import about, composite, overlaps, principal
+from aicad.strength.data import KAPPA, NU, core_stiffness
+from aicad.strength.frame import Beam, BeamFrame, Tie
+from aicad.strength.sections import about, composite, overlaps, principal
 
 SPAN_NODES = 10  # about this many nodes along a chain (spec: about 10 stations)
 LEVEL = 2e-3  # mm: a node this near a point's height along the axis is at it (attach heights within 1µm merge; tolerance)
@@ -248,7 +248,7 @@ def _cited(source) -> str:
     """A catalog value's source as its record names it: a `Source` by `structure.data.cite` and what it states, else
     the spec's own text."""
     from aicad.cards._core import Source
-    from aicad.structure.data import cite
+    from aicad.strength.data import cite
 
     return f"{cite(source)}: {source.where}" if isinstance(source, Source) else str(source)
 
@@ -260,8 +260,8 @@ def catalog_region(b: Built, sec: dict, axis, s: float):
     import dataclasses
 
     from aicad.cards._core import Source
-    from aicad.structure.data import cite
-    from aicad.structure.sections import make
+    from aicad.strength.data import cite
+    from aicad.strength.sections import make
 
     x, y, _ = own_axes(b)
     o = np.asarray(b.to_world((0.0, 0.0, 0.0)), float)
@@ -395,7 +395,7 @@ def member_modulus(data, part, profile, axis, built: Built) -> float:
     `data` unless an analysis this run solves it), a printed material's in-plane E times its across-layer share when
     the member runs within 45deg of the print direction (a tower printed upright)."""
     from aicad.process import print_direction_of
-    from aicad.structure.data import Printed
+    from aicad.strength.data import Printed
 
     e = facet(part, "modulus", profile=profile)[0]
     if not isinstance(data, Printed):
@@ -410,7 +410,7 @@ def section_reduction(part, profile, data) -> tuple[float, float]:
     """`(walls_t, phi)`: an extruded print's (`aicad.process.Process.extruded`: FDM's) walls (`[fdm] walls` x the
     nozzle) and its core's stiffness share (`[fdm] infill` on the ASA curve); a metal's (0, 1): solid."""
     from aicad.process import printer_settings, process_of, processes
-    from aicad.structure.data import Printed
+    from aicad.strength.data import Printed
 
     if not isinstance(data, Printed) or not processes()[process_of(part, profile).value].extruded:
         return 0.0, 1.0

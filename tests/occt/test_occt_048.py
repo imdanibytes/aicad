@@ -23,7 +23,7 @@ from OCP.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Pln, gp_Pnt
 
 OCCT = getattr(OCP, "__version__", "unknown")
 FIXED = (f"OCCT-048 appears fixed in this OCCT version ({OCCT}): re-check the guard at "
-         "src/aicad/structure/kernel/sections_solved.py:region (_annulus_core, _loops_core) and the catalog entry")
+         "src/aicad/strength/kernel/sections_solved.py:region (_annulus_core, _loops_core) and the catalog entry")
 
 DEPTHS = (0.2, 0.5, 1.0)
 

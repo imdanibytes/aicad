@@ -79,7 +79,7 @@ def _figure(profile, read):
     """A part's material's figure `read(data)`, with where it is from; None where aicad has no data for it."""
     def one(p):
         name, data = mechanical_of(p, profile)
-        return None if data is None else (read(data), f"{name}: aicad.structure.data")
+        return None if data is None else (read(data), f"{name}: aicad.strength.data")
     return one
 
 
@@ -100,7 +100,7 @@ def strengths(sub) -> tuple:
 
 
 def heats(sub) -> tuple:
-    """The view `heat`: each part's `(aicad.structure.data.Heat, origin)`, the curves its room figures fall by."""
+    """The view `heat`: each part's `(aicad.strength.data.Heat, origin)`, the curves its room figures fall by."""
     return _attribute(sub.parts, _figure(sub.profile, lambda data: data.heat))
 
 

@@ -6,7 +6,7 @@ import math
 
 from aicad.kits.cnc.tool_data import BALL_BEARINGS
 from aicad.cards import Source
-from aicad.structure.springs import STEEL_E, Band, n_um_text, middle, weakest
+from aicad.strength.springs import STEEL_E, Band, n_um_text, middle, weakest
 
 
 # --- an overhung shaft on ball bearings ---------------------------------------------------------------------------------

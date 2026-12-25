@@ -7,7 +7,7 @@ import math
 from hypothesis import assume, given
 from hypothesis import strategies as st
 
-from aicad.structure import joint_springs as js
+from aicad.kits.structure import joint_springs as js
 
 coord = st.floats(-40.0, 40.0)
 

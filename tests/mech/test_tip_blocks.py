@@ -3,7 +3,7 @@ _stubby`, `_bored`): a bore is no thinness, so a stubby nut block with a Ø20 bo
 block) stays a rigid block on the loop and is never sliced across its bore; a drilled plate's holes leave it its
 thickness, a plate still."""
 from aicad import M3, M3_HEATSET, Assembly, Box, Datum, Holes, N, Part, build, hole, mm, xyz
-from aicad.structure.kernel import stiffness_loops
+from aicad.kits.structure.kernel import stiffness_loops
 from aicad.kits import cnc
 from aicad.profile import Profile
 

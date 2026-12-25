@@ -1,5 +1,5 @@
 """A grown print's rules (grown bodies spec §5a): the fdm process's `Process.grow`, from `[fdm]` and the part's printed
-material (`aicad.structure.data.Printed`).
+material (`aicad.strength.data.Printed`).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math

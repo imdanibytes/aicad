@@ -11,9 +11,10 @@ import pytest
 from aicad import M6, N, Assembly, Box, Cylinder, Datum, Holes, Part, build, hole, mm, screw_fits, xyz
 from aicad.core.graph import ModelError
 from aicad.mechanism import LinearMotion
-from aicad.structure import frame_springs, stiffness_ok
-from aicad.structure.frame_springs import DriveTrain, FrameSprings
-from aicad.structure.springs import Band
+from aicad.strength import frame_springs
+from aicad.kits.structure import stiffness_ok
+from aicad.strength.frame_springs import DriveTrain, FrameSprings
+from aicad.strength.springs import Band
 
 K = 100.0  # N/mm: soft beside the steel blocks it joins
 AT = [(-12, -12), (-12, 12), (12, -12), (12, 12)]

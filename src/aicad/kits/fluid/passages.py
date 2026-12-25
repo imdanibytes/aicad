@@ -22,7 +22,7 @@ from aicad.core.part import Port
 from aicad.core.units import Quantity, bar, is_number, require, value_text  # noqa: F401 (bar re-exported)
 from aicad.errors import caller_source
 from aicad.kits.fluid.wall_notches import FATIGUE_SAFETY
-from aicad.structure.fatigue import LOW, SURFACES, cycles_text
+from aicad.strength.fatigue import LOW, SURFACES, cycles_text
 
 CAP = 0.5  # mm: the disc that closes an opening stands this far outside it
 INSET = 0.5  # mm: and this far inside it (a mouth on a curved face is closed to a sagitta of this)

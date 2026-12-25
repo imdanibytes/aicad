@@ -29,7 +29,7 @@ from aicad.kernel.sketch import sketch_face
 from aicad.kits import flex
 from aicad.process import print_direction_of, printer_settings
 from aicad.kits.flex import flexure as fx
-from aicad.structure.data import Printed, allowable, cite
+from aicad.strength.data import Printed, allowable, cite
 
 NEAR = 3.0  # mm: pieces whose boxes stand further apart than this are not measured
 TOUCH = 1e-3  # mm: pieces this close touch

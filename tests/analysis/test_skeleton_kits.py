@@ -224,7 +224,7 @@ class Frame(Assembly):
 
 
 def test_f1_at_the_checking_assemblys_own_path_from_the_cores_modulus(skeletons):
-    from aicad.structure.data import material
+    from aicad.strength.data import material
 
     e = material("aluminium_6061").e.value
     got = _checks(build(Frame(), only=["sk_vib"]), "sk_vib.")
@@ -257,7 +257,7 @@ def test_the_generic_reader_reads_a_facet_at_the_scopes_own_path(skeletons):
 def test_an_existing_check_reads_a_solved_modulus_through_the_generic_reader(skeletons, tmp_path):
     """`stiffness_ok` reads its members' modulus by `backbone_reader.facet`: a kit's solve of it, in a run that asks
     for it, reaches the check, which the check cache then leaves unkept; without one it reads `structure.data`'s."""
-    from aicad import structure
+    from aicad.kits import structure
     from aicad.core.units import N
     from tests.structure.e6_rigs import cantilever
 

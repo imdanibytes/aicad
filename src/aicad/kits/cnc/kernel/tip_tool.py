@@ -1,5 +1,5 @@
 """`tip_ok`'s tool end (engine spec §2.6, E6): what `cnc.tip_ok` adds to the generic stiffness loop
-(`aicad.structure.kernel.stiffness_loops`, `structure.stiffness_ok`) at a machine's tool tip. The cutter is a part of
+(`aicad.kits.structure.kernel.stiffness_loops`, `structure.stiffness_ok`) at a machine's tool tip. The cutter is a part of
 its own on the loop ("tool"), held by its spindle (the block it is jointed to); its tip is a node of its own, joined
 to the spindle by the cutter's spring, read at its cut's peak (`_peaked`); the spindle's nose a spring at its nut
 (given, or read from its shaft and bearings at the check's force), else omitted with its break-even; a dial at the
@@ -16,13 +16,13 @@ from aicad.checks import Input
 from aicad.core.part import port_origin
 from aicad.core.part_fields import optional
 from aicad.kits.cnc.kernel import tip_calibrate as tc
-from aicad.structure import springs as sp
+from aicad.strength import springs as sp
 from aicad.kits.cnc import tip_data as td
 from aicad.kits.cnc import tool_springs as ts
-from aicad.structure.frame import Tie
-from aicad.structure.kernel.plate_measured import PlateAttachment
-from aicad.structure.kernel.stiffness_loops import LoopError, PointEnd, PoseSpring, Term, loop_kind
-from aicad.structure.kernel.stiffness_report import placed_load, n_um_short
+from aicad.strength.frame import Tie
+from aicad.kits.structure.kernel.plate_measured import PlateAttachment
+from aicad.kits.structure.kernel.stiffness_loops import LoopError, PointEnd, PoseSpring, Term, loop_kind
+from aicad.kits.structure.kernel.stiffness_report import placed_load, n_um_short
 from aicad.traits import has
 
 

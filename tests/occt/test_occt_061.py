@@ -28,7 +28,7 @@ from OCP.TopoDS import TopoDS
 from OCP.gp import gp_Dir, gp_Pln, gp_Pnt
 
 OCCT = getattr(OCP, "__version__", "unknown")
-FIXED = (f"OCCT-061 appears fixed in this OCCT version ({OCCT}): re-check src/aicad/structure/kernel/sections_solved.py:_loop_offset "
+FIXED = (f"OCCT-061 appears fixed in this OCCT version ({OCCT}): re-check src/aicad/strength/kernel/sections_solved.py:_loop_offset "
          "(a loop is offset only short of its necks, `_necked`, never laid turned over, and its one loop taken only "
          "valid and at the exact offset area) and the catalog entry")
 

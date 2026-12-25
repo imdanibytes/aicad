@@ -3,7 +3,7 @@
 `EndMill`, `cutting_force`) and `aicad help tip` (`tip_ok`, `structure.stiffness_ok` with a tool at its point: the
 tool's springs, the router's report quoted, acting on it, a dial's calibration, the validation machine and a weak
 router made stiff). `aicad help controller` is `aicad.kits.cnc.controller.controller_text`. The generic pages these
-build on are the core's: `aicad help stiffness` (`aicad.structure.stiffness_help`), `aicad help machines`
+build on are the core's: `aicad help stiffness` (`aicad.kits.structure.stiffness_help`), `aicad help machines`
 (`aicad.parts.help`). tests/examples/test_weak_router.py holds the worked numbers and the quoted report to the built ones;
 tests/examples/test_htmcnc.py the validation's. Pure Python."""
 from pathlib import Path
@@ -11,7 +11,7 @@ from pathlib import Path
 from aicad.kits.cnc import tip as _tip
 from aicad.kits.cnc import tip_data as _td
 from aicad.kits.cnc import tool_springs as _ts
-from aicad.structure.stiffness_help import WIDTH, wrapped_lines  # noqa: F401  (the page's width, its wrapping)
+from aicad.kits.structure.stiffness_help import WIDTH, wrapped_lines  # noqa: F401  (the page's width, its wrapping)
 
 TIP_EXAMPLE = ("yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=20 * N, within=0.1 * mm, by=[x, y, z], "
                "name=\"wood\")")

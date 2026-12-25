@@ -6,12 +6,13 @@ import subprocess
 import sys
 from unittest import mock
 
-from aicad import Assembly, Load, N, Support, build, deg, holds_ok, mm
+from aicad import Assembly, N, build, deg, mm
+from aicad.kits.structure import Load, Support, holds_ok
 from aicad.cards._core import Source, sourced
 from aicad.core.units import Quantity
 from aicad.kits.cnc import Extrusion
 from aicad.kits.cnc import frame_data as fd
-from aicad.structure import data as sdata
+from aicad.strength import data as sdata
 
 
 class Post(Assembly):
@@ -187,8 +188,8 @@ def test_a_part_with_no_catalog_section_is_not_asked_through_its_getattr():
 
 
 def test_the_structure_data_does_not_load_the_parts():
-    """T5 minor: `import aicad.structure.data` (EN AW-6063 is its own) does not import all of aicad.parts."""
-    code = "import sys, aicad.structure.data; print('aicad.parts' in sys.modules)"
+    """T5 minor: `import aicad.strength.data` (EN AW-6063 is its own) does not import all of aicad.parts."""
+    code = "import sys, aicad.strength.data; print('aicad.parts' in sys.modules)"
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout.strip()
     assert out == "False"
     assert sdata.material("extrusion_custom_item_8_4040").e is sdata.material("aluminium_6063").e
@@ -197,7 +198,7 @@ def test_the_structure_data_does_not_load_the_parts():
 def test_only_the_extrusions_own_materials_read_as_6063():
     """Batch 4 (B3 minor): any name starting extrusion_ read as EN AW-6063, a project's own
     [materials.extrusion_foo] too; now the catalogue's profiles and a spec of your own (extrusion_custom_) only."""
-    from aicad.structure import data as d
+    from aicad.strength import data as d
 
     assert d.material("extrusion_hfs5_2040").e.value == pytest.approx(69000)
     assert d.material("extrusion_custom_item_8_4040").yield_.value == pytest.approx(130)

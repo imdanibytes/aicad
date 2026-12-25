@@ -5,7 +5,7 @@ import math
 import numpy as np
 import pytest
 
-from aicad.structure.sections import (bredt, composite, effective, least_width, make, open_thin, open_wall,
+from aicad.strength.sections import (bredt, composite, effective, least_width, make, open_thin, open_wall,
                                       principal, roark_rectangle, round_j, torsion, walls, wall_circuit)
 
 
@@ -154,7 +154,7 @@ def test_a_section_the_solve_fails_on_reads_between_its_bounds(monkeypatch):
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon
     from OCP.gp import gp_Pnt
 
-    from aicad.structure.kernel import sections_solved, warping
+    from aicad.strength.kernel import sections_solved, warping
 
     def loop(x0, y0, x1, y1):
         return BRepBuilderAPI_MakePolygon(*(gp_Pnt(x, y, 0) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))),

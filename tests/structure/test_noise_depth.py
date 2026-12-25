@@ -7,8 +7,8 @@ import math
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad.structure.kernel.structure_readings import _stress
-from aicad.structure.sections import StationSection
+from aicad.kits.structure.kernel.structure_readings import _stress
+from aicad.strength.sections import StationSection
 
 W, H = 60.0, 20.0  # along e1 (y), e2 (z)
 EDGE = ((W / 2, H / 2), (-W / 2, H / 2), (-W / 2, -H / 2), (W / 2, -H / 2), (0.0, H / 2), (0.0, -H / 2))

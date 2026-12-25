@@ -8,8 +8,8 @@ import numpy as np
 import pytest
 
 from aicad.errors import AicadError
-from aicad.structure.frame import Unsolved, _spd_solve, solve
-from aicad.structure.frame_linear import Linear
+from aicad.strength.frame import Unsolved, _spd_solve, solve
+from aicad.strength.frame_linear import Linear
 from tests.structure.test_fuzz_springs import _frame
 
 P = 30.0
@@ -66,8 +66,8 @@ def test_the_reference_is_classified_once_per_zero_pattern_and_placement(monkeyp
     """The band ends that share a zero pattern share the reference's classification (one eigenvalue problem), so a
     band end costs one Cholesky; another zero pattern classifies again; a pose placed again finds its own, and a new
     placement classifies again."""
-    import aicad.structure.frame as fr
-    import aicad.structure.frame_linear as frame_linear
+    import aicad.strength.frame as fr
+    import aicad.strength.frame_linear as frame_linear
 
     f, fixed, nodes = _frame([(62.6e9, 64.7e3), (3e9, 2e4)], 0.7)
     lin = Linear(f, fixed)

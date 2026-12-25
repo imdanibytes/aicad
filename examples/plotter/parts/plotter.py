@@ -150,8 +150,8 @@ screws are M3x10 into the tiles' inserts (the low bridge's and mount's M3x25 dow
 board's tray's M3x8 counterbored into its tile's inserts, the board's M3x8 into the tray's.
 """
 from aicad import (M3, M3_HEATSET, Angle, Assembly, Box, Cylinder, Datum, Holes, Length, Part, Pose, ball_key, deg,
-                   hole, holds_ok, joint, min_wall, mm, reach, screw_fits, xyz)
-from aicad.kits import fdm, mech
+                   hole, joint, min_wall, mm, reach, screw_fits, xyz)
+from aicad.kits import fdm, mech, structure
 from aicad.kits.cnc import EIBOTBOARD, Board
 from aicad.kits.devices import PowerSupply
 from aicad.parts import Foot
@@ -414,11 +414,11 @@ class Plotter(Assembly):
         # each belt loop: its towers and rods, the tiles under them (each holding its towers' inserts), on their
         # feet (holds' default supports)
         tile = self.base.holding
-        yield holds_ok(x.post_a, x.post_b, x.bridge, x.rods, x.mount, tile("x_post_a"), tile("x_mount"), loads=x.belt)
-        yield holds_ok(y.bridge, y.rods, y.mount, tile("y_bridge"), tile("y_mount"), loads=y.belt)
+        yield structure.holds_ok(x.post_a, x.post_b, x.bridge, x.rods, x.mount, tile("x_post_a"), tile("x_mount"), loads=x.belt)
+        yield structure.holds_ok(y.bridge, y.rods, y.mount, tile("y_bridge"), tile("y_mount"), loads=y.belt)
         # the bed's weight: through the carriage's LM8UU on the rods (sliding joints), the end blocks, the tiles
-        yield holds_ok(y.deck, y.carriage, y.rods, y.left_end, y.right_end, tile("y_left_end"), tile("y_right_end"),
-                    loads="weight")
+        yield structure.holds_ok(y.deck, y.carriage, y.rods, y.left_end, y.right_end, tile("y_left_end"), tile("y_right_end"),
+                              loads="weight")
 
 
 __main_part__ = Plotter

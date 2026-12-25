@@ -31,9 +31,10 @@ import pytest
 from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
-from aicad import Assembly, Box, Datum, Load, N, Part, Support, build, deg, holds_ok, mm
+from aicad import Assembly, Box, Datum, N, Part, build, deg, mm
+from aicad.kits.structure import Load, Support, holds_ok
 from aicad.core.units import Quantity
-from aicad.structure.kernel import structure_readings  # where holds solves the frame
+from aicad.kits.structure.kernel import structure_readings  # where holds solves the frame
 from aicad.kits.cnc import Extrusion
 from aicad.kits.cnc import frame_data as fd
 from aicad.profile import Profile

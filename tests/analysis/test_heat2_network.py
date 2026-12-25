@@ -10,7 +10,8 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from aicad import Assembly, Box, N, Part, W, build, mm, structure
+from aicad import Assembly, Box, N, Part, W, build, mm
+from aicad.kits import structure
 from aicad.kits import thermal
 from aicad.analysis import PartKey
 from aicad.analysis.entity_keys import EntityKey

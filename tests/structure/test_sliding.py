@@ -5,10 +5,11 @@ from functools import cache
 
 import pytest
 
-from aicad import M3, M3_HEATSET, Assembly, Box, Datum, Holes, Load, N, Part, Pose, build, hole, mm, xyz
+from aicad import M3, M3_HEATSET, Assembly, Box, Datum, Holes, N, Part, Pose, build, hole, mm, xyz
+from aicad.kits.structure import Load
 from aicad.kits.mech import LinearBearing, Rod
 from aicad.profile import Profile
-from aicad.structure import Support, holds_ok
+from aicad.kits.structure import Support, holds_ok
 
 PETG = Profile(process="fdm", material="petg")
 
@@ -250,7 +251,7 @@ def test_a_bearings_joint_is_kept_where_its_holder_already_joins_the_rod():
     from types import SimpleNamespace
 
     from aicad.kernel.connections import Link, Slid
-    from aicad.structure.kernel.structure_measured import _through_bearings
+    from aicad.kits.structure.kernel.structure_measured import _through_bearings
     from aicad.kits.mech import LinearBearing
 
     ride = Slid("bearing", "rod", (0, 0, 0), (1, 0, 0), 24.0, 8.0, "bearing", "LM8UU")

@@ -12,7 +12,7 @@ from aicad.cards import Source, sourced
 from aicad.core.units import mm
 from aicad.core.grow_types import GrowRules
 from aicad.process import CutterReach, material_of, reach_of, strengths_of
-from aicad.structure.data import Factor
+from aicad.strength.data import Factor
 
 HUBS = Source("Hubs (Protolabs Network), CNC machining design guide",
               "recommended and feasible values: hole depth 4 x nominal diameter (typical 10 x, feasible 40 x); hole "

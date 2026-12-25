@@ -11,7 +11,7 @@ from hypothesis import strategies as st
 
 from aicad.kits.mech.catalogue.data import CARRIAGES
 from aicad.kits.mech.catalogue.screw_data import BK10, SFU1204, SFU1605
-from aicad.structure import springs as sp
+from aicad.strength import springs as sp
 
 COUPLER = SimpleNamespace(stiffness=SimpleNamespace(value=380.0))
 
@@ -63,7 +63,7 @@ coords = st.floats(-300, 300)
 @example(point=(0.0, 7.0, 77.0), force=(0.0, 0.0, 11.0), entries=[(55.0, 0.0, 0.0), (55.0, 0.0625, 0.0)])
 def test_carry_keeps_a_loads_force_and_moment(point, force, entries):
     from aicad.kernel.loads import carry
-    from aicad.structure.loading import PointLoad
+    from aicad.strength.loading import PointLoad
 
     names = [f"h{i}" for i in range(len(entries))]
     links = {frozenset(("tool", n)): SimpleNamespace(screws=[SimpleNamespace(point=np.array(p, float))],

@@ -3,10 +3,10 @@ numpy's: once `solve` ran first, the guard's controller missed it)."""
 import subprocess
 import sys
 
-import aicad.structure.frame as fr
+import aicad.strength.frame as fr
 
 LATE = """
-import aicad.structure.frame as fr
+import aicad.strength.frame as fr
 with fr._bounded_blas():
     pass
 import scipy.linalg  # a second BLAS, loaded after the guard's first use

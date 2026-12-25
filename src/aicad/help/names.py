@@ -37,7 +37,6 @@ NAMESPACES = (
     ("parts", "aicad.parts", None),
     ("hole", "aicad.hole", "from aicad import hole"),
     ("thread", "aicad.thread", "from aicad import thread"),
-    ("structure", "aicad.structure", None),
     ("cards", "aicad.cards", None),
 )
 # aicad's own names from modules that load the kernel when imported

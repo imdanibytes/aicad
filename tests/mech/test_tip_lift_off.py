@@ -11,9 +11,9 @@ import numpy as np
 import pytest
 
 from aicad import build_file
-from aicad.structure.kernel import stiffness_measured as tip
-from aicad.structure.kernel import stiffness_loops
-from aicad.structure import springs as sp
+from aicad.kits.structure.kernel import stiffness_measured as tip
+from aicad.kits.structure.kernel import stiffness_loops
+from aicad.strength import springs as sp
 
 ROUTER = Path(__file__).parents[2] / "examples" / "router"
 IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")

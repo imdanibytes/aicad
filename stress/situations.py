@@ -9,7 +9,7 @@ import traceback
 from aicad import A, Assembly, Box, Cylinder, Datum, N, Part, Sim, Thing, V, W, build, degC, given, limit, mm
 from aicad.core.situation import Phase
 from aicad.kits import thermal
-from aicad.structure import Load, Support, holds_ok
+from aicad.kits.structure import Load, Support, holds_ok
 
 CASES = []
 

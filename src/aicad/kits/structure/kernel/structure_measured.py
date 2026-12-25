@@ -17,9 +17,9 @@ from aicad.kernel.connections import graph
 from aicad.kernel.frame_model import BOUNDS, build_model
 from aicad.kernel.loads import units_of
 from aicad.core.part import Part
-from aicad.structure import data as d
-from aicad.structure.frame import IllConditioned
-from aicad.structure.frame_springs import springs_beside
+from aicad.strength import data as d
+from aicad.strength.frame import IllConditioned
+from aicad.strength.frame_springs import springs_beside
 from aicad.traits import capable, has
 from aicad.core.units import newtons_record as _n
 from .structure_readings import Path, _along_layers, _cases, _mm, _more, _readings, _supports
@@ -100,7 +100,8 @@ def measure_holds(node, decl, profile, declared=(), reader=None):
     """`decl` (a `Holds`) on `node`'s placed children."""
     from aicad.kernel.measure import check_result
     from aicad.kernel.units import resolve
-    from aicad.structure.holds import Load, LoadError
+    from aicad.kits.structure.holds import Load
+    from aicad.strength.loading import LoadError
 
     for x in decl.loads or ():  # A1: a load's port and a part named by the user, each exported up to a direct child
         if isinstance(x, (Load, Part)):
@@ -137,10 +138,10 @@ def measure_holds(node, decl, profile, declared=(), reader=None):
         return check_result(node, decl, FAIL, f"nothing holds this path against {next(c.name for c in cases if not c.balance)}"
                        f": no Foot under it and no part off it that joins it; give supports=[Support(...)]",
                        code="bad-load")
-    from aicad.kernel.loads import _structural, held_at, is_joint
+    from aicad.kernel.loads import carries_load, held_at, is_joint
 
     spare = [] if decl.supports else [h for p in path for nb in g.neighbours(p) if nb not in path
-                                      and _structural(g, nb) and not is_joint(g, nb, path)
+                                      and carries_load(g, nb) and not is_joint(g, nb, path)
                                       for h in held_at(g, p, nb, f"{nb} (off the path)")
                                       if all(h.point.tolist() != x.point.tolist() for x in held)]
     model, p = _path_model(node, g, path, links, info, [c for case in cases for c in case.carried], held, profile,
@@ -231,7 +232,7 @@ def _slide_rating(s, tf, r, path, profile, over: dict, warns: list, inputs: list
     rating (its dynamic C; a bearing with none given is `capacity-unknown`), or, a rod in a printed bore, against
     the bore's bearing, its weaker printed side's σ_c over the rod's projected area d x length, / SF (as a contact
     bears). Over it, `over` keeps the joint's worst reading (one line a joint)."""
-    from aicad.structure.joints import _sc
+    from aicad.strength.joints import crush_symbol
 
     across = float(np.linalg.norm(tf[:3]))
     moment = float(np.linalg.norm(tf[3:6]))
@@ -263,11 +264,11 @@ def _slide_rating(s, tf, r, path, profile, over: dict, warns: list, inputs: list
     allow = data.compressive.value * area / sf.value
     inputs.append(Input(f"{s.a}–{s.b} sliding {at}", Quantity(force, "force"), "derived",
                         f"{carried}; against its bore's bearing {_n(allow)}: {data.name}'s "
-                        f"{data.compressive.value:g}MPa ({_sc(data)}) on {s.d:g} x {s.length:.3g}mm, / SF "
+                        f"{data.compressive.value:g}MPa ({crush_symbol(data)}) on {s.d:g} x {s.length:.3g}mm, / SF "
                         f"{sf.value:g} ({d.cite(sf.source)})"))
     if force > allow and (id(s) not in over or force > over[id(s)][0]):
         over[id(s)] = (force, f"the sliding joint {s.a}–{s.b} bears {_n(force)} on its {s.d:g} x {s.length:.3g}mm "
-                              f"bore {at}, over {_n(allow)} ({data.name}'s {data.compressive.value:g}MPa, {_sc(data)}, "
+                              f"bore {at}, over {_n(allow)} ({data.name}'s {data.compressive.value:g}MPa, {crush_symbol(data)}, "
                               f"/ SF {sf.value:g})", "a longer bore, or a linear bearing")
 
 
@@ -281,13 +282,13 @@ def _route(g, start: str, path) -> tuple:
     only: not a belt, not a foot); () when none reaches it."""
     from collections import deque
 
-    from aicad.kernel.loads import _structural
+    from aicad.kernel.loads import carries_load
 
     seen, queue = {start: (start,)}, deque([start])
     while queue:
         cur = queue.popleft()
         for nb in g.neighbours(cur):
-            if nb in seen or not _structural(g, nb) or has(g.kids[nb].part, "foot"):
+            if nb in seen or not carries_load(g, nb) or has(g.kids[nb].part, "foot"):
                 continue
             if nb in path:
                 return seen[cur]
@@ -512,12 +513,12 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
                     data = min(printed, key=lambda x: x.compressive.value)
                     allow = data.compressive.value * what.area / d.safety(r.case.kind, profile).value
                     if tf[0] > allow:
-                        from aicad.structure.joints import _sc
+                        from aicad.strength.joints import crush_symbol
 
                         sf = d.safety(r.case.kind, profile)
                         fails.append((1, f"the contact {what.a}–{what.b} bears {_n(tf[0])} on {what.area:.3g}mm², over "
                                          f"{_n(allow)} ({r.case.name}: {data.name}'s {data.compressive.value:g}MPa, "
-                                         f"{_sc(data)}, / SF {sf.value:g}, {d.cite(sf.source)})",
+                                         f"{crush_symbol(data)}, / SF {sf.value:g}, {d.cite(sf.source)})",
                                       f"a larger contact between {what.a} and {what.b}, or a stronger material"))
             elif kind == "slide":  # A1: a sliding joint, by its bearing's rating or its bore's bearing pressure
                 _slide_rating(what, tf, r, path, profile, slid_over, warns, inputs, unknown)
@@ -760,9 +761,9 @@ def frame_path(node, line, over: list, to, profile, declared=()) -> tuple[list, 
     to the part `to` (through the connection graph, not its slides' moving parts, feet or lines in tension), less the parts with no stiffness data (bought-in
     parts carry their load rigidly to the frame) and the wraps' own parts. `(path, "", the holds or None)`, or `([], why, None)` when it cannot
     be modelled."""
-    from aicad.kernel.loads import _structural, child_of
+    from aicad.kernel.loads import carries_load, child_of
     from aicad.process import mechanical_of
-    from aicad.structure.holds import Holds
+    from aicad.kits.structure.holds import Holds
 
     for x in declared:
         if isinstance(x, Holds) and (x.loads is None or any(i is line for i in x.loads)):
@@ -783,7 +784,7 @@ def frame_path(node, line, over: list, to, profile, declared=()) -> tuple[list, 
             if c > best.get(cur, math.inf):
                 continue
             for nb in g.neighbours(cur):
-                if not _structural(g, nb) or has(g.kids[nb].part, "foot"):
+                if not carries_load(g, nb) or has(g.kids[nb].part, "foot"):
                     continue
                 nc = c + cost(g.link(cur, nb))
                 if nc < best.get(nb, math.inf):
@@ -813,7 +814,8 @@ def line_frame(node, line, over: list, to, moving, profile, declared, reader) ->
     up as `measure_holds` sets up its path; a line's tension balances, so no spare supports). The parts `moving` with
     its tensioner are held to the rest in both bounds (`FrameModel.keep`): its spring or its lock holds them, not
     their screws."""
-    from aicad.structure.holds import Holds, LoadError
+    from aicad.kits.structure.holds import Holds
+    from aicad.strength.loading import LoadError
 
     path, why, given = frame_path(node, line, over, to, profile, declared)
     if not path:

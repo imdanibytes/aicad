@@ -5,7 +5,7 @@
 its straight legs and a chord across each bend, split at every point a joint, a load or a hold reaches it; its
 section is round (`od` x `wall`; an oval end is read as round; a butted tube's wall stretch by stretch, split where
 its butts, tapers and middle meet, each taper at its thinner end: so a welded end reads its butt's wall) and its
-metal its material's (`aicad.structure.data`). A `weld.tab`'s plate is no member (a load or hold `on=` it is
+metal its material's (`aicad.strength.data`). A `weld.tab`'s plate is no member (a load or hold `on=` it is
 refused).
 A cope welds the branch's end, rigidly, to the nearest point of each run's centreline (an arm where the branch ends
 off the run's axis, as a seat stay does beside the seat tube); a slot or a socket welds the tube's end to the part it
@@ -290,7 +290,7 @@ class TubeFrame:
 def _material(part, source):
     from aicad.process import material_of, service_temp_of
     from aicad.profile import active_profile
-    from aicad.structure.data import metals
+    from aicad.strength.data import metals
 
     name = material_of(part, active_profile(), strict=False).value
     every = metals()
@@ -522,7 +522,7 @@ def frame_checks(assembly: Assembly, *, holds, cases: dict, fatigue=(), stiffnes
     at most one `weld.Weight`, the tubes' own). Refused (`bad-check-args`): no weld joints, a load or hold no tube
     reaches, a frame the holds leave free to move, a tube with no metal's data."""
     from aicad.checks import check_of
-    from aicad.structure.frame import Unsolved
+    from aicad.strength.frame import Unsolved
 
     source = caller_source()
     if not isinstance(assembly, Assembly):

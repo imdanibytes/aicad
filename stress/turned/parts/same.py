@@ -1,6 +1,6 @@
 """One part drawn square to its axes and again turned. Nothing about it changes, so nothing said of it should."""
-from aicad import (Angle, Assembly, Datum, Extrude, Force, Holes, Load, N, Part, Sketch, Support, deg, hole, holds_ok,
-                   min_wall, mm, M5)
+from aicad import (Angle, Assembly, Datum, Extrude, Force, Holes, N, Part, Sketch, deg, hole, min_wall, mm, M5)
+from aicad.kits.structure import Load, Support, holds_ok
 
 __main_part__ = None
 

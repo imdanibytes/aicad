@@ -114,7 +114,7 @@ def test_a_6mm_makita_seats_the_pin_at_its_stickout():
 
 def test_the_2028_reads_the_20_series_row_not_the_row_nearest_its_leg():
     """The coordinator's decision 2: a long-leg bracket states its series; series_of reads it, else its leg."""
-    from aicad.structure import joint_springs as js
+    from aicad.kits.structure import joint_springs as js
 
     b = fd.BRACKET_2028
     assert b.series == 20 and js.series_of(b.leg.value) == 30 and js.series_of(b.leg.value, b.series) == 20

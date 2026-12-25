@@ -10,7 +10,7 @@ from hypothesis import strategies as st
 
 from aicad.kits.cnc.tool_data import BALL_BEARINGS, SpindleShaft
 from aicad.kits.cnc.tool_springs import shaft_nose_deflection
-from aicad.structure.springs import STEEL_E
+from aicad.strength.springs import STEEL_E
 from aicad.kits.cnc.tool_springs import nose_from_shaft
 
 span = st.tuples(st.floats(30, 200), st.floats(0, 100)).map(lambda t: (t[0], t[0] + t[1]))

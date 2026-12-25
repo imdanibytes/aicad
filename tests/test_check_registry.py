@@ -178,7 +178,7 @@ def _pool() -> list:
     from aicad.kits.wiring.cable_checks import CableRule
     from aicad.kits.cnc.controller import ControllerOk
     from aicad.kits.wiring.electrics_checks import ElectricsRule
-    from aicad.structure.holds import Holds
+    from aicad.kits.structure.holds import Holds
 
     return [MinWall(), MinWall(on="a"), MaxOverhang(), NoInterference(), ThreadsMate(), ScrewFits(),
             ScrewFits(torque=1), Drives(), Trips(), TipOk(), Holds(), BuildOrder(), Reach(), RigidSweep(), Swept(),
@@ -234,7 +234,7 @@ class Reaches(aicad.Assembly):
 
     def checks(self):
         yield aicad.no_interference(self.a, self.b.a)  # named before the guard: the build's on_error judges it
-        from aicad.structure import holds_ok
+        from aicad.kits.structure import holds_ok
 
         yield holds_ok(self.a, self.b.a)  # named inside the guard: the check's own failure
 

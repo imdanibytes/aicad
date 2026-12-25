@@ -13,9 +13,9 @@ import pytest
 
 from aicad import build_file
 from aicad.cache import BuildCache
-from aicad.structure.kernel import stiffness_measured as tip
-from aicad.structure.kernel import stiffness_loops
-from aicad.structure.kernel import stiffness_loops as tip_loops  # where the loop's shapes are read
+from aicad.kits.structure.kernel import stiffness_measured as tip
+from aicad.kits.structure.kernel import stiffness_loops
+from aicad.kits.structure.kernel import stiffness_loops as tip_loops  # where the loop's shapes are read
 
 ROUTER = Path(__file__).parents[2] / "examples" / "router"
 IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
@@ -148,7 +148,7 @@ def test_the_key_is_exactly_what_the_geometry_reads():
     assert stiffness_loops._reads(node, decl(), object())[0] != key
     # E6: a stiffness_ok on the same point reads another loop (no tool at its point): another key
     for differs in (dict(point=object()), dict(ground=object()), dict(slides=(s1, s2)), dict(slides=(), poses=(
-            ("a", ((s1, 10.0),)),)), dict(end="aicad.structure.kernel.stiffness_loops:PointEnd")):
+            ("a", ((s1, 10.0),)),)), dict(end="aicad.kits.structure.kernel.stiffness_loops:PointEnd")):
         assert stiffness_loops._reads(node, decl(**differs), profile)[0] != key, differs
     assert stiffness_loops._reads(node, decl(slides=(), poses=(("a", ((s1, 10.0),)),)), profile)[0] != \
         stiffness_loops._reads(node, decl(slides=(), poses=(("a", ((s1, 20.0),)),)), profile)[0]

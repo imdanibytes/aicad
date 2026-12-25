@@ -10,11 +10,11 @@ import numpy as np
 import pytest
 
 from aicad import mm
-from aicad.structure.kernel.plate_measured import PlateAttachment
-from aicad.structure.kernel.stiffness_loops import _member_band, _warping
+from aicad.kits.structure.kernel.plate_measured import PlateAttachment
+from aicad.kits.structure.kernel.stiffness_loops import _member_band, _warping
 from aicad.kits.cnc import Extrusion
 from aicad.kits.cnc import frame_data as fd
-from aicad.structure import member_bands as mb
+from aicad.kits.structure import member_bands as mb
 
 E, G = 69000.0, 26000.0
 U = (6.063e5, 1.787e9, 120.0)  # the X bed U: J, C_w, its depth

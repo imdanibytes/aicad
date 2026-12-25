@@ -15,7 +15,7 @@ thread's torque, by von Mises against the screw's yield, at the screw's minor di
 ISO 2904's d - P - 2a_c, ISO 724's d - 1.22687P); the threads' shear over the engaged length, the screw's teeth at d3
 and the nut's at the major diameter, each tooth's width there read along the basic profile's flanks and the load
 shared evenly (the first turn carries more: Shigley's simple model); and the screw's buckling between its
-thrust collar and its nut (Euler or Johnson, `aicad.structure.data.strut_load`), when it pushes."""
+thrust collar and its nut (Euler or Johnson, `aicad.strength.data.strut_load`), when it pushes."""
 import math
 
 from aicad.cards._core import Source
@@ -33,7 +33,7 @@ SHIGLEY_FRICTION = Source("Shigley's Mechanical Engineering Design, Tables 8-5 a
                           "collar of soft steel on cast iron about 0.12 to 0.17", "typical",
                           note="from memory, unread; aicad's default 0.15 is the oiled range's upper end")
 SHEAR_YIELD = Source("the von Mises shear yield", "tau_y = sigma_y / sqrt(3)", "typical",
-                     note="ductile metals; grey iron has no yield, and its Rp0.1 stands for it (aicad.structure.data)")
+                     note="ductile metals; grey iron has no yield, and its Rp0.1 stands for it (aicad.strength.data)")
 FRICTION = 0.15
 ENDS = ("pinned", "fixed-free")
 
@@ -112,7 +112,7 @@ def _check(name, ok, measured, expected, fix, note):
 
 
 def _metal(name, what: str, source):
-    from aicad.structure.data import metals
+    from aicad.strength.data import metals
     every = metals()
     found = every.get(name) if isinstance(name, str) else None
     if found is None:
@@ -141,13 +141,13 @@ def clamp_checks(spec, *, torque, rated, peak=None, friction: float = FRICTION, 
     - the threads' shear over the `engaged` length: the screw's teeth at its minor diameter (`screw`'s shear
       yield) and the nut's at its major (`nut`'s), the load shared evenly over the turns;
     - with `free_length` (the screw's length in compression, from its thrust collar to its nut, at its longest),
-      its buckling at the minor diameter (`aicad.structure.data.strut_load`, `ends` "pinned" K 1.0 or "fixed-free"
+      its buckling at the minor diameter (`aicad.strength.data.strut_load`, `ends` "pinned" K 1.0 or "fixed-free"
       K 2.1).
 
-    `screw` and `nut` name metals in `aicad.structure.data.metals()` (grey iron's Rp0.1 stands for its yield). Each
+    `screw` and `nut` name metals in `aicad.strength.data.metals()` (grey iron's Rp0.1 stands for its yield). Each
     check's note gives the figures it read and their sources; the friction is `friction` on the flanks and
     `collar_friction` (default `friction`) on the collar of mean diameter `collar`."""
-    from aicad.structure.data import K_FIXED_FREE, K_PINNED, strut_load
+    from aicad.strength.data import K_FIXED_FREE, K_PINNED, strut_load
     source = caller_source()
     what = "thread.clamp_checks"
     t, mu, r_c, mu_c = _inputs(spec, torque, friction, collar, collar_friction, starts, what, source)

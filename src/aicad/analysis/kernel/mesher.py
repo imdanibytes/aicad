@@ -24,7 +24,7 @@ from scipy.spatial import cKDTree
 from aicad.kernel.faces import area, faces_of, volume
 from aicad.kernel.triangulate import face_triangles
 from aicad.analysis.elements import EDGES, TET4, NotSolved, Sizing, TetMesh, gradients, shape_slopes
-from aicad.structure.frame import usable_cores
+from aicad.strength.frame import usable_cores
 
 CHILD = Path(__file__).parent.parent / "netgen_child.py"
 TIMEOUT = 600  # s, one body

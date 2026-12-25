@@ -166,7 +166,7 @@ class BeltCases(BeltAxis):
     cases = ()
 
     def checks(self):
-        from aicad import Load
+        from aicad.kits.structure import Load
 
         for i, c in enumerate(self.cases):
             kwargs = _case_kwargs(c)

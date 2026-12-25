@@ -23,7 +23,8 @@ src/aicad/
   hole/          the hole vocabulary: hole.clearance, tapped, pilot, insert, bore, panel; their checks
   thread/        threads: metric, inch and pipe
   cards/         the spec cards (VESA, NEMA, ISO 1222, Gridfinity, ...): sourced values, rules and conventions
-  structure/     loads, supports and frame strength; mechanism/: the mechanism engine
+  strength/      the materials' strength, sections, the frame solver, screw joints and published loads (the checks on
+                 them are the structure kit); mechanism/: the mechanism engine
   drawing/       shop drawings: views, dimensions, tolerances, the sheet writers
   fab/           the fab pack's records and rows; grow/: grown bodies; sim/: simulation mode
   skills/        the skills (SKILL.md, aicad.toml, resources, an example each) and their loader

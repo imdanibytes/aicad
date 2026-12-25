@@ -10,13 +10,13 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from aicad.checks import Input
-from aicad.structure import joint_springs as js
-from aicad.structure import member_bands as mb
-from aicad.structure import springs as sp
-from aicad.structure.frame import REF_FORCE, REF_MOMENT, BeamFrame, Tie
-from aicad.structure.frame_linear import Linear
-from aicad.structure.frame_springs import DriveTrain, trains
-from aicad.structure.loading import is_line
+from aicad.kits.structure import joint_springs as js
+from aicad.kits.structure import member_bands as mb
+from aicad.strength import springs as sp
+from aicad.strength.frame import REF_FORCE, REF_MOMENT, BeamFrame, Tie
+from aicad.strength.frame_linear import Linear
+from aicad.strength.frame_springs import DriveTrain, trains
+from aicad.strength.loading import is_line
 from aicad.traits import capable, has
 from aicad.core.part_fields import optional
 from aicad.kernel.evaluate import port_frame
@@ -388,7 +388,7 @@ class PointEnd:
     def place(self, node, tip_u: str, adj: dict, loop, role: dict, tip_point, axis, add) -> tuple[bool, str]:
         """`(is_tool, holder)`: the point's attach points added (`add(unit, point, source)`), and the part that carries
         it (its own)."""
-        from aicad.structure.kernel.plate_measured import PlateAttachment
+        from aicad.kits.structure.kernel.plate_measured import PlateAttachment
 
         add(tip_u, tip_point, PlateAttachment("point", (), self.voice.point))
         return False, tip_u
@@ -608,7 +608,7 @@ def _shape(node, decl, profile) -> Loop:
     (None, its term's place kept, so the terms rank in the same order)."""
     from aicad.core.part import port_origin
     from aicad.kernel.connections import graph
-    from aicad.kernel.frame_model import _edge, axes_across, _group, _joint
+    from aicad.kernel.frame_model import patch_extent, axes_across, by_patch, screw_joint
     from aicad.kernel.members import build_member, member_axis, member_modulus, section_reduction
     from aicad.process import mechanical_of
 
@@ -675,7 +675,7 @@ def _shape(node, decl, profile) -> Loop:
 
     attach: dict = {u: [] for u in units}
     sources: dict = {u: [] for u in units}  # R3: what attaches at each point (a plate's patch, `kernel.plates`)
-    from aicad.structure.kernel.plate_measured import PlateAttachment
+    from aicad.kits.structure.kernel.plate_measured import PlateAttachment
 
     point = PlateAttachment("point")
 
@@ -692,9 +692,9 @@ def _shape(node, decl, profile) -> Loop:
             link = g.link(a, b)
             if not link:
                 continue
-            for ss, contact in _group(link.screws, link.contacts):
-                j = _joint(a, b, ss, contact)
-                j.edge = _edge(j)
+            for ss, contact in by_patch(link.screws, link.contacts):
+                j = screw_joint(a, b, ss, contact)
+                j.edge = patch_extent(j)
                 groups.append(j)
                 src = PlateAttachment("joint", tuple(j.screws), f"the joint {j.name}")
                 add(j.a, j.point, src)
@@ -987,9 +987,9 @@ def _plate(b, data, reduction: tuple, axis, e: float, sources: list, u: str) -> 
     all the same), "" for a catalogue section. Whether it would be banded is read from its box (`_box_reads_plate`;
     on the router's members the two readings agree, tests/mech/test_tip_plates.py). A
     `structure.plates.PlateInvariant` is a bug, never a fallback: it propagates."""
-    from aicad.structure.kernel.plate_measured import faces, plate_member
-    from aicad.structure.data import NU, Printed
-    from aicad.structure.plates import PlateError
+    from aicad.kits.structure.kernel.plate_measured import faces, plate_member
+    from aicad.strength.data import NU, Printed
+    from aicad.kits.structure.plates import PlateError
 
     if getattr(type(b.part), "catalog_section", None) is not None:
         return None, ""
@@ -1150,7 +1150,7 @@ def _bounded(j, members: dict, frame) -> object:
     cannot scale a freed row (it has no beams), the loop's softest member that can (`joint_springs.bounded`'s `loop`:
     fix-C3-report concern 1, T4 I3's never pinned inside the band). R3: a plate superelement's turn is its condensed
     soft K's at the joint's node, its other nodes held (`PlateMember.turn`)."""
-    from aicad.structure.kernel.plate_measured import PlateMember
+    from aicad.kits.structure.kernel.plate_measured import PlateMember
 
     freed = [d - 3 for d in range(3, 6) if d not in j.held("pinned")] or [0, 1, 2]
     joined = [x for x in (j.a, j.b) if x in members]

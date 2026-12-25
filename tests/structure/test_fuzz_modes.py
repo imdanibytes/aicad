@@ -5,7 +5,7 @@ import numpy as np
 from hypothesis import assume, given
 from hypothesis import strategies as st
 
-from aicad.structure.modes import band, dunkerley, lumped_mode, rayleigh
+from aicad.kits.structure.modes import band, dunkerley, lumped_mode, rayleigh
 
 
 @st.composite
@@ -44,7 +44,7 @@ def test_dunkerley_lumped_rayleigh_are_ordered(model):
 def test_holding_dofs_keeps_the_order_and_is_the_held_model(model, data):
     """Conditioning on unit loads at random held dofs (`modes.held`) is the model with those dofs removed from K, and
     Dunkerley ≤ lumped ≤ Rayleigh holds on it."""
-    from aicad.structure.modes import held
+    from aicad.kits.structure.modes import held
 
     K, T, M, f = model
     n = K.shape[0]
@@ -79,7 +79,7 @@ def test_holding_dofs_keeps_the_order_and_is_the_held_model(model, data):
 @given(st.integers(1, 5), st.integers(0, 2**32 - 1))
 def test_carry_reads_a_rigid_motion_exactly(count, seed):
     """Any nodes, any centre, any small rigid motion (v, ω): every mass point reads v + ω × c and ω."""
-    from aicad.structure.modes import MassPoint, carry
+    from aicad.kits.structure.modes import MassPoint, carry
 
     rng = np.random.default_rng(seed)
     places = rng.uniform(-500, 500, size=(count, 3))
@@ -108,7 +108,7 @@ def block_masses(draw):
 @given(block_masses())
 def test_a_block_diagonal_root_is_the_full_one(M):
     # perf restart (2026-10-26): `_half` takes a block-diagonal M by its blocks; it is the full eigensolve's M½
-    from aicad.structure.modes import _half
+    from aicad.kits.structure.modes import _half
 
     w, v = np.linalg.eigh(M)
     full = (v * np.sqrt(np.clip(w, 0.0, None))) @ v.T

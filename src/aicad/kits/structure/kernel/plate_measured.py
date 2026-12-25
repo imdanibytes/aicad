@@ -1,5 +1,5 @@
 """R3 (spec §1, plan Task 4): a plate on `tip_ok`'s loop as a Ritz superelement. The kernel's half of
-`aicad.structure.plates`: the plate's mid-plane, domain and thickness read from the B-rep, its patches from what the
+`aicad.kits.structure.plates`: the plate's mid-plane, domain and thickness read from the B-rep, its patches from what the
 loop attaches to it (the connection graph's screws), its condensed stiffness at both band ends kept in the solve store,
 and its place in the frame (`PlateMember`: a node at each attach point, one `Super` over the nodes whose patches
 differ, the rest riding on them by rigid arms).
@@ -41,7 +41,7 @@ import numpy as np
 
 from aicad.kernel.faces import area, faces_of, is_planar, plane_normal, volume
 from aicad.kernel.triangulate import body_mesh
-from aicad.structure import plates as sp
+from aicad.kits.structure import plates as sp
 
 DEFLECTION = 0.5  # mm: the domain's mesh (the study's; its fixtures agreed with the tensor rectangle to every digit)
 ANGULAR = 0.5  # rad: the mesh's angular deflection (the study's)
@@ -63,7 +63,7 @@ def _version() -> str:
     from pathlib import Path
 
     text = b"".join(Path(f).read_bytes() for f in (sp.__file__, __file__))
-    return "aicad.structure.kernel.plate_measured 3: " + hashlib.sha256(text).hexdigest()[:20]
+    return "aicad.kits.structure.kernel.plate_measured 3: " + hashlib.sha256(text).hexdigest()[:20]
 
 
 VERSION = _version()
@@ -406,7 +406,7 @@ class PlateMember:
 
     def place(self, frame) -> None:
         """A frame node at each attach point, the riders on their masters by rigid arms, and its `Super`."""
-        from aicad.structure.frame import Super, Tie
+        from aicad.strength.frame import Super, Tie
 
         for p, _ in self.points:
             self.nodes[_key(p)] = frame.node(p)

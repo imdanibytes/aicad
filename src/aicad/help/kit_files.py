@@ -194,7 +194,7 @@ def builtin_modules() -> tuple:
     return tuple(found[name] for name in sorted(found))
 
 
-RESERVED = ("parts", "hole", "thread", "structure", "cards")  # the core's prefixes (`help_names.NAMESPACES`)
+RESERVED = ("parts", "hole", "thread", "cards")  # the core's prefixes (`help_names.NAMESPACES`)
 
 
 def builtin(module: str) -> bool:

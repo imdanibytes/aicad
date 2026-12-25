@@ -14,7 +14,7 @@ from aicad import M5, Assembly, Box, Datum, Part, deg, joint, mm, screw_fits
 from aicad.core.units import N
 from aicad.kits.cnc import Bracket, Extrusion, TNut
 from aicad.kits.cnc import frame_data as fd
-from aicad import structure
+from aicad.kits import structure
 
 GAP = 0.04  # mm: the bar's root off the block's face (the module's docstring)
 

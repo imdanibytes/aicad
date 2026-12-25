@@ -76,7 +76,7 @@ from aicad.kits.fluid import pressure_plates
 from aicad.kits.fluid.wall_notches import PETERSON, PORT_KT, thread_kt
 from aicad.kits.fluid.passages import CAP, INSET, PROBE, chambers_key
 from aicad.profile import active_profile
-from aicad.structure import fatigue
+from aicad.strength import fatigue
 from aicad.traits import has
 from aicad.core.graph import walk as _all
 

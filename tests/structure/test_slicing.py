@@ -5,7 +5,7 @@ import math
 import pytest
 
 from aicad import Box, Cylinder, Extrude, Holes, Length, Part, Sketch, build, mm, xyz
-from aicad.structure.kernel.sections_solved import breakpoints, slice_regions, stations
+from aicad.strength.kernel.sections_solved import breakpoints, slice_regions, stations
 
 
 def _shape(part):
@@ -187,7 +187,7 @@ def test_closed_sections_j_against_the_stress_function():
 
 def test_a_convex_solid_is_roarks_at_any_aspect():
     """A 6:1 rectangle is Roark's (17900), not the thin open wall's 14694 (−18%, a step at perimeter²/area 30)."""
-    from aicad.structure.sections import roark_rectangle
+    from aicad.strength.sections import roark_rectangle
 
     [s] = slice_regions(_shape(Plate()), (0, 0, 1), 25.0)
     assert s.kind == "solid" and s.j == pytest.approx(roark_rectangle(60, 10))

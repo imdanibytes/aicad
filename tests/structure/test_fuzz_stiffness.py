@@ -23,8 +23,8 @@ from aicad import Part, build
 from aicad.kernel.units import view
 from aicad.process import mechanical_of
 from aicad.profile import Profile
-from aicad.structure.kernel.stiffness_measured import band_of, free_at, solve_loop
-from aicad.structure.kernel.stiffness_loops import build_loop
+from aicad.kits.structure.kernel.stiffness_measured import band_of, free_at, solve_loop
+from aicad.kits.structure.kernel.stiffness_loops import build_loop
 from tests.structure.e6_rigs import cantilever, corner
 
 FUZZ = settings.default.max_examples >= 1000

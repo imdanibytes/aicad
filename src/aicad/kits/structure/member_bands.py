@@ -28,8 +28,8 @@ from dataclasses import dataclass
 
 import math
 
-from aicad.cards._core import Source
-from aicad.structure.data import PLATE_RATIO, is_plate  # noqa: F401 - the help and the loops read the ratio here
+from aicad.cards import Source
+from aicad.strength.data import PLATE_RATIO, is_plate  # noqa: F401 - the help and the loops read the ratio here
 
 BATISTA = Source("Batista, arXiv:1001.3016, Tables 2a and 4a", "a uniformly loaded square plate: simply supported on "
                  "all four edges 0.00406235·q·a⁴/D; on two opposite edges (ν 0.3) 0.01309368", "public",

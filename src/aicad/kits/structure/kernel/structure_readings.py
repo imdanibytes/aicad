@@ -9,15 +9,16 @@ import numpy as np
 from aicad.kernel.loads import (
     balanced, carry, default_supports, holder_at, neighbour_supports, units_of, user_force, weight_forces,
 )
-from aicad.structure import data as d
-from aicad.structure import loading
-from aicad.structure.frame import Unsolved, _axes, solve
+from aicad.strength import data as d
+from aicad.strength import loading
+from aicad.strength.frame import Unsolved, beam_axes, solve
 from aicad.traits import has
 from aicad.core.units import mm_record as _mm
 from aicad.core.part import Part, Port
 from aicad.kernel.loads import GroundHold, entry, held_at, stands
 from aicad.process import print_direction_of
-from aicad.structure.holds import Load, LoadError, WEIGHT
+from aicad.kits.structure.holds import Load, WEIGHT
+from aicad.strength.loading import LoadError
 
 
 @dataclass(eq=False)
@@ -349,7 +350,7 @@ def _readings(model, case: LoadCase, bound: str, path: Path, profile, decl) -> _
         squeezed: dict = {}  # station -> (its length, the largest compression there)
         for mb in m.beams:
             fe = sol.beam_ends[index[id(mb.beam)]]
-            axes = _axes(frame.nodes[mb.beam.i], frame.nodes[mb.beam.j], mb.beam.y)[1]
+            axes = beam_axes(frame.nodes[mb.beam.i], frame.nodes[mb.beam.j], mb.beam.y)[1]
             s0, s1 = mb.h0, mb.h1
             # its stations, then its ends (fuzz B2: a point load's moment peaks at a beam's end, a support's face or
             # a load's node, which a station touches or not as the overlap rounds), each on the section there
@@ -448,7 +449,7 @@ def _rate_joint(model, j, total, across, case: LoadCase, bound: str, path: "Path
     group its reaction), in its rows; its tab checked when one part runs along the screws and they stand outside its
     section, each screw's share of the net pull plus the prying of the moment about the tab's root; a lap's couple and
     the moment its seam carries (`across`: all that passes between its two parts)."""
-    from aicad.structure import joints as jt
+    from aicad.strength import joints as jt
 
     rows = np.asarray(j.frame, float)
     n, u, v = rows
@@ -525,7 +526,7 @@ def _tab(model, j, points, load, path, case, profile):
     """A screw standing outside the section of the part that runs along the screws (a foot's tab under a leg): the
     tab bends, 6·T·e/(w·t²), along e, T its screws' pull (`_lifting` from `load`, (Fn, Mu, Mv) in the joint's rows);
     else None."""
-    from aicad.structure import joints as jt
+    from aicad.strength import joints as jt
 
     n = np.asarray(j.frame[0], float)
     for name, way, t in ((j.a, -1, j.plies[0]), (j.b, +1, j.plies[1])):

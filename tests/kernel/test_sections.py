@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from aicad.structure.kernel import warping
+from aicad.strength.kernel import warping
 from aicad.kits.cnc import frame_data as fd
-from aicad.structure import member_bands as mb
+from aicad.kits.structure import member_bands as mb
 
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "extrusions" / "item_outlines.json"
 

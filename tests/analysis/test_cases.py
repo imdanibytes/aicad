@@ -8,7 +8,7 @@ from aicad import Assembly, Box, Datum, N, Part, Sim, Thing, W, build, degC, giv
 from aicad.core.graph import ModelError
 from aicad.core.situation import Case, Phase
 from aicad.kits import thermal
-from aicad.structure import Load, Support, holds_ok
+from aicad.kits.structure import Load, Support, holds_ok
 
 
 class Bar(Part):

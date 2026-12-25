@@ -402,7 +402,7 @@ def test_the_compression_ratio_is_said_to_be_grey_irons_alone():
 
 
 def test_cast_aluminium_is_built_in_with_its_sources():
-    from aicad.structure.data import material
+    from aicad.strength.data import material
 
     a356 = material("aluminium_a356")
     assert (a356.e.value, a356.yield_.value) == (72400.0, 190.0)

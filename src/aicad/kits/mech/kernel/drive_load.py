@@ -1,11 +1,11 @@
-"""What a `drives` check puts on the frame its drive stands on, for `holds_ok` (`aicad.structure.loading`)."""
+"""What a `drives` check puts on the frame its drive stands on, for `holds_ok` (`aicad.strength.loading`)."""
 import numpy as np
 
 from aicad.core.units import newtons_record as _n
 from aicad.kernel.mass import mass_and_centre
 from aicad.kernel.units import unit_of
 from aicad.kits.mech.kernel.sizing_measured import _axis
-from aicad.structure.loading import Acting, PointLoad
+from aicad.strength.loading import Acting, PointLoad
 
 
 def push(node, decl, reader) -> Acting | None:

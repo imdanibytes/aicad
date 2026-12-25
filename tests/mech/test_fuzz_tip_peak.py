@@ -12,8 +12,8 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from aicad import N, mm
-from aicad.structure.kernel import stiffness_measured as tip
-from aicad.structure.kernel import stiffness_loops
+from aicad.kits.structure.kernel import stiffness_measured as tip
+from aicad.kits.structure.kernel import stiffness_loops
 from aicad.kits.cnc.kernel import tip_tool  # E6: the cutter at its peak is the tool end's
 from aicad.kits.cnc import END_MILLS, EndMill
 from aicad.kits.cnc.cutting import AXIAL, RADIAL, cutting_force

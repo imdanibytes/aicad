@@ -5,8 +5,8 @@ import re
 from aicad import build
 from aicad.kernel.units import view
 from aicad.profile import Profile
-from aicad.structure.kernel.stiffness_measured import LoopRefused, loop_readings
-from aicad.structure.kernel.stiffness_report import first_modes
+from aicad.kits.structure.kernel.stiffness_measured import LoopRefused, loop_readings
+from aicad.kits.structure.kernel.stiffness_report import first_modes
 from tests.structure.e6_rigs import bonded_block, cantilever
 
 LINE = re.compile(r"first mode ([0-9.e+]+)Hz \(lumped; Dunkerley ([0-9.e+]+) ≤ f ≤ Rayleigh ([0-9.e+]+)\)")

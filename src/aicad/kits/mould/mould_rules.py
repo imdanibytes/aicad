@@ -10,7 +10,7 @@ from aicad.core.grow_types import GrowRules
 from aicad.kits.formed.mould import mould_of
 from aicad.kits.mould.mould_materials import ELASTOMER
 from aicad.process import strengths_of
-from aicad.structure.data import Factor
+from aicad.strength.data import Factor
 
 PROTOLABS_LSR = Source("Protolabs, Liquid Silicone Rubber Molding design guidelines",
                        "draft 0.5deg on vertical faces, 2deg in most situations; walls as thin as 0.254mm are possible; "

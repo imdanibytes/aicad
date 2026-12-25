@@ -10,7 +10,7 @@ from aicad.kits.propeller.blade_bend import Matter, bent
 from aicad.kits.propeller.flying import TurningBlade, flat_out, hovering
 from aicad.materials import value
 from aicad.process import material_of, project_materials
-from aicad.structure.data import metal_figures
+from aicad.strength.data import metal_figures
 
 POISSON = 0.4  # a plastic's, where its material gives none
 

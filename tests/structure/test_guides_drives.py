@@ -15,9 +15,9 @@ from aicad import build_file
 from aicad.kits.mech import Carriage
 from aicad.kits.mech.catalogue.data import MGN12H
 from aicad.kits.mech.catalogue.screw_data import BK10, SFU1204
-from aicad.structure import springs as sp
-from aicad.structure.frame import BeamFrame, Spring, Tie
-from aicad.structure.frame_linear import Linear
+from aicad.strength import springs as sp
+from aicad.strength.frame import BeamFrame, Spring, Tie
+from aicad.strength.frame_linear import Linear
 
 ROUTER = Path(__file__).parents[2] / "examples" / "router"
 IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
@@ -216,7 +216,7 @@ def test_split_weighs_moments_at_a_tenth_of_the_holders_spread():
 def test_carry_keeps_a_split_loads_moment():
     """A load reaching two holders keeps, at each share, the moment of its force about where it enters."""
     from aicad.kernel.loads import carry
-    from aicad.structure.loading import PointLoad
+    from aicad.strength.loading import PointLoad
 
     link = lambda p: SimpleNamespace(screws=[SimpleNamespace(point=np.array(p, float))], contacts=[], touch=None,  # noqa: E731
                                      slides=[], jointed=None)
@@ -236,6 +236,7 @@ def test_carry_keeps_a_split_loads_moment():
 
 STAGE = '''
 from aicad import *
+from aicad.kits.structure import Load, Support, holds_ok
 from lib.stage import Stage
 
 
@@ -299,7 +300,7 @@ def test_a_load_whose_drive_is_off_the_path_is_not_carried(stage):
 def test_a_screw_fixed_at_both_ends_is_one_whole_shared_by_the_two():
     """THK's fixed-fixed screw, A·E·L/(a·b): each support takes its share by the screw to it, wherever the nut stands,
     and a support alone takes the whole of its own (#198)."""
-    from aicad.structure.springs import fixed_share
+    from aicad.strength.springs import fixed_share
 
     length = 400.0
     for a in (50.0, 200.0, 350.0):

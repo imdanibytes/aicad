@@ -8,7 +8,7 @@
   and name its owner's own table of it (`default`, a `"module:function"` of a material's name -> `(value, its source
   words)` or None, for materials the registry does not hold: `aicad.analysis.kits.material_property`; without one,
   the registry's value is the default). A property whose readers cite each value's source (`sourced`: the stresses
-  and factors `aicad.structure.data` builds, the expansion and conductivity the analysis kits word) takes no value
+  and factors `aicad.strength.data` builds, the expansion and conductivity the analysis kits word) takes no value
   without one: a kit's is refused at registration (`aicad.kit.material_section`). A value of a property may be given by a
   kit other than its owner: the growth kit gives the built-in materials their expansion, the thermal kit their
   conductivity.
@@ -25,7 +25,7 @@
   `strength`, `thermal`, `expansion`; a kit adds its own, `Kit.models`: the fdm kit's `printed`), and those it reads
   where given (`optional`). A model with a `build` (`"module:function"`, called as `(name, values)` with `model`'s
   answer) is per process: a material with values completing it under a process is built into the object its checks
-  read by it (`aicad.structure.data.material`: the fdm kit's builds a `Printed` from a print's coupons), so the core
+  read by it (`aicad.strength.data.material`: the fdm kit's builds a `Printed` from a print's coupons), so the core
   names no kit's model or property.
 
 Ownership (as every other kit section, `aicad.kit.material_section` the handler): a property, a material and a model have one

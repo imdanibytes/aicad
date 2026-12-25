@@ -5,7 +5,7 @@ A wall filled and emptied `cycles` times sees its stress go from 0 to its peak s
 of Kt sigma / 2 each. Kt is 1 on a plain wall, `PORT_KT` where a drilled hole pierces it (a cross-bore in a turned
 bore, a hole through a flat wall: Peterson) and `thread_kt` at a thread's root (from the root radius). The amplitude
 is held against the metal's fatigue strength at `cycles`, the mean read by Goodman's line to its ultimate
-(`aicad.structure.fatigue`, which every kit reads). Kt stands for the fatigue notch factor too (notch sensitivity 1: on
+(`aicad.strength.fatigue`, which every kit reads). Kt stands for the fatigue notch factor too (notch sensitivity 1: on
 the safe side).
 
 Pure Python: never imports OCP or aicad.kernel."""

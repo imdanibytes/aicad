@@ -1,5 +1,6 @@
 """Bars and brackets with a textbook answer: each is asked with a load that holds and one that does not."""
-from aicad import (Assembly, Box, Cylinder, Force, Holes, Length, Load, N, Part, Support, holds_ok, mm)
+from aicad import (Assembly, Box, Cylinder, Force, Holes, Length, N, Part, mm)
+from aicad.kits.structure import Load, Support, holds_ok
 
 __main_part__ = None
 

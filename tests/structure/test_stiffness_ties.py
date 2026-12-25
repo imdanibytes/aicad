@@ -12,8 +12,8 @@ from types import SimpleNamespace
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad.structure.kernel.stiffness_measured import band_of, settled
-from aicad.structure.kernel.stiffness_report import _closing_order, _ranked
+from aicad.kits.structure.kernel.stiffness_measured import band_of, settled
+from aicad.kits.structure.kernel.stiffness_report import _closing_order, _ranked
 
 NOISE = st.floats(min_value=-1e-7, max_value=1e-7)  # relative: a solve's last digits on another machine
 

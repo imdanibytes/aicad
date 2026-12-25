@@ -11,7 +11,7 @@ import pytest
 
 from aicad import N, build_file, mm
 from aicad.core.graph import ModelError
-from aicad.structure.kernel.stiffness_loops import blocks_between
+from aicad.kits.structure.kernel.stiffness_loops import blocks_between
 from tests.helpers import counted
 
 ROUTER = Path(__file__).parents[2] / "examples" / "router"
@@ -151,8 +151,8 @@ STEPS = Counter()  # the router's check, in the solver's own steps: what it cost
 
 @pytest.fixture(scope="module")
 def router(project):
-    from aicad.structure import frame_linear
-    from aicad.structure.kernel import stiffness_measured
+    from aicad.strength import frame_linear
+    from aicad.kits.structure.kernel import stiffness_measured
 
     (project / "parts" / "tiprouter.py").write_text(TIP)
 

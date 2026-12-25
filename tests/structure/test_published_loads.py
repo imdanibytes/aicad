@@ -1,5 +1,5 @@
-"""What loads and stiffens a frame is published by its part or its check (`aicad.structure.loading`,
-`aicad.structure.frame_springs`), never named by `holds_ok`: a rope, a hoist and a spring strut the core has never heard
+"""What loads and stiffens a frame is published by its part or its check (`aicad.strength.loading`,
+`aicad.strength.frame_springs`), never named by `holds_ok`: a rope, a hoist and a spring strut the core has never heard
 of, as a kit would add them, load and hold a frame as a belt, a drive and a carriage do."""
 from dataclasses import dataclass
 
@@ -14,10 +14,11 @@ from aicad.kernel.loads import child_of
 from aicad.kernel.measure import check_result
 from aicad.kit import Kit, KitError
 from aicad.profile import Profile
-from aicad.structure import Load, Support, frame_springs, holds_ok
-from aicad.structure.frame_springs import FrameSpring, FrameSprings, Rated
-from aicad.structure.loading import Acting, Loading, PointLoad
-from aicad.structure.springs import Band
+from aicad.strength import frame_springs
+from aicad.kits.structure import Load, Support, holds_ok
+from aicad.strength.frame_springs import FrameSpring, FrameSprings, Rated
+from aicad.strength.loading import Acting, Loading, PointLoad
+from aicad.strength.springs import Band
 
 SOLID = Profile(process="fdm", material="petg", sections={"fdm": {"infill": 1.0}})
 E = 1500.0  # MPa, PETG's

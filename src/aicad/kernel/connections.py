@@ -31,7 +31,7 @@ from aicad.errors import AicadError
 
 from aicad.kernel.evaluate import Built
 from aicad.kernel.faces import faces_of, plane_normal, vertices_of
-from aicad.structure.kernel.sections_solved import _boundary, props
+from aicad.strength.kernel.sections_solved import _boundary, props
 from aicad.kernel.units import uname, unit_of
 from aicad.thread.spec import ThreadSpec
 from aicad.traits import capable, has
@@ -854,7 +854,7 @@ def service_temp(g: Graph, name: str, part, profile) -> tuple[float, str]:
     each caller words its why. Read as the `temperature` facet (analysis layer spec §2.6): by default the part's
     `service_temp`; a solved temperature counts as declared."""
     from aicad.analysis.kernel.backbone_reader import part_temperature
-    from aicad.structure import data as d
+    from aicad.strength import data as d
 
     value, origin = part_temperature(part, profile)
     if origin != "project":

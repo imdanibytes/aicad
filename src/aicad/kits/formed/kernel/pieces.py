@@ -1,6 +1,6 @@
 """How the pieces that form a part draw off it: a casting's cope and drag, a mould's halves, segments, slides and lifters,
-a forging's dies. Each face sample (3 x 3; a curved face's draft on a grid as fine as it turns, `_low`) is read against the
-piece that forms it there (`readings`):
+a forging's dies. Each face sample (3 x 3, and on a flat face one under each other face that hangs over it, `_overhung`; a
+curved face's draft on a grid as fine as it turns, `_low`) is read against the piece that forms it there (`readings`):
 
 - a face `Part.mould_slide()` or `Part.mould_lifter()` names: that action's way out (`actions_test`; a casting's loose piece
   is a slide);
@@ -11,6 +11,7 @@ piece that forms it there (`readings`):
   undercut); one within `ON` of the surface reads by its facing, as below;
 - else (`Mould.piece`) a two-plate mould's half it faces, a segmented mould's tread segment beyond the split radius
   (out along the segment's centre line) or its side plate inside it."""
+import functools
 import math
 
 import numpy as np
@@ -20,7 +21,8 @@ from scipy import ndimage
 
 from aicad.core.part_joints import allow_covers
 from aicad.kernel import surfaces
-from aicad.kernel.faces import FaceKey
+from aicad.kernel.faces import FaceKey, on_face
+from aicad.kernel.triangulate import face_triangles
 
 LEANS = 0.5  # deg
 BACK = -math.sin(math.radians(LEANS))  # a sample leaning back past this from its piece's way out is not drawn by it
@@ -29,6 +31,10 @@ OWN = 2.0  # mm: a ray's meeting with its own curved face this near its start gr
 LEAN = 0.5  # sin 30deg
 STANDS, SPREADS = 0.25, 0.05  # of a curved face's height along its piece's way out, and of its area (`_low`)
 OFF = 1.0  # mm: how far off a face the shade rays start (less where the part lies nearer)
+SKIM = 0.05  # mm: what stands this far off a face can shade it
+BESIDE = 1.0  # mm: how far under a thing that stands on a face the face is asked
+SIDE = 1e-3  # the sine of the lean under which a face runs along its way out: only what stands on it shades it
+TRIES = 3
 
 
 def shaded(body, rec, p, n, d):
@@ -82,11 +88,67 @@ def _placed(body, rec, p, n, mould, acted):
     return (tuple(first),), f"{name[h > top]} (its place on the parting surface's side; the part shades it both ways)", True
 
 
+def _seen(tris, d) -> tuple:
+    """`(axes, low, high)`: two axes across the way `d`, and each triangle's box along them: what can hang over what."""
+    axes = np.linalg.svd(np.array([d], float))[2][1:]
+    flat = tris @ axes.T
+    return axes, flat.min(axis=1), flat.max(axis=1)
+
+
+def _overhung(tris, owner, seen, f, d) -> list:
+    """Points of the flat face `f` under the other faces that hang over it along the way out `d`, up to `TRIES` a face (a lug on
+    a wall that leans; #344). `tris` are the body's triangles, `owner` the index of each one's face, rising, `seen` their boxes
+    along `d` (`_seen`): of those over `f`, the ones off it, and where the others come down to it, are laid back onto it."""
+    lean = float(f.n @ d)
+    if lean < BACK or not len(tris):
+        return []  # it leans back from `d` all over, as its own samples say
+    corners = tris[slice(*np.searchsorted(owner, (f.index, f.index + 1)))].reshape(-1, 3)
+    if not len(corners):
+        return []
+    axes, low, high = seen
+    flat, reach = corners @ axes.T, 2 * SKIM + BESIDE
+    over = np.all((low < flat.max(axis=0) + reach) & (high > flat.min(axis=0) - reach), axis=1)
+    tris, owner = tris[over], owner[over]
+    lift = tris @ f.n - f.offset - SKIM
+    near = (lift.max(axis=1) > 0) & (owner != f.index)
+    tris, lift, owner = tris[near], lift[near], owner[near]
+    off = (lift.min(axis=1) > 0) & (lean > SIDE)
+    marks = [tris[off].mean(axis=1)]
+    marks[0] -= (marks[0] @ f.n - f.offset)[:, None] / max(lean, SIDE) * d
+    whose = [owner[off]]
+    for i in range(3):  # a triangle that comes down through the skim: the middle of where it does
+        turned = np.roll(np.arange(3), -i)
+        (a, b, c), above = lift[:, turned].T, lift > 0
+        alone = np.all(above[:, turned] == [[True, False, False]], axis=1) | np.all(above[:, turned] == [[False, True, True]], axis=1)
+        one, two, three = (tris[alone, k] for k in turned)
+        a, b, c = a[alone, None], b[alone, None], c[alone, None]
+        marks.append(one + (a / (a - b) * (two - one) + a / (a - c) * (three - one)) / 2 - BESIDE * d)
+        whose.append(owner[alone])
+    points, whose = np.concatenate(marks), np.concatenate(whose)
+    points -= (points @ f.n - f.offset)[:, None] * f.n
+    within = np.all((points > corners.min(axis=0) - SKIM) & (points < corners.max(axis=0) + SKIM), axis=1)
+    out = []
+    for w in np.unique(whose[within]):
+        found = points[within & (whose == w)]
+        out += [p for p in found[:: math.ceil(len(found) / TRIES)] if on_face(f.face, p)]
+    return out
+
+
 def readings(body, faces, mould, brep, least: float, way_of=None) -> dict:
     """`{face index: (draft, point, blocked, piece)}`: each face's least draft (deg) where it is under `least`, else
     None, with the point it is at; whether some sample cannot be drawn (leans back from every piece it may be, or its
     rays meet the part); and the piece named there. `way_of(face)` gives a face's own `(way, piece)` (a slide's, a
     lifter's) or None. A curved face's draft is read all over it (`_low`), whatever its samples of the rest fall on."""
+    @functools.cache
+    def meshed() -> tuple:
+        """The body's triangles and whose each is; none where OCCT can't mesh it, which leaves a face its own samples."""
+        found = face_triangles([f.face for f in body.faces]) or [np.zeros((0, 3, 3))]
+        return np.concatenate(found), np.repeat([f.index for f in body.faces][:len(found)], [len(t) for t in found])
+
+    @functools.cache
+    def seen(d) -> tuple:
+        return _seen(meshed()[0], d)
+
     out = {}
     parted = mould.kind == "two_plate" and mould.parting is not None
     acted = {}
@@ -120,22 +182,35 @@ def readings(body, faces, mould, brep, least: float, way_of=None) -> dict:
             pull = np.array(mould.pull, float)
             return draft_of(n, (pull if h > top else -pull,)) < least
 
-        worst, blocked, name = None, False, None
-        for p, n in brep.samples(f.face):
+        worst, blocked, name, outs = None, None, None, set()
+
+        def ask(p, n) -> None:
+            nonlocal worst, blocked, name
             ways, piece, forced, placed = formed(p, n)
+            outs.update(ways)
             draft = draft_of(n, ways)
             clear = not forced and any(float(n @ np.array(d, float)) >= BACK and (
                 placed or body.leaves(p, np.array(d, float), n, grazing=False)) for d in ways)
-            blocked = blocked or not clear
+            if not clear and blocked is None:
+                blocked = tuple(map(float, p))
             if worst is None or draft < worst[0]:
                 worst, name = (draft, tuple(map(float, p))), piece
+
+        for p, n in brep.samples(f.face):
+            ask(p, n)
+        if f.kind == "plane" and blocked is None and (own is None or own[2]):
+            for d in sorted(outs):
+                for p in _overhung(*meshed(), seen(d), f, np.array(d, float)):
+                    ask(p, f.n)
+                    if blocked is not None:
+                        break
         if worst is None:
             continue
         if f.kind != "plane":
             worst = _low(f.face, lambda p, n: formed(p, n)[:2] if suspect(p, n) else None, draft_of, least)
             if worst is not None:
                 *worst, name = worst
-                blocked = blocked or worst[0] < -LEANS
+                blocked = blocked or (worst[1] if worst[0] < -LEANS else None)
         out[f.index] = (*(worst if worst is not None and worst[0] < least else (None, None)), blocked, name)
     return out
 

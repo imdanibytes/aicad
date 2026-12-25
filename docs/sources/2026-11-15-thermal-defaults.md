@@ -27,6 +27,22 @@ Derived, not read: the Churchill & Chu (1975) vertical-plate correlation and McA
 replaces the spec's assumed 10 W/m²K (§5 item 9), which sits at the band's top. Not covered: air inside an enclosure,
 a fan's draught (`thermal.convection(h, low, high)`), a part's own fan (a spindle's).
 
+## Still air between a part's own faces
+
+`thermal_still`: Bar-Cohen & Rohsenow (1984), "Thermally optimum spacing of vertical, natural convection cooled, parallel
+plates", J. Heat Transfer 106, 116-123: Nu = (576/El² + 2.873/El^(1/2))^(-1/2) between two upright plates at one
+temperature, El = g·β·ΔT·s⁴/(ν·α·L). **Written from memory of the paper**, not read in this pass; its limits are Elenbaas'
+(Nu = El/24, narrow) and the open plate's (0.59·El^(1/4)). Only its ratio to the open plate is used: the open skin's
+coefficient stays the 2.5 to 10 above. How air turns a corner in a gap closed at one end is assumed.
+
+Held against, and used to choose nothing (`tests/analysis/test_still_air.py`):
+
+- [E3S Web of Conferences 170, 01022 (2020)](https://www.e3s-conferences.org/articles/e3sconf/pdf/2020/30/e3sconf_evf2020_01022.pdf):
+  nine plates 16.5mm apart and 200mm tall, 25W, measured 13.1K over the room; aicad 10.2K (5.4 to 18.9). The nominal 5
+  W/(m²·K) is high for skin this tall at so small a rise.
+- [Tari & Mehrtash (2012)](https://users.metu.edu.tr/itari/TariMehrtashIJHMT2012.pdf): gaps of 5.85 to 85.5mm, 250mm tall,
+  from solutions held to measured temperatures. The band holds 14 of 15 points; at 8.8mm and 15K theirs is 8% under it.
+
 ## Thermal contact conductance
 
 - Holman, *Heat Transfer*, Table 2-2: 304 stainless, ground, in air: 1/h_c = 5.28e-4 m²·K/W, **h_c = 1894 W/m²K**,

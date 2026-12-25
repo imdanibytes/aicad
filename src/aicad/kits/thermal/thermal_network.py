@@ -8,7 +8,8 @@ parts in still room air. Pure: it reads the backbone's nodes and links for its s
 - **Links.** A contact patch between two parts (the connection graph's planar contacts) conducts h_c·A, h_c by the
   joint's materials (`thermal_data.contact_conductance`); each node sheds (h + h_r)·A_exposed to ambient, its exposed
   area its surface less its contacts, h the convection coefficient and h_r = 4εσT_amb³ (radiation linearised at the
-  ambient, K: an under-estimate of what radiation sheds at a large rise, so the temperatures err high).
+  ambient, K: an under-estimate of what radiation sheds at a large rise, so the temperatures err high). Skin that faces
+  more of its own part, as fins do, gives off less of both (`thermal_still`).
 - **The solve.** G·T = q + g_amb·T_amb, G the conductance matrix (a Laplacian plus each node's g_amb on its diagonal):
   a symmetric M-matrix, so a source raises no node below the ambient and raising any source lowers no temperature.
 - **Enclosures** (heat round two, `ThermalAir`): the air inside a box is one more node. The parts inside shed to it,
@@ -44,8 +45,10 @@ from aicad.analysis.entity_keys import CableKey, EntityKey, PartKey
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.plugin import FacetValue
 from aicad.checks import Input
-from aicad.kits.thermal.thermal_nodes import CONDUCTOR, ThermalAir, ThermalLink
+from aicad.core.vec import dot
+from aicad.kits.thermal.thermal_nodes import CONDUCTOR, ThermalAir, ThermalLink, shares
 from aicad.kits.thermal.thermal_split import BIOT, refine
+from aicad.kits.thermal.thermal_still import emitted, settled
 
 SIGMA = 5.670374419e-8  # W/(m²·K⁴), Stefan-Boltzmann (CODATA 2018, exact by the SI's definition)
 AIR_RHO_CP = 1.2 * 1005.0  # J/(m³·K): air's density (1.2 kg/m³ at 20°C, sea level) times its heat capacity (1005 J/kg·K)
@@ -85,7 +88,7 @@ def _outside(coupled: dict, key) -> float:
 
 def _radiated(node, end: int, ambient: float) -> float:
     """What `node`'s skin radiates per K of its rise, W/(m²·K), linearised at the ambient, its emissivity at `end`."""
-    return 4.0 * node.emissivity[end] * SIGMA * (ambient + KELVIN) ** 3
+    return 4.0 * emitted(node.emissivity[end], node.sees) * SIGMA * (ambient + KELVIN) ** 3
 
 
 def _per_area(link: ThermalLink, scale_c) -> float:
@@ -161,10 +164,10 @@ def _system(nodes: dict, links: dict, heat: dict, ambient: float, h: float, scal
     for i, k in enumerate(keys):  # in key order too: the links to an enclosure's air add on its diagonal
         node = nodes[k]
         rad = _radiated(node, PICK[scale_e], ambient)
-        g_amb[i] = (h + rad) * node.exposed * _outside(coupled, k)
+        g_amb[i] = (h * node.passes + rad) * node.exposed * _outside(coupled, k)
         for a, share in coupled.get(k, ()):
             if node.exposed * share > 0:
-                link(i, n + a, (airs[a].h[h_end] + rad) * node.exposed * share)
+                link(i, n + a, (airs[a].h[h_end] * node.passes + rad) * node.exposed * share)
     # in key order, not listing order: G's diagonal is a float sum over a node's links, and the solve of a stiff network
     # (strong joints, a weak way to the ambient) amplifies its last-bit rounding to about 1e-12 of a temperature, so
     # one network listed two ways would give two answers
@@ -247,7 +250,7 @@ FACTORS = 64  # `extremes` keeps the LU of this many of the latest points it sol
 
 
 def extremes(nodes: dict, links: dict, heat: dict, ambient: float, h: tuple, airs: tuple = (),
-             groups: tuple = ()) -> tuple:
+             groups: tuple = (), at=lambda i, e: None) -> tuple:
     """`(solved, ends)`: the temperatures at each of the `corners` grid's points (`solved`, in its order, each key ->
     °C), and each node's (and each enclosure's air's) `(least, most)` temperature over the band (`ends`): the grid's
     refined between its points. The grid's G is the first point's at each h and emissivity end plus each family's
@@ -263,7 +266,8 @@ def extremes(nodes: dict, links: dict, heat: dict, ambient: float, h: tuple, air
     finds the one nearest its start.
 
     `groups`: the node keys of each part of several nodes, whose hottest is the part's temperature: only those that
-    are the hottest at some grid point are climbed from, and the others are left out of `ends`."""
+    are the hottest at some grid point are climbed from, and the others are left out of `ends`. `at(h end, emissivity
+    end)`: the nodes as the air between their faces leaves them there (None: `nodes`)."""
     from scipy.sparse import csc_matrix  # here, not at the top: the kit's import stays light
     from scipy.sparse.linalg import splu
 
@@ -287,7 +291,7 @@ def extremes(nodes: dict, links: dict, heat: dict, ambient: float, h: tuple, air
 
     def system(i: int, e: str, c: dict) -> tuple:
         if (i, e) not in base:
-            g, rhs, _, _, held = _system(nodes, links, heat, ambient, h[i], e, c, airs, i)
+            g, rhs, _, _, held = _system(at(i, e) or nodes, links, heat, ambient, h[i], e, c, airs, i)
             for f in varied:
                 lap[f][held, :] = 0.0  # an island held at the ambient: its rows stay the identity's
                 sparse[f] = csc_matrix(lap[f])
@@ -383,7 +387,7 @@ def flows(nodes: dict, temps: dict, ambient: float, h: float, scale_e: str = "no
     """The heat to ambient, W, at `temps`: every node's g_amb·(T − T_amb) (its outside share where it is inside an
     enclosure: a wall's half), and each enclosure's air's ρ·c_p·V̇·(T_air − T_amb)."""
     coupled = _couplings(airs)
-    return sum((h + _radiated(nd, PICK[scale_e], ambient)) * nd.exposed * _outside(coupled, k)
+    return sum((h * nd.passes + _radiated(nd, PICK[scale_e], ambient)) * nd.exposed * _outside(coupled, k)
                * (temps[k] - ambient) for k, nd in nodes.items()) + sum(
         AIR_RHO_CP * air.flow * (temps[air.key] - ambient) for air in airs
         if not any(x.after == air.key for x in airs))  # a row of them gives it off at its end
@@ -474,8 +478,11 @@ class ThermalNetwork:
     h_source: str = ""
     source: str | None = None
     airs: tuple = ()  # heat round two: `Air`s, each an enclosure's inside air by the paths it holds
+    still: bool = False  # `h` is still air's on open skin: a part's own gaps take from it (`thermal_still`)
+    insulated: tuple = ()  # paths, whose skin gives nothing off
+    covers: tuple = ()  # `Cover`s: faces that give nothing off
     name: ClassVar[str] = "thermal.network"
-    version: ClassVar[int] = 6
+    version: ClassVar[int] = 7
     reads: ClassVar[tuple] = ("heat",)
     writes: ClassVar[tuple] = ("temperature", "mean_temperature", "air")
     starts_as: ClassVar[dict] = {"mean_temperature": "temperature"}
@@ -517,6 +524,7 @@ class ThermalNetwork:
             more = f" (and {len(missing) - 6} more: aicad analyse --facet heat lists them)" if len(missing) > 6 else ""
             raise AnalysisError(f"thermal.network on {self.scope}: {len(missing)} part(s) with no heat known: "
                                 f"{shown}{more}", source=self.source, code="missing-input")
+        nodes = self._insulated(nodes, links)
         if view.now is not None:
             nodes = self._holding(view.now, nodes)
         lean = {name: view.leaning(self._figure(name)) for name in (SHEDDING, *_unsure(links))}
@@ -536,13 +544,25 @@ class ThermalNetwork:
         def airs_of(over: dict) -> tuple:
             airs = self._airs(over)
             return tuple(replace(air, h=_held_at(lean[SHEDDING], air.h)) for air in airs) if one else airs
+
+        def air_settled(nds: dict, lks: dict, i: int = 0, e: str = "nominal") -> dict:
+            """`nds` as the air between their faces leaves them, h and every emissivity at one end."""
+            airs, q = airs_of(nds), warmed(nds)
+            coupled = _couplings(airs)
+
+            def around(k, temps) -> float:
+                return _outside(coupled, k) * ambient + sum(share * temps[airs[j].key] for j, share in coupled.get(k, ()))
+            return settled(self._in_still_air(nds, coupled, airs), around, lambda held: solve_network(
+                held, lks, q, ambient, h[i], e, airs=airs, h_end=i))
         parts = nodes
         split, nodes, links = refine(parts, links, q, ambient, lambda nds, lks: solve_network(
-            nds, lks, warmed(nds), ambient, h[0], airs=airs_of(nds)), self._warming(parts, ambient))
+            air_settled(nds, lks), lks, warmed(nds), ambient, h[0], airs=airs_of(nds)), self._warming(parts, ambient))
+        nodes = air_settled(nodes, links)
         q, airs, segs = warmed(nodes), airs_of(nodes), _segments(nodes)
         nominal = solve_network(nodes, links, q, ambient, h[0], airs=airs)
         corners_solved, ends = ([nominal], {k: (t, t) for k, t in nominal.items()}) if one else extremes(
-            nodes, links, q, ambient, self.h, airs, tuple(map(tuple, segs.values())))
+            nodes, links, q, ambient, self.h, airs, tuple(map(tuple, segs.values())),
+            lambda i, e: air_settled(nodes, links, i, e))
         values, origins, bands = {}, {}, {}
         means = {}  # a part of several nodes -> its mean and that one's band
         for k, nd in nodes.items():
@@ -593,6 +613,7 @@ class ThermalNetwork:
                                  "([materials.<name>] conductivity in project.toml)"))
         assumed.append(Input("own heat", "each part's given off evenly through it", "derived",
                              "where in a motor or a supply its heat arises is not known, so a fall from it is not read"))
+        assumed += self._narrow(nodes)
         if biot:
             assumed.append(Input("not isothermal", ", ".join(biot), "derived",
                                  f"Biot number h·(V/A)/k over {BIOT:g}: such a part's hot side runs above its node"))
@@ -629,6 +650,44 @@ class ThermalNetwork:
                                               {}, {k: band for k, (_, band) in mean.items()}),
                "air": self._air_round(view.entities("part"), nodes, ambient, airs, solved, tuple(assumed))}
         return {f: replace(v, figures=tuple(map(self._figure, lean))) for f, v in got.items()}
+
+    def _insulated(self, nodes: dict, links: dict) -> dict:
+        """`nodes` with nothing given off by the parts and faces said to be insulated. What a contact covers of a
+        flat face is off its part's exposed skin already."""
+        off = {k for k in nodes if any(_holds(p, (nodes[k].of or k).path) for p in self.insulated)}
+        out = {k: replace(nd, exposed=0.0) if k in off else nd for k, nd in nodes.items()}
+        for c in self.covers:
+            touched = sum(patch.area for (a, b, _), lk in links.items() if c.path in (a.path, b.path)
+                          for patch in lk.patches if patch.normal is not None and abs(dot(patch.normal, c.normal)) > 0.999
+                          and abs(dot(patch.points[0], c.normal) - dot(c.point, c.normal)) < 2e-5) if c.normal else 0.0
+            for k, nd in nodes.items():
+                if (nd.of or k).path == c.path and k not in off:
+                    out[k] = out[k].covered(max(c.area - touched, 0.0) * nd.share)
+        return out
+
+    def _in_still_air(self, nodes: dict, coupled: dict, airs: tuple) -> dict:
+        """`nodes`, the gaps only of the skin that sheds to still air: a stated coefficient (a fan's) has its own."""
+        out = {}
+        for k, nd in nodes.items():
+            if nd.gaps:
+                still = self.still * _outside(coupled, k) + sum(share for j, share in coupled.get(k, ()) if airs[j].still)
+                nd = replace(nd, gaps=shares(nd.gaps, still))
+            out[k] = nd
+        return out
+
+    def _narrow(self, nodes: dict) -> list:
+        """What the report says of parts whose skin faces itself."""
+        held: dict = {}
+        for k, nd in nodes.items():
+            if nd.exposed > 0 and (nd.gaps or nd.sees):
+                area, air, room = held.get(nd.of or k, (0.0, 0.0, 0.0))
+                held[nd.of or k] = (area + nd.exposed, air + nd.exposed * nd.passes, room + nd.exposed * (
+                    1 - sum(share * (1 - seen) for share, seen in nd.sees)))
+        said = [f"{self._short(k)} ({air / area:.0%} of the convection, {room / area:.0%} of the room in view)"
+                for k, (area, air, room) in sorted(held.items()) if min(air, room) < 0.95 * area]
+        return [Input("skin facing itself", ", ".join(said[:6]) + (f" (and {len(said) - 6} more)" if len(said) > 6 else ""),
+                      "derived", "of what as much open skin has: between fins and in hollows, still air by Bar-Cohen and Rohsenow "
+                      "1984 (a stated coefficient is taken as it is); a gap between two parts is not read")] if said else []
 
     def _figure(self, name: str) -> str:
         return f"{self.name} on {self.scope}: {name}"
@@ -707,7 +766,8 @@ class ThermalNetwork:
                 return any(_holds(p, path) for p in paths)
             walls = tuple(k for k in sorted(nodes) if within(k, air.walls))
             members = tuple(k for k in sorted(nodes) if k not in walls and within(k, air.inside))
-            whole = ThermalAir(EntityKey("air", air.name or f"{self.scope}#air{j}"), members, walls, air.flow, air.h)
+            whole = ThermalAir(EntityKey("air", air.name or f"{self.scope}#air{j}"), members, walls, air.flow, air.h,
+                               still=air.still)
             out += in_a_row(whole, nodes, air.along) if air.along else [whole]
         return tuple(out)
 
@@ -723,7 +783,7 @@ class ThermalNetwork:
             for j, share in coupled.get(k, ()):
                 if airs[j].shares is not None:
                     lo, hi = airs[j].span
-                    g = (airs[j].h[0] + _radiated(parts[k], 0, ambient)) * parts[k].exposed * share
+                    g = (airs[j].h[0] * parts[k].passes + _radiated(parts[k], 0, ambient)) * parts[k].exposed * share
                     out.append((ways[j], lo, hi, g * (temps[airs[j].key] - temps[k])))
             return out
         return into
@@ -782,6 +842,18 @@ class Air:
     h: tuple
     name: str = ""
     along: tuple | None = None
+    still: bool = False
+
+
+@dataclass(frozen=True)
+class Cover:
+    """A face that gives nothing off: the `path` of its part, its `area` (m²) and, where it is flat, a `point` on it (m)
+    and its `normal`."""
+
+    path: str
+    area: float
+    point: tuple | None = None
+    normal: tuple | None = None
 
 
 SEGMENT_MM = 250.0  # a cable is split into segments of at most this length (heat round two)
@@ -811,6 +883,7 @@ __all__ = [
     "STEPS",
     "UNORDERED",
     "Air",
+    "Cover",
     "ThermalNetwork",
     "corners",
     "extremes",

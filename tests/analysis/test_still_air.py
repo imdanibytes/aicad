@@ -1,0 +1,210 @@
+"""What still air and the room take from skin that faces its own part (`thermal_still`, `thermal_openings`): the formulas'
+limits, exact shapes, and heat sinks that were built and measured, none of them used to choose a figure here."""
+import pytest
+
+from aicad import Assembly, Box, Count, Extrude, Length, Part, Shell, Sketch, W, build, mm
+from aicad.kits import thermal
+from aicad.kits.thermal.thermal_still import DRIVE, emitted, passes, passing
+
+ROOM = 20.0
+
+
+class Sink(Part):
+    """An extruded sink, its fins along +y and up z, or lying where `level`."""
+
+    process, material = "none", "aluminium_6063"
+    fins: Count = 11
+    fin: Length = 3 * mm
+    width: Length = 123 * mm
+    high: Length = 30 * mm
+    tall: Length = 100 * mm
+
+    def build(self):
+        pitch, base = (self.width - self.fin) / (self.fins - 1), 6 * mm
+        points = [(0 * mm, 0 * mm), (self.width, 0 * mm)]
+        for i in reversed(range(self.fins)):
+            a = pitch * i
+            points += [(a + self.fin, base), (a + self.fin, base + self.high), (a, base + self.high), (a, base)]
+        self.body = Extrude(Sketch.polygon(points=[p for i, p in enumerate(points) if i not in (2, len(points) - 1)]), self.tall)
+
+
+class Black(Sink):
+    emissivity = 1.0
+
+
+def _rises(parts: dict, watts=10.0, room=ROOM, convection=thermal.FREE_AIR, insulated=lambda model: ()) -> dict:
+    """name -> `(rise, least, most)` K of each of `parts`, far apart in one room, each giving `watts`."""
+    from aicad.check_run import CheckRun, running
+    from aicad.kernel.mass import MassReader
+    from aicad.kits.thermal.kernel.thermal_reader import network_of
+
+    class Room(Assembly):
+        def build(self):
+            for i, (name, part) in enumerate(parts.items()):
+                setattr(self, name, part.at(1000 * i * mm, 0 * mm, 0 * mm))
+
+        def checks(self):
+            for name in parts:
+                yield thermal.source(getattr(self, name), watts * W)
+
+    result = build(Room())
+    decl = thermal.network(ambient=room, convection=convection, insulated=insulated(result.built.part))
+    with running(CheckRun(mass=MassReader(result.built, result.profile))):
+        found = network_of(result.built, decl, result.profile)["temperature"]
+    return {k.path.rpartition(".")[2]: (t - room, found.bands[k][0] - room, found.bands[k][1] - room)
+            for k, t in found.values.items() if k.kind == "part"}
+
+
+def test_a_gap_reads_as_the_two_limits_of_elenbaas():
+    for el in (0.01, 1.0, 50.0, 1e5):
+        plate = 0.59 * el ** 0.25
+        assert passing(el) * plate == pytest.approx((576 / el ** 2 + 2.873 / el ** 0.5) ** -0.5, rel=1e-3)
+    assert passing(0.01) * 0.59 * 0.01 ** 0.25 == pytest.approx(0.01 / 24, rel=1e-2)
+    assert passing(1e6) == pytest.approx(1.0, abs=1e-6) and passing(0.0) == 0.0
+    assert passes(((0.5, 0.0),), 20.0) == 0.5  # half of the skin shut in
+
+
+def test_a_hollow_gives_the_room_what_its_mouth_does():
+    assert emitted(0.3, ()) == 0.3
+    # a black hollow as its mouth; a bright one more than its share of the room, by what it reflects
+    assert emitted(1.0, ((1.0, 0.25),)) == pytest.approx(0.25)
+    assert 0.1 * 0.25 < emitted(0.1, ((1.0, 0.25),)) < 0.1
+
+
+def _read(part) -> tuple:
+    from aicad.kernel.triangulate import body_mesh
+    from aicad.kits.thermal.kernel.thermal_openings import openings
+    nodes, corners, whole = body_mesh(build(part).built.body.shape, 0.2, 0.5)
+    assert whole
+    return openings(nodes[corners])
+
+
+class Cup(Part):
+    """A box 100mm square and 60mm high, 10mm thick, open at the top."""
+
+    process, material = "none", "aluminium_6063"
+
+    def build(self):
+        self.body = Box(100 * mm, 100 * mm, 60 * mm)
+        self.hollow = Shell(self.body.top, 10 * mm)
+
+
+def test_a_cups_inside_sees_the_room_through_its_mouth_alone():
+    sees, _ = _read(Cup())
+    # every line that leaves the inside goes out by the mouth, so skin times its share of the room is the mouth's area
+    assert sum(area * room for area, room in sees) == pytest.approx(0.08 ** 2, rel=0.05)
+    assert sum(area for area, _ in sees) == pytest.approx(0.08 ** 2 + 4 * 0.08 * 0.05, rel=0.02)
+
+
+def test_a_block_faces_nothing_of_its_own():
+    class Block(Part):
+        process, material = "none", "aluminium_6063"
+
+        def build(self):
+            self.body = Box(100 * mm, 50 * mm, 20 * mm)
+
+    assert _read(Block()) == ((), ())
+
+
+def test_an_upright_gap_is_read_by_its_width_and_height():
+    _, gaps = _read(Sink())
+    (area, per), = gaps
+    assert per == pytest.approx(DRIVE * 0.009 ** 4 / 0.1, rel=1e-3)
+    assert area == pytest.approx(10 * 2 * 0.03 * 0.1, rel=0.02)
+
+
+def test_fins_too_close_for_air_run_hotter_not_cooler():
+    got = _rises({"few": Sink(fin=1 * mm), "many": Sink(fins=62, fin=1 * mm)})
+    assert got["many"][0] > 1.5 * got["few"][0]
+
+
+def test_dark_fins_radiate_as_the_box_round_them_less_what_passes_through():
+    # radiation alone: a stated convection that is next to nothing
+    got = _rises({"sink": Black()}, watts=2.0, convection=thermal.convection(1e-6))
+    box = 2 * (0.123 * 0.1 + 0.036 * 0.1 + 0.123 * 0.036)
+    per = 4 * 5.670374419e-8 * (ROOM + 273.15) ** 3
+    # a line that goes in at the foot of a gap and out at its head meets no fin: the box's by a few hundredths less
+    assert 0.94 * per * box < 2.0 / got["sink"][0] < per * box
+
+
+def test_a_stated_convection_is_taken_as_it_is():
+    got = _rises({"sink": Sink(fins=62, fin=1 * mm)}, convection=thermal.convection(5.0))
+    area = 2 * 0.123 * 0.1 + 0.012 * 0.1 + 62 * 0.06 * 0.1 + 2 * (0.123 * 0.006 + 62 * 0.001 * 0.03)
+    assert 10.0 / got["sink"][0] == pytest.approx(5.0 * area, rel=0.03)  # and a little radiation
+
+
+# --- built and measured ---------------------------------------------------------------------------------------------
+
+
+class PlateFins(Part):
+    """Nine 150 x 200 x 2mm aluminium plates with eight blocks 50 x 200 x 16.5mm between their middles, upright."""
+
+    process, material = "none", "aluminium_6063"
+    emissivity = 0.09  # the paper's own
+
+    def build(self):
+        points, back = [], []
+        for i in range(9):
+            a = i * 18.5
+            points += ([(a, -25)] if i else []) + [(a, -75), (a + 2, -75)] + ([(a + 2, -25)] if i < 8 else [])
+            back = ([(a + 2, 25)] if i < 8 else []) + [(a + 2, 75), (a, 75)] + ([(a, 25)] if i else []) + back
+        self.body = Extrude(Sketch.polygon(points=[(x * mm, y * mm) for x, y in points + back]), 200 * mm)
+
+
+def test_what_is_insulated_gives_nothing_off():
+    air = thermal.convection(1000.0)  # radiation next to nothing
+    open_ = _rises({"sink": Sink()}, convection=air)["sink"][0]
+    shut = _rises({"sink": Sink()}, convection=air, insulated=lambda room: room.sink.body.side[0])["sink"][0]
+    area = 2 * 0.123 * 0.1 + 2 * 0.006 * 0.1 + 11 * 0.06 * 0.1 + 2 * (0.123 * 0.006 + 11 * 0.003 * 0.03)
+    assert open_ / shut == pytest.approx((area - 0.0123) / area, rel=1e-3)
+
+
+class Backed(Assembly):
+    """A sink on a warm wall, the wall under foam: as a part, and by the face of the sink that is on it."""
+
+    def build(self):
+        self.wall = Wall().at(61.5 * mm, -5 * mm, 0 * mm)
+        self.sink = Sink()
+
+    def checks(self):
+        yield thermal.source(self.wall, 10 * W)
+        yield thermal.network(ambient=ROOM, insulated=(self.wall,), name="wall")
+        yield thermal.network(ambient=ROOM, insulated=(self.wall, self.sink.body.side[0]), name="both")
+
+
+class Wall(Part):
+    process, material = "none", "aluminium_6063"
+
+    def build(self):
+        self.body = Extrude(Sketch.rect(123 * mm, 10 * mm), 100 * mm)
+
+
+def test_a_wall_under_foam_and_a_face_on_it_count_once():
+    lines = [c for c in build(Backed(), only=["thermal"]).checks if c.name in ("wall", "both")]
+    assert len(lines) == 2 and all(c.passed for c in lines), lines
+    hottest = {c.message.split("hottest: ")[1].split(";")[0] for c in lines}
+    assert len(hottest) == 1, hottest  # the face is covered by the wall already
+
+
+def test_a_measured_plate_fin_sink_is_in_its_range():
+    """"Thermal Analysis of Vertical Plate Fin Heat Sink", E3S Web of Conferences 170, 01022 (2020): 25W in a room at
+    28.3°C held its skin at 41.4°C."""
+    rise, low, high = _rises({"sink": PlateFins()}, watts=25.0, room=28.3)["sink"]
+    assert low < 41.4 - 28.3 < high
+    assert rise == pytest.approx(41.4 - 28.3, rel=0.25)
+
+
+def test_the_range_holds_the_published_spacings_but_one():
+    """Tari and Mehrtash (Int. J. Heat Mass Transfer, 2012), a formula from solutions held to the temperatures Yazicioglu
+    measured on 250mm tall sinks: Nu = 0.0929·El^(1/2) under 250 and 0.2413·El^(1/3) over it. The range misses one of
+    15, by 8%, on the hot side; a flat 2.5 to 10 W/(m²·K) missed five. A miss stays shown here, never fitted."""
+    missed, flat = {}, 0
+    for gap in (5.85e-3, 8.8e-3, 14.7e-3, 32.4e-3, 85.5e-3):
+        for rise in (15.0, 40.0, 80.0):
+            el = DRIVE * rise * gap ** 4 / 0.25
+            published = (0.0929 * el ** 0.5 if el < 250 else 0.2413 * el ** (1 / 3)) * 0.0271 / gap
+            share = passing(el)
+            flat += not 2.5 < published < 10
+            if not 2.5 * share < published < 10 * share:
+                missed[gap, rise] = published / (2.5 * share)
+    assert missed == {(8.8e-3, 15.0): pytest.approx(0.92, abs=0.02)} and flat == 5

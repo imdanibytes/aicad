@@ -99,6 +99,22 @@ def test_find_holds_every_kit_class_and_function():
         assert label in [hit["source"] for hit in hits[:5]], (words, [hit["source"] for hit in hits])
 
 
+def test_every_import_a_help_page_shows_works():
+    """The first line anyone copies: `from aicad import thermal` stood on the thermal page after the kits moved."""
+    from aicad.help.find import corpus
+
+    shown = {(d.label, m[0].strip().rstrip(";")) for d in corpus() if d.label.startswith("help ")
+             for m in re.finditer(r"from aicad[\w.]* import (?:\w+(?: as \w+)?)(?:, \w+(?: as \w+)?)*", "\n".join(t for _, t in d.lines))}
+    assert any("import thermal" in line for _, line in shown)
+    wrong = []
+    for label, line in sorted(shown):
+        try:
+            exec(line, {})
+        except ImportError as e:
+            wrong.append(f"{label}: {line}: {e}")
+    assert not wrong, "\n".join(wrong)
+
+
 def test_the_core_lists_no_kit():
     from aicad.help import pages as help_pages
     from aicad.help import names as help_names

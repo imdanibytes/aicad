@@ -75,6 +75,15 @@ class ThermalNode:
     holds: float | None = None  # J/K, what warms its whole part by a degree; None: not known, asked for in time only
     keeps: float = 0.0  # W/K: in a step of time, that over how long the step is (`thermal_network._system`)
     reach: tuple | None = None  # a split part's slab: (its axis's index in `body`, from, to)
+    sees: tuple = ()  # of its exposed skin that faces more of itself: `(share of it, the share of the room it sees)`
+    gaps: tuple = ()  # and that looks across a gap at itself: `(share of it, the gap's Elenbaas number per K of rise)`
+    passes: float = 1.0  # the share of open skin's still-air convection its skin has at its rise (`thermal_still`)
+
+    def covered(self, area: float) -> "ThermalNode":
+        """With `area` (m²) of its open skin covered: what looks at itself is as large as before."""
+        left = max(self.exposed - area, 0.0)
+        more = self.exposed / left if left > 0 else 0.0
+        return replace(self, exposed=left, sees=shares(self.sees, more), gaps=shares(self.gaps, more))
 
     def along(self, axis: tuple) -> list:
         """Its skin along `axis`: `[(from, to, the share of it there)]` (a body not read: none)."""
@@ -89,6 +98,12 @@ class ThermalNode:
             whole = sum(s.surfaces) or 1.0
             spans = [(s.lo + i * s.pitch, s.lo + (i + 1) * s.pitch, a / whole) for i, a in enumerate(s.surfaces)]
         return [(*sorted((sense * x, sense * y)), share) for x, y, share in spans]
+
+
+def shares(parts: tuple, by: float) -> tuple:
+    """`parts` (`(share, figure)`) with each share times `by`, all of them the whole at most."""
+    by = min(by, 1.0 / (sum(a for a, _ in parts) or 1.0))
+    return tuple((a * by, x) for a, x in parts if a * by > 0)
 
 
 @dataclass(frozen=True)
@@ -108,6 +123,7 @@ class ThermalAir:
     box: object = None
     shares: dict | None = None
     span: tuple | None = None  # and from where to where along the way it runs, m
+    still: bool = False  # `h` is still air's on open skin, so gaps take from it
 
 
 @dataclass(frozen=True)
@@ -122,4 +138,4 @@ class ThermalLink:
     patches: tuple = ()
 
 
-__all__ = ["CONDUCTOR", "WIRE", "TouchArea", "Slabs", "ThermalAir", "ThermalLink", "ThermalNode"]
+__all__ = ["CONDUCTOR", "WIRE", "TouchArea", "Slabs", "ThermalAir", "ThermalLink", "ThermalNode", "shares"]

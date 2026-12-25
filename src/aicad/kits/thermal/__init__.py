@@ -1,4 +1,4 @@
-"""The thermal kit, `from aicad import thermal` (analysis layer spec §2.3, §2.8, steps P2-P3): heat and temperature in
+"""The thermal kit, `from aicad.kits import thermal` (analysis layer spec §2.3, §2.8, steps P2-P3): heat and temperature in
 `checks()`, registered as the `thermal` analysis kit (`KIT`).
 
     class Case(Assembly):
@@ -39,7 +39,7 @@ from aicad.kits.thermal.thermal_data import FREE_AIR_H, VALUES as THERMAL_VALUES
 from aicad.kits.thermal.thermal_network import ThermalNetwork
 from aicad.checks import part_in_checks, Declaration, Measured, moved
 from aicad.core.declaration import check_part, short_name
-from aicad.core.graph import ModelError
+from aicad.core.graph import ModelError, Ref
 from aicad.core.directions import direction
 from aicad.core.sources import Source
 from aicad.core.thing import Thing
@@ -52,13 +52,14 @@ class Convection:
     """A convection coefficient for `thermal.network(convection=)`: `h` W/(m²·K) with its band and source words."""
 
     figure: ThermalFigure
+    still: bool = False  # still air's on open skin: what a part's own gaps leave of it is read
 
     @property
     def text(self) -> str:
         return f"{self.figure.nominal:g} W/m²K ({self.figure.low:g} to {self.figure.high:g}; {self.figure.source.title})"
 
 
-FREE_AIR = Convection(FREE_AIR_H)  # still room air on a desktop machine's parts: 5 (2.5 to 10) W/(m²·K)
+FREE_AIR = Convection(FREE_AIR_H, still=True)  # still room air on a desktop machine's parts: 5 (2.5 to 10) W/(m²·K)
 
 
 def convection(h: float, low: float | None = None, high: float | None = None, *, why: str = "declared") -> Convection:
@@ -172,6 +173,7 @@ class NetworkAnalysis(Declaration):
     ambient: float | Thing = 25.0
     convection: Convection = field(default=FREE_AIR)
     enclosures: tuple = ()
+    insulated: tuple = ()
     levels = ("heavy",)
     analysis = True
     keyed = False
@@ -180,7 +182,7 @@ class NetworkAnalysis(Declaration):
         return "thermal.network"
 
 
-def network(*, ambient=25, convection: Convection = FREE_AIR, enclosure=(), name: str | None = None,
+def network(*, ambient=25, convection: Convection = FREE_AIR, enclosure=(), insulated=(), name: str | None = None,
             runs_at: str | None = None) -> NetworkAnalysis:
     """The steady-state thermal network of this assembly's leaf parts, in `checks()`: `yield
     thermal.network(ambient=30)`. Each part one node (or several, where it is not at one temperature), its heat from `heat[part]` (the circuits, and `thermal.source`);
@@ -188,7 +190,8 @@ def network(*, ambient=25, convection: Convection = FREE_AIR, enclosure=(), name
     default: 5 W/m²K, 2.5 to 10) and radiation (its emissivity) from its exposed area to `ambient`, °C or a
     `Thing` (`ambient=self.room`), whose temperature is its own at rest and each sim's there. Every
     temperature comes with a band: the assumed figures at their ends. `enclosure=` (a `thermal.enclosure`, or several)
-    puts a box's inside air between its parts and the room. Long cables are split along their length. Heavy alone:
+    puts a box's inside air between its parts and the room. `insulated=`: what gives nothing off, under foam or against
+    a wall: a part or assembly, a face (`self.sink.body.bottom`), or several. Long cables are split along their length. Heavy alone:
     `aicad analyse FILE` or `aicad build --level heavy` runs it."""
     line = caller_source()
     if not isinstance(convection, Convection):
@@ -203,10 +206,12 @@ def network(*, ambient=25, convection: Convection = FREE_AIR, enclosure=(), name
     if twice:
         raise ModelError(f"thermal.network(enclosure=): two enclosures are named {twice[0]!r}: each air node needs "
                          f"its own name (or none: each is numbered)", code="bad-check-args", source=line)
+    kept = insulated if isinstance(insulated, (tuple, list)) else (insulated,)
+    kept = tuple(x if isinstance(x, Ref) else check_part(x, "thermal.network(insulated=)", line) for x in kept)
     if not isinstance(ambient, Thing):
         ambient = _ambient(ambient, "thermal.network(ambient=)", line)
     return moved(NetworkAnalysis(ambient=ambient, convection=convection,
-                                 enclosures=tuple(encs), name=name, source=line, function="thermal.network"), runs_at)
+                                 enclosures=tuple(encs), insulated=kept, name=name, source=line, function="thermal.network"), runs_at)
 
 
 @dataclass(frozen=True, eq=False)

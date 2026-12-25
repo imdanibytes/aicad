@@ -9,6 +9,7 @@ import numpy as np
 from aicad.kernel.connections import PlanarContact
 from aicad.kernel.members import body_axes
 from aicad.kernel.triangulate import body_mesh, face_triangles
+from aicad.kits.thermal.kernel.thermal_openings import openings
 from aicad.kits.thermal.thermal_nodes import TouchArea, Slabs
 from aicad.kits.thermal.thermal_split import STATIONS
 
@@ -71,6 +72,7 @@ class BodyReader:
     def __init__(self, built: dict):
         self.built = built
         self._read: dict = {}  # name -> (triangles, slabs)
+        self._faces: dict = {}  # (body, its turn) -> its `openings`
         self._alike: dict = {}  # (body, its turn) -> [(its name, where it stands)]
 
     def _of(self, name: str) -> tuple:
@@ -103,6 +105,15 @@ class BodyReader:
     def slabs(self, name: str) -> tuple:
         """`name`'s body along each of its three axes; () where it is not read."""
         return self._of(name)[1]
+
+    def openings(self, name: str) -> tuple:
+        """What `name`'s skin faces of itself (`thermal_openings`): the same for every instance turned the same way."""
+        shape = self.built[name].shape
+        t = shape.Location().Transformation()
+        key = shape.TShape(), tuple(round(t.Value(i, j), 12) for i in (1, 2, 3) for j in (1, 2, 3))
+        if key not in self._faces:
+            self._faces[key] = openings(self._of(name)[0])
+        return self._faces[key]
 
     def patch(self, contact: PlanarContact, a: str, b: str) -> TouchArea:
         """`contact` between `a` and `b` as points spread evenly over it, no nearer than the finest slab of either."""

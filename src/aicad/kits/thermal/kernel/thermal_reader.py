@@ -26,12 +26,13 @@ from aicad.analysis.kernel.subtree import analysis_backbone, built_nodes
 from aicad.analysis.kits import material_property
 from aicad.checks import FAIL, PASS, Input
 from aicad.core.foretold import Foretold, granted
-from aicad.core.part import port_origin
+from aicad.core.part import Part, port_origin
 from aicad.core.sources import Source
 from aicad.core.thing import Thing
 from aicad.errors import AicadError
 from aicad.kernel.connections import graph
 from aicad.kernel.evaluate import port_frame
+from aicad.kernel.faces import is_planar, plane_normal
 from aicad.kernel.members import own_axes
 from aicad.kernel.measure.base import check_result
 from aicad.kernel.units import units, view
@@ -43,8 +44,8 @@ from aicad.kits.thermal.thermal_data import (
     thermal_material,
 )
 from aicad.kits.thermal.kernel.thermal_bodies import BodyReader
-from aicad.kits.thermal.thermal_network import MAX_SEGMENTS, SEGMENT_MM, UNORDERED, Air, ThermalNetwork
-from aicad.kits.thermal.thermal_nodes import CONDUCTOR, WIRE, TouchArea, ThermalLink, ThermalNode
+from aicad.kits.thermal.thermal_network import MAX_SEGMENTS, SEGMENT_MM, UNORDERED, Air, Cover, ThermalNetwork
+from aicad.kits.thermal.thermal_nodes import CONDUCTOR, WIRE, TouchArea, ThermalLink, ThermalNode, shares
 from aicad.process import heat_capacity, material_of, project_materials
 from aicad.run_context import case_moments
 from aicad.traits import has
@@ -140,10 +141,13 @@ def scope_attributes(backbone, node, profile) -> str:
             m = mats[name]
             e = m.emissivity
             exposed = max(area - contact[name], 0.0)
+            cable = has(b.part, "cable")
+            sees, gaps = (shares(x, 1e6 / exposed) if exposed > 0 else ()
+                          for x in (((), ()) if cable else bodies.openings(name)))
             nodes[PartKey(b.part.path)] = (ThermalNode(
                 area * 1e-6, exposed * 1e-6, (e.nominal, e.low, e.high),
                 None if m.conductivity is None else m.conductivity.nominal, volume / area * 1e-3,
-                has(b.part, "cable"), body=bodies.slabs(name), holds=_holds(b, volume, profile)),
+                cable, body=bodies.slabs(name), holds=_holds(b, volume, profile), sees=sees, gaps=gaps),
                 f"{m.name}: {exposed:.0f} of {area:.0f}mm² exposed")
         by_path = {x.part.path: x for x in built_nodes(node)}
         unit_of = {raw[n][0].part.path: n for n in raw}
@@ -312,7 +316,7 @@ def _air(enc, j: int, node) -> Air:
     f = enc.convection.figure
     along = None if enc.along is None else tuple(float(x) for x in sum(c * a for c, a in zip(enc.along, own_axes(node))))
     return Air(tuple(p.path for p in enc.inside), tuple(p.path for p in enc.walls), enc.flow / 3600.0,
-               (f.nominal, f.low, f.high), enc.name or f"{node.part.path}#air{j}", along)
+               (f.nominal, f.low, f.high), enc.name or f"{node.part.path}#air{j}", along, enc.convection.still)
 
 
 def _plugin(node, decl) -> ThermalNetwork:
@@ -320,7 +324,28 @@ def _plugin(node, decl) -> ThermalNetwork:
     scope = node.part.path
     ambient = EntityKey("thing", decl.ambient.path) if isinstance(decl.ambient, Thing) else decl.ambient
     return ThermalNetwork(scope, ambient, (f.nominal, f.low, f.high), decl.convection.text, source=decl.source,
-                          airs=tuple(_air(e, j, node) for j, e in enumerate(decl.enclosures)))
+                          airs=tuple(_air(e, j, node) for j, e in enumerate(decl.enclosures)), still=decl.convection.still,
+                          insulated=tuple(x.path for x in decl.insulated if isinstance(x, Part)),
+                          covers=tuple(c for x in decl.insulated if not isinstance(x, Part) for c in _covers(node, x)))
+
+
+def _covers(node, ref) -> list:
+    """The faces `ref` names, each as a `Cover` of the network's node its part is in."""
+    held = {b.part.path: b.part.path for b in units(node).values()}
+    path = ref.node.path
+    unit = _unit_of(path, held)
+    if unit is None:
+        raise AnalysisError(f"thermal.network(insulated=) names {ref}, a face of no part of {node.part.path}", path=path,
+                            code="bad-check-args")
+    out = []
+    for face in (key.face for key in node.faces(ref)):
+        props = GProp_GProps()
+        BRepGProp.SurfaceProperties_s(face, props)
+        flat = plane_normal(face) if is_planar(face) else None
+        at = props.CentreOfMass()
+        out.append(Cover(unit, float(props.Mass()) * 1e-6, tuple(x * 1e-3 for x in (at.X(), at.Y(), at.Z())) if flat else None,
+                         tuple(float(x) for x in flat) if flat else None))
+    return out
 
 
 def network_plugin(node, decl, profile, backbone) -> ThermalNetwork:

@@ -216,10 +216,11 @@ def test_the_depth_lamps_springs_balance_its_arms_or_say_by_how_much(tmp_path):
     message = check.message
     assert "shoulder: residual" in message and "elbow: residual" in message, message
     assert "initial tension +-10% (a coiler's) moves it" in message, message
-    # the probe's springs on the model's own masses: the shoulder within 5%, the elbow just over it, with the
-    # change to the upper spring that balances it
+    # the probe's springs on the model's own masses (its shade's print by its infill): both arms over 5%, with the change
+    # to each spring that balances them, its free length following its coils so its loops still take their pins (#346)
     assert not check.passed, message
     assert "spring_upper: initial tension 7.46 to" in message and "leaves" in message, message
+    assert "43.7 active coils, its free length 70.2 to 83.8mm" in message, message
 
 
 def test_the_depth_lamp_balanced_with_the_change_balance_ok_names(tmp_path):

@@ -294,7 +294,7 @@ def test_subject_given_is_kept_and_survives_replace_and_the_verdict_cache():
     [back], _, _, _ = verdicts.load(data)
     assert back.subject == ("fin_a", "posts[1]") and back.flags == verdicts.Covered({0})
     assert back.to_dict() == d.to_dict()
-    assert verdicts.FORMAT == 9
+    assert verdicts.FORMAT == 10
 
 
 class Plugged(Assembly):

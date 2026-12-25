@@ -5,6 +5,7 @@ result (`CheckResult.foretells`), and `aicad canary` puts them all on one sheet 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass
 
+from aicad.core.units import value_text
 from aicad.errors import AicadError
 
 # when a reading is taken, in this order: each asks more of the machine than the last, so what is wrong shows while it is
@@ -46,5 +47,5 @@ class Foretold:
 
     def __post_init__(self):
         if self.stage not in STAGES or all(v is None for v in (self.low, self.high, self.at_least, self.at_most)):
-            raise AicadError(f"Foretold({self.what!r}): its stage is one of {', '.join(STAGES)}, and it gives a range (low, high) or "
+            raise AicadError(f"Foretold({value_text(self.what)}): its stage is one of {', '.join(STAGES)}, and it gives a range (low, high) or "
                              f"what the design needs (at_least, at_most)", code="bad-kit")

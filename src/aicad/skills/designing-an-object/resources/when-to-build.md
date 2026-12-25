@@ -143,6 +143,7 @@ exactly at the end.
 | before calling it done | system tests | `aicad run verify` (`--level heavy`) |
 | it passes, and you want to trust that | mutation tests | `aicad mutate FILE`: small breaks in a copy; a silent one is a check that is missing |
 | other sizes of it will be made | fuzzing | `aicad fuzz FILE`: other parameter values in a copy, and the smallest change that fails |
+| the first one is made | canary tests | `aicad canary FILE --out SHEET.toml`: what to read on it and in what order, then what the readings say |
 
 `aicad build` runs at `edit`: each check about one part (a wall, a hole) or
 one joint (a fit, a screw, a clearance between two parts). A check about a

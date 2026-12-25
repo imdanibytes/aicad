@@ -12,6 +12,7 @@ aicad.core.connect
 aicad.core.datums
 aicad.core.directions
 aicad.core.features
+aicad.core.foretold
 aicad.core.graph
 aicad.core.iso286
 aicad.core.motions

@@ -204,6 +204,12 @@ def _made(root, leaves, profile):
     return rows, exts, members
 
 
+def made_alike(root, profile) -> list:
+    """`(row, the paths of the parts it covers)` for each made row: a part, and every other made just like it."""
+    rows, _, members = _made(root, list(_leaves(root)), profile)
+    return list(zip(rows, members))
+
+
 def belt_length(node, parent) -> float | None:
     """A flexible part's length to buy (mm), solved in its assembly (`parent`) as placed (a belt's:
     `FlexibleBody.length`); None for any other part. F1 Task 11: a belt is bought by its length, so it is a stock row

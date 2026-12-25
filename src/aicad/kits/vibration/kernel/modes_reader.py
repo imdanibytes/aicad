@@ -15,6 +15,7 @@ from aicad.analysis.kernel.compose import solve, solved
 from aicad.analysis.kits import solver_for
 from aicad.check_run import CheckRun, current, running
 from aicad.checks import FAIL, PASS, Input
+from aicad.core.foretold import Foretold, granted
 from aicad.errors import AicadError
 from aicad.kernel.measure.base import check_result
 from aicad.kernel.units import view
@@ -126,4 +127,7 @@ def measure_mode_ok(node, decl: ModeOk, call):
     if value < decl.at_least:
         return check_result(node, decl, FAIL, f"{said} under {decl.at_least:g}Hz: stiffen the loop or lighten what moves",
                        value, decl.at_least, code="mode-too-low", inputs=inputs)
-    return check_result(node, decl, PASS, f"{said} at or over {decl.at_least:g}Hz", value, decl.at_least, inputs=inputs)
+    return check_result(node, decl, PASS, f"{said} at or over {decl.at_least:g}Hz", value, decl.at_least, inputs=inputs,
+                        foretells=[Foretold(decl.label, f"tap {node.part.path} and read the lowest note it rings at (an "
+                                            f"accelerometer, or a phone's, on it)", "Hz", "loaded", value, lo, hi,
+                                            at_least=decl.at_least, assumes=granted(f1.assumed))])

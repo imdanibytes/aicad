@@ -18,6 +18,7 @@ from aicad.profile import Profile
 from aicad.project import build_file
 from aicad import verdicts
 from aicad.checks import PASS, CheckResult
+from aicad.core.foretold import Foretold
 from aicad.verdicts import load
 
 FINS = """
@@ -424,3 +425,11 @@ def test_a_reads_lints_replay_apart_from_a_builds(tmp_path, lints):
     assert lints == ["fins"] and _reply(second) == _reply(first) and not second.checked
     built = build_file("parts/fins.py", root=root, cache=BuildCache(tmp_path / "cache"))
     assert lints == ["fins", "fins"] and [c.name for c in built.checks] == ["plain"]
+
+
+def test_a_kept_check_foretells_what_it_did():
+    """`aicad canary` reads the same sheet from kept results as from fresh ones."""
+    said = Foretold("gap", "a caliper", "mm", "together", 1.0, None, None, 0.5, None, ("rig.a",), ("a guess (typical)",))
+    check = CheckResult("gap", "rig", PASS, "gap is 1mm", foretells=(said,))
+    [back] = load(verdicts.dump([], [check], True, [], []))[1]
+    assert back.foretells == (said,)

@@ -25,6 +25,9 @@ uv run aicad sim     parts/valve.py --sweep inlet=1bar..8bar --steps 15
 uv run aicad mutate  parts/router.py --count 20          # would the checks notice a mistake: small breaks, each built in a copy (aicad help trials)
 uv run aicad fuzz    parts/plotter.py --vary x_travel=0mm..50mm
                                                         # where it stops working: other parameter values, the smallest change that fails
+uv run aicad canary  parts/router.py --out canary/first.toml
+                                                        # what to read on the first one made, and in what order (aicad help canary)
+uv run aicad canary  canary/first.toml                  # what the readings say of the design
 uv run aicad catalog nut                                # hardware dimensions and hole sizes
 uv run aicad catalog                                    # the kinds, each with its count and a query to try
 uv run aicad card                                       # the spec cards (VESA, NEMA, ...); aicad card NAME shows one

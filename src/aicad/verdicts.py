@@ -33,21 +33,22 @@ check read, for a build whose whole verdicts miss.
 Pure Python: never imports OCP or the kernel."""
 import hashlib
 import json
-from dataclasses import replace
+from dataclasses import astuple, replace
 from pathlib import Path
 
 import numpy as np
 
 from aicad.checks import CheckResult, Input
+from aicad.core.foretold import Foretold
 from aicad.core.units import Bound, Quantity
 from aicad.diagnostics import Diagnostic
 from aicad.run_context import verdict_reads as _reads  # noqa: F401  (kernel.measure.run sets it)
 
-FORMAT = 9  # 2: the project files the checks read; 3: a check's marks and local location (L1); 4: a check's warns;
+FORMAT = 10  # 2: the project files the checks read; 3: a check's marks and local location (L1); 4: a check's warns;
 # 5: a check's trail (plan item 14); 6: a check's level (the form it was measured at)
 # and inputs (G2b); 7: a diagnostic's subject (findings and allows round two); 8: a diagnostic flagging nothing
 # stored as such (`covered` null), loading with no flags, apart from one whose flags no scoped allow covered;
-# 9: a passing sweep's closest pair (W2)
+# 9: a passing sweep's closest pair (W2); 10: what a check foretells of the made machine (`aicad canary`)
 
 
 class Covered(frozenset):
@@ -100,12 +101,14 @@ def _check_entry(c: CheckResult) -> dict:
     if c.broke:
         raise _Unstorable(f"{c.name} was not measured")
     return {**{f: _value(getattr(c, f)) for f in _CHECK}, "ports": [str(p) for p in c.ports],
-            "inputs": [[i.name, _value(i.value), i.provenance, i.source] for i in c.inputs]}
+            "inputs": [[i.name, _value(i.value), i.provenance, i.source] for i in c.inputs],
+            "foretells": [_value(astuple(f)) for f in c.foretells]}
 
 
 def _check_back(c: dict) -> CheckResult:
     return CheckResult(**{f: _back(c[f]) for f in _CHECK}, ports=tuple(c["ports"]),
-                       inputs=tuple(Input(n, _back(v), p, s) for n, v, p, s in c["inputs"]))
+                       inputs=tuple(Input(n, _back(v), p, s) for n, v, p, s in c["inputs"]),
+                       foretells=tuple(Foretold(*_back(f)) for f in c["foretells"]))
 
 
 def dump(diagnostics: list[Diagnostic], checks: list[CheckResult], linted: bool,
@@ -160,8 +163,9 @@ def load(data: bytes) -> tuple[list[Diagnostic], list[CheckResult], bool, list] 
 
 # --- one check's result (`aicad.check_cache`) ------------------------------------------------------------------------
 
-# 2: a check's trail; 3: its level; 4: a passing sweep's closest pair (W2); 5: where the checking part stood (#262)
-CHECK_FORMAT = 5
+# 2: a check's trail; 3: its level; 4: a passing sweep's closest pair (W2); 5: where the checking part stood (#262);
+# 6: what it foretells of the made machine
+CHECK_FORMAT = 6
 
 
 def dump_check(check: CheckResult, reads: list[list[str | None]], stood: list | None = None) -> bytes | None:

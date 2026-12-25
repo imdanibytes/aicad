@@ -519,6 +519,10 @@ _CORE_TOPICS = (
      "a finished design tried: aicad mutate (would the checks notice a mistake) and aicad fuzz (where it stops working)",
      ("trying a finished design: aicad mutate breaks it one small way at a time and lists what no check noticed; aicad "
       "fuzz builds it at other parameter values (the text of aicad help trials)")),
+    ("canary", "aicad.canary:canary_text",
+     "the first machine made: aicad canary, what to read on it, in what order, and what the readings say of the design",
+     ("the first machine made against its design: aicad canary's sheet of readings, reading() in checks(), and what a reading "
+      "that is off says (the text of aicad help canary)")),
     ("kits", "aicad.help.pages:kits_text",
      "writing a kit: Kit(...) and its sections, project kits, the lint signature and helpers (docs/guide/kits.md)",
      ("writing a kit: the Kit(...) declaration and what each section adds, project, built-in and installed kits, the "

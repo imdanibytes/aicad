@@ -18,6 +18,7 @@ from aicad.check_run import Above, CheckRun, covering, current, memo, running, s
 from aicad.checks import (_CHECKING, FAIL, PASS, Check, CheckResult, Declaration, Fits, MaxOverhang, MinWall,
                           NoInterference, PartDistance, Refused, RigidSweep, Smooth, StackCheck, Swept, ThreadsMate,
                           short_name)
+from aicad.core.foretold import Foretold
 from aicad.core.graph import EncapsulationError, ModelError
 from aicad.timing import span
 from aicad.core.part import Assembly, Part, PartPattern, _stage
@@ -992,7 +993,9 @@ def run_apart(node: Built, decl, call: MeasureCall) -> CheckResult:
         return check_result(node, decl, FAIL, f"{decl.label}: {value:.3g}mm apart, under {limit:g}mm: {where}",
                        value * mm, Bound(">=", decl.at_least), location=p, said=True)
     return check_result(node, decl, PASS, f"{decl.label}: {value:.3g}mm apart (at least {limit:g}mm), {where}",
-                   value * mm, Bound(">=", decl.at_least), location=p, said=True)
+                   value * mm, Bound(">=", decl.at_least), location=p, said=True,
+                   foretells=[Foretold(decl.label, f"a feeler gauge or a caliper, {where}", "mm", "together", float(value),
+                                       at_least=float(limit), parts=(a.part.path, b.part.path))])
 
 
 def run_stack_check(node: Built, decl: StackCheck, call: MeasureCall) -> CheckResult:

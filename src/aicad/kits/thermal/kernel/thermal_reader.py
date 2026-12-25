@@ -25,6 +25,7 @@ from aicad.analysis.kernel.stored import identity
 from aicad.analysis.kernel.subtree import analysis_backbone, built_nodes
 from aicad.analysis.kits import material_property
 from aicad.checks import FAIL, PASS, Input
+from aicad.core.foretold import Foretold, granted
 from aicad.core.part import port_origin
 from aicad.core.sources import Source
 from aicad.core.thing import Thing
@@ -45,6 +46,7 @@ from aicad.kits.thermal.kernel.thermal_bodies import BodyReader
 from aicad.kits.thermal.thermal_network import MAX_SEGMENTS, SEGMENT_MM, UNORDERED, Air, ThermalNetwork
 from aicad.kits.thermal.thermal_nodes import CONDUCTOR, WIRE, TouchArea, ThermalLink, ThermalNode
 from aicad.process import heat_capacity, material_of, project_materials
+from aicad.run_context import case_moments
 from aicad.traits import has
 
 
@@ -415,6 +417,12 @@ def measure_temps(node, decl, call):
         lo, hi = temps.bands[k]
         return f"{_rel(node, k)} {temps.values[k]:.1f}°C ({lo:.1f} to {hi:.1f})"
 
+    def foretold(k) -> list:
+        settled = ", once it has stopped warming" if case_moments.get() is None else ""  # a case in time says when itself
+        return [Foretold(decl.label, f"a thermocouple on {k.path}{settled}", "°C", "running",
+                         temps.values[k], *temps.bands[k], at_most=decl.below, parts=(k.path,),
+                         assumes=granted(temps.assumed))]
+
     over = [k for k in keys if temps.bands[k][0] >= decl.below]
     if over:
         worst = max(over, key=lambda k: temps.bands[k][0])
@@ -426,10 +434,10 @@ def measure_temps(node, decl, call):
     if not straddle:
         worst = max(keys, key=lambda k: temps.bands[k][1])
         return check_result(node, decl, PASS, f"under {decl.below:g}°C across its band: {where(worst)}{order}",
-                       temps.values[worst], decl.below, inputs=inputs)
+                       temps.values[worst], decl.below, inputs=inputs, foretells=foretold(worst))
     worst = max(straddle, key=lambda k: temps.bands[k][1])
     others = f" (and {len(straddle) - 1} more of its parts)" if len(straddle) > 1 else ""
     return check_result(node, decl, PASS, f"its band straddles {decl.below:g}°C: {where(worst)}{others}: the assumed "
                    f"figures decide it; narrow them (thermal.convection(h, low, high) measured, emissivity = on the "
                    f"part's class) or allow('temperature-band', reason=...){order}", temps.values[worst], decl.below,
-                   warns="temperature-band", inputs=inputs)
+                   warns="temperature-band", inputs=inputs, foretells=foretold(worst))

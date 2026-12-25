@@ -8,6 +8,9 @@ from aicad.analysis.givens import holder_of, subject_keys
 from aicad.analysis.kernel.backbone_reader import backbone_for, reading
 from aicad.analysis.kernel.compose import standing
 from aicad.checks import FAIL, PASS, CheckResult
+from aicad.core.foretold import Foretold, granted
+from aicad.core.situation import SERVICE
+from aicad.core.units import value_text
 from aicad.errors import AicadError
 from aicad.run_context import active_case, case_moments
 
@@ -42,7 +45,8 @@ def _at_worst(case, measure, badness) -> CheckResult:
     begun = () if case.start is None else [g for g in case.start.givens if g not in case.givens]
     said += f", started with {', '.join(f'{g.subject} {g.facet}' for g in begun)} as given and the rest settled" if begun else \
         ", started from what it settles to (start= says otherwise)"
-    return dataclasses.replace(got, message=f"{got.message}; {said}")
+    return dataclasses.replace(got, message=f"{got.message}; {said}", foretells=tuple(
+        dataclasses.replace(f, how=f"{f.how}, {_when(at)} into it") for f in got.foretells))
 
 
 def _when(at: float) -> str:
@@ -56,7 +60,23 @@ def in_case(node, decl, call) -> CheckResult:
     """The declaration `decl` stands for, measured in its case, under this one's name."""
     got = _at_worst(decl.case, lambda: call.again(standing(node), decl.inner),
                     lambda r: (r.status == FAIL, r.warns is not None))
-    return dataclasses.replace(got, name=decl.label)
+    return dataclasses.replace(got, name=decl.label, foretells=tuple(
+        dataclasses.replace(f, what=f"{f.what} in '{decl.case.label}'", how=f"{f.how}, {_given(decl.case)}")
+        for f in got.foretells if decl.case.during == SERVICE))  # while it is made, there is no machine to read
+
+
+def _given(case) -> str:
+    """What `case` is, as somebody trying it on the real thing sets it up."""
+    if case is None:
+        return "with nothing given"
+    begun = _stated(case if case.start is None else case.start)
+    course = [f"to {_when(until)} {_stated(stage)}" for until, stage in case.stages]
+    return f"in '{case.label}' ({'; then '.join([f'settled with {begun}', *course]) if course else begun})"
+
+
+def _stated(case) -> str:
+    return ", ".join(f"{g.subject} {g.facet} {value_text(g.value)} {facet_named(g.facet).unit}".rstrip() for g in case.givens) \
+        or "nothing given"
 
 
 def case_holds(node, decl, call) -> CheckResult:
@@ -91,10 +111,19 @@ def _within(node, decl, call) -> tuple:
     spec = facet_named(limit.facet)
     low, high = (None if v is None else spec.value_of(v) for v in (limit.at_least, limit.at_most))
 
-    def said(status, words, value=None, code=None, warns=None, over=-math.inf):
+    def foretold(key, got) -> tuple:
+        # a vector or a grid is no one number to read, and while it is made there is no machine to read
+        if spec.form.dims or (decl.case is not None and decl.case.during != SERVICE):
+            return ()
+        band = got.bands.get(key, (None, None))
+        return (Foretold(decl.label, f"measure {key.path}'s {limit.facet}, {_given(decl.case)}", spec.unit, "running",
+                         got.values[key], *band, at_least=low, at_most=high, parts=(part.path,) if part is not None else (),
+                         assumes=granted(got.assumed)),)
+
+    def said(status, words, value=None, code=None, warns=None, over=-math.inf, foretells=()):
         return CheckResult(decl.label, node.part.path, status, f"{decl.label}: {words}", value,
                            " to ".join(spec.form.cell(v, None) for v in (low, high) if v is not None) + f" {spec.unit}",
-                           source=decl.source, code=code, warns=warns), over
+                           source=decl.source, code=code, warns=warns, foretells=foretells), over
     read, unknown = [], []
     part = holder_of(limit.subject)
     for key in subject_keys(limit.subject, spec):
@@ -125,8 +154,8 @@ def _within(node, decl, call) -> tuple:
         if k in v.bands and max(_over(spec, end, low, high) for end in v.bands[k]) > 0:
             return said(PASS, f"{k.path} is {spec.form.cell(v.values[k], v.bands[k])} {spec.unit}, and its range crosses "
                               f"the limit: narrow what is assumed, or allow('limit-band', reason=...)", v.values[k],
-                        warns="limit-band", over=over)
-    return said(PASS, what, value, over=over)
+                        warns="limit-band", over=over, foretells=foretold(k, v))
+    return said(PASS, what, value, over=over, foretells=foretold(key, got))
 
 
 def _over(spec, value, low, high) -> float:

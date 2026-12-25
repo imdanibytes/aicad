@@ -362,3 +362,12 @@ def test_how_fast_a_part_of_an_unknown_material_warms_is_not_guessed():
 
     got = next(r for n, r in rows(Odd(), level="heavy").items() if n.startswith("odd.block temperature") and "in '" in n)
     assert got.status == "fail" and got.code == "not-shown" and "specific_heat" in got.message
+
+
+def test_what_a_limit_foretells_says_when_and_in_what_it_is_read():
+    """A reading of the made thing (`aicad canary`) in a sim in time: at its worst moment, with every phase named."""
+    got = rows(Warming(), level="heavy")["warming.block temperature at most 35 °C in 'a hot spell'"]
+    [f] = got.foretells
+    assert (f.stage, f.unit, f.at_most, f.likely) == ("running", "°C", 35.0, got.measured) and f.low < f.likely < f.high
+    assert "1h10m into it" in f.how and "to 1h10m warming.room temperature 60.0 °C" in f.how
+    assert "typical" in f.assumes[1] and "derived" in f.assumes[-1]  # guesses before what is worked out from them

@@ -85,15 +85,16 @@ def _measured(unit: Built) -> Built:
 
 def check_result(node: Built, decl: Declaration, status: str, message: str, measured=None, expected=None, *,
             code: str | None = None, location=None, marks=(), said: bool = False, warns: str | None = None,
-            inputs=(), trail=(), closest: tuple | None = None) -> CheckResult:
+            inputs=(), trail=(), closest: tuple | None = None, foretells=()) -> CheckResult:
     """A check's result. `said`: the message already says where (a gap's nearest points), so the text form adds
     no location line (`local_location` is left unset). `warns`: a passing check's allowable warning code, `inputs`
-    an engineering check's record (G2b); `closest` a passing sweep's closest pair (W2, `CheckResult.closest`)."""
+    an engineering check's record (G2b); `closest` a passing sweep's closest pair (W2, `CheckResult.closest`);
+    `foretells` what a person can read on the made machine to try it (`aicad.core.foretold`)."""
     ports = tuple(p for p in (decl.a, decl.b) if isinstance(p, Port)) if isinstance(decl, Gap) else ()
     return CheckResult(decl.label, node.part.path, status, message, measured, expected, decl.source,
                        code=code, location=location, ports=ports, marks=tuple(marks), trail=tuple(trail),
                        local_location=None if location is None or said else node.to_local(location),
-                       warns=warns, inputs=tuple(inputs), closest=closest)
+                       warns=warns, inputs=tuple(inputs), closest=closest, foretells=tuple(foretells))
 
 
 def local_text(node: Built, point) -> str:

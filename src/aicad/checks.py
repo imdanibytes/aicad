@@ -135,6 +135,9 @@ class CheckResult:
     # distance (a Quantity, mm) and the pose it was read at (a sweep step's label, `"fold at 86.6deg"`); a pair allowed
     # into each other (`turns(allow=)`: a cutter and its spoilboard) is left out; None for any other result. `aicad build` prints a line per passing sweep from it (`diagnostics.closest_lines`)
     closest: tuple | None = None
+    # what a person can read on the made machine to try this check (`aicad.core.foretold.Foretold`s): `aicad canary`'s;
+    # not part of the reply
+    foretells: tuple = field(default=(), repr=False, compare=False)
     # the measurement broke (a bug in aicad or a kit, memory run out), so this says nothing of the design: a failure,
     # never stored (`aicad.verdicts`), so the next build measures it again; not part of the reply
     broke: bool = field(default=False, repr=False, compare=False)

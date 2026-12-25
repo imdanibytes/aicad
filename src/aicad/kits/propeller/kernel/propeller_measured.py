@@ -2,6 +2,7 @@
 
 from aicad.analysis.kernel.backbone_reader import material_at
 from aicad.checks import FAIL, PASS, Input
+from aicad.core.foretold import Foretold, granted
 from aicad.core.graph import ModelError
 from aicad.core.units import A, MPa, N, record_text
 from aicad.kernel.measure.base import check_result
@@ -42,21 +43,29 @@ def _whole(r) -> str:
     return f"{r.likely:.0f} ({r.least:.0f} to {r.most:.0f})"
 
 
+def _foretold(decl, what: str, how: str, unit: str, r, inputs, **needs) -> Foretold:
+    return Foretold(f"{decl.label}: {what}", how, unit, "running", r.likely, r.least, r.most, **needs,
+                    parts=(decl.prop.path,), assumes=granted(inputs))
+
+
 def measure_flies(node, decl, call):
     prop, _, inputs = _turning(decl, call.profile)
     low, high = decl.volts
     needs = decl.reserve * decl.thrust
     tired = flat_out(prop, decl.motor, low)
     fresh = tired if high == low else flat_out(prop, decl.motor, high)
+    foretells = []
     said = (f"flat out it lifts {tired.thrust}N at {_whole(tired.rpm)}rpm on {low:g}V, and takes {fresh.amps}A at "
             f"{_whole(fresh.rpm)}rpm on {high:g}V")
     if tired.thrust.most >= decl.thrust:
         hover = hovering(prop, decl.motor, low, decl.thrust)
+        foretells = [_foretold(decl, f"power to give {record_text(decl.thrust * N)}", "watts drawn from the battery, the motor on "
+                               f"a thrust stand at that thrust on {low:g}V", "W", hover.watts, inputs)]
         said = (f"{record_text(decl.thrust * N)} takes {_whole(hover.rpm)}rpm, {hover.watts}W and "
                 f"{100 * hover.throttle.likely:.0f}% throttle; {said}")
 
     def result(status, more, measured, expected, code=None):
-        return check_result(node, decl, status, said + more, measured, expected, code=code, inputs=inputs)
+        return check_result(node, decl, status, said + more, measured, expected, code=code, inputs=inputs, foretells=foretells)
     if fresh.tip > FASTEST_TIP:
         return result(FAIL, f". Its tips reach {fresh.tip:.2f} of the speed of sound, over {FASTEST_TIP:g}, where these sums no "
                             f"longer hold: a smaller propeller, more pitch or a lower kv", round(fresh.tip, 3), FASTEST_TIP,
@@ -68,6 +77,10 @@ def measure_flies(node, decl, call):
     if tired.thrust.least < needs:
         return result(FAIL, f". It must be sure of {needs:.3g}N, {decl.reserve:g} times that: a larger propeller, more pitch, or a "
                             f"stronger motor", *lifts, "propeller-thrust")
+    foretells += [_foretold(decl, "thrust flat out", f"the motor on a thrust stand, full throttle on {low:g}V", "N", tired.thrust,
+                            inputs, at_least=needs),
+                  _foretold(decl, "current flat out", f"the motor on a thrust stand, full throttle on {high:g}V", "A",
+                            fresh.amps, inputs, at_most=decl.motor.most)]
     return result(PASS, f"; tips at {fresh.tip:.2f} of the speed of sound", *lifts)
 
 

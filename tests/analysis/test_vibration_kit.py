@@ -89,6 +89,18 @@ def test_mode_ok_passes_over_its_floor_and_fails_under_it():
     assert got.status == "fail" and got.code == "mode-too-low" and "under 1000Hz" in got.message
 
 
+def test_the_deflection_and_the_first_mode_are_foretold_of_the_made_machine():
+    """What `aicad canary` asks for: a dial against the push the check solved, and the note the thing rings at."""
+    got = build(Rig(), only=["stiffness_ok", "vibration"])
+    [stiff] = _checks(got, "stiffness_ok").values()
+    along = {f.what.rsplit(" ", 1)[-1]: f for f in stiff.foretells}
+    assert set(along) == {"x", "y", "z"} and {f.stage for f in along.values()} == {"loaded"}
+    assert all("with 10N" in f.how and (f.unit, f.at_most) == ("mm", 1.0) and f.low <= f.likely <= f.high for f in along.values())
+    mode = _checks(got, "vibration.")["vibration.mode_ok"]
+    [f] = mode.foretells
+    assert (f.likely, f.unit, f.at_least) == (mode.measured, "Hz", 100.0) and f.low < f.likely < f.high
+
+
 def test_a_plain_build_runs_neither():
     got = build(Rig())
     assert not _checks(got, "vibration.")

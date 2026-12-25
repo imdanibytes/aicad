@@ -27,9 +27,8 @@
                                               --assembly the assembly sheet, balloons and BOM table;
                                               --wiring the wiring diagram (wiring.pdf, .svg, .png)
     aicad sim     TARGET --sweep KEY=START..STOP [--steps N] [--probe PREFIX,...] [--measure EXPR] [--checks]
-                                              simulation mode: the model built at each step of a param, its
-                                              probes read; a table, and files in <out>/sim/
-    aicad mutate|fuzz TARGET [--count N] [--level L]   a design tried (aicad.trials; aicad help trials)
+                                              simulation mode: the probes at each step of a param; <out>/sim/
+    aicad mutate|fuzz TARGET, aicad canary TARGET|SHEET   a design tried, and the first one made (aicad help trials, canary)
     aicad analyse TARGET [--facet NAME,...] [--why PATH] [--all]
                                               the analyses: each facet a short table, the analyses (heavy
                                               checks) and their checks run (aicad help analyses)
@@ -212,7 +211,7 @@ from aicad.help.commands import (BRIEF_HELP, CHECKS_HELP, DEPTH_HELP, FAIL_FAST_
                              NO_SKILLS_NOOP_HELP, ONLY_HELP, ON_HELP, READ_LEVEL_HELP, SKIP_HELP, TEST_LEVEL_HELP,
                              TEST_ONLY_HELP)
 from aicad import check_index
-from aicad.cli import feedback_command, trials_command
+from aicad.cli import canary_command, feedback_command, trials_command
 from aicad.client import WorkerError
 from aicad.diagnostics import format_result
 from aicad.process import EXPORT_FORMATS, export_hooks
@@ -1407,6 +1406,7 @@ def parser() -> argparse.ArgumentParser:
     add_jobs_arguments(add("jobs", cmd_jobs, JOBS_HELP, [output]))
     feedback_command.add_arguments(add("feedback", feedback_command.cmd_feedback, feedback_command.HELP, [output]))
     trials_command.add_commands(add, output, limit)
+    canary_command.add_command(add, output, limit)
 
     mcp = sub.add_parser("mcp", help="the MCP server", description="the MCP server")
     mcp_sub = mcp.add_subparsers(dest="mcp_command", required=True, metavar="COMMAND")

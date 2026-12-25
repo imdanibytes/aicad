@@ -71,16 +71,17 @@ def places(node, named) -> tuple:
     return tuple(i for i, f in enumerate(faces_of(node.body.shape)) if any(f.IsSame(n) for n in named))
 
 
-def _sizes(node) -> list:
-    """The limits of `node`'s part's fits. A round two features share, each with its own fit (a seat beside a run of the
-    same nominal diameter), is one face, which STEP can give one size only: it gets none, never a wrong one."""
+def fit_sizes(node) -> list:
+    """`(face's place, the fit, diameter, upper, lower)` for each face of `node`'s part's fits, in the faces' order. A round
+    two features share, each with its own fit (a seat beside a run of the same nominal diameter), is one face, of which no
+    one size can be said: it is left out, never given a wrong one."""
     faces, found = faces_of(node.body.shape), {}
     for fit in node.part.declared_fits:
         for i in places(node, [f for f, _ in faces_named(node, fit.target)]):
             if (bore := bore_of(faces[i])) is not None and bore != fit.shaft:
                 d = round(2 * BRepAdaptor_Surface(faces[i]).Cylinder().Radius(), 6)
-                found.setdefault(i, set()).add((d, *limits(fit.cls, d)))
-    return [SizeMark((i,), *next(iter(said))) for i, said in sorted(found.items()) if len(said) == 1]
+                found.setdefault(i, {})[(d, *limits(fit.cls, d))] = fit
+    return [(i, fit, *size) for i, said in sorted(found.items()) if len(said) == 1 for size, fit in said.items()]
 
 
 def marks_of(node) -> tuple:
@@ -90,7 +91,8 @@ def marks_of(node) -> tuple:
     said = [m for mark in each("step_marks") for m in mark(node)]
     if not said and not node.part.declared_fits:
         return ()
-    return tuple(dict.fromkeys((*_sizes(node), *said)))  # two features on one face may say the same
+    sizes = [SizeMark((i,), *size) for i, _, *size in fit_sizes(node)]
+    return tuple(dict.fromkeys((*sizes, *said)))  # two features on one face may say the same
 
 
 # --- written ---------------------------------------------------------------------------------------------

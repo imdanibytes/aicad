@@ -17,6 +17,7 @@ from OCP.TopLoc import TopLoc_Location
 from aicad.kernel.nondestructive import nd_common, nd_cut
 from aicad.checks import FAIL, PASS, CheckResult, Fits, Gap, MaxOverhang, MinWall, NoInterference, Smooth, StackCheck
 from aicad.core.datums import Datum, DatumRef
+from aicad.core.foretold import Foretold
 from aicad.core.graph import EncapsulationError, ModelError, Ref
 from aicad.core.part import PartPattern, Port
 from aicad.core.vec import dot
@@ -764,7 +765,18 @@ def _gap(node: Built, decl: Gap) -> CheckResult:
         where = f"{reads} points {local_text(node, p)} on {where_a}{joint} {local_text(node, q)} on {where_b}{hint}"
         return check_result(node, decl, FAIL, f"{decl.label} is {measured}{also}, {'; '.join(problems)}; {where}",
                        measured, expected, location=location, said=True)
-    return check_result(node, decl, PASS, f"{decl.label} is {measured}{also}", measured, expected, location=location)
+    ends = [None if v is None else float(v.value) for v in (decl.at_least, decl.at_most)]
+    said = f"a feeler gauge or a caliper between {where_a} and {where_b}, where they are {reads}"
+    return check_result(node, decl, PASS, f"{decl.label} is {measured}{also}", measured, expected, location=location,
+                        foretells=[Foretold(decl.label, said, "mm", "together", float(value), at_least=ends[0],
+                                            at_most=ends[1], parts=_end_parts(decl))])
+
+
+def _end_parts(decl: Gap) -> tuple:
+    """The paths of the parts a gap's two ends are faces of (a plane is of none)."""
+    owners = [end.owner if isinstance(end, Port) else end.node.owner for end in (decl.a, decl.b)
+              if isinstance(end, (Port, Ref))]
+    return tuple(dict.fromkeys(p.path for p in owners))
 
 
 def _smooth(node: Built, decl: Smooth) -> CheckResult:

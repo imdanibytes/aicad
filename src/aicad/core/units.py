@@ -121,7 +121,9 @@ def _of_exps(base_value: float, exps: tuple, computed: str) -> "Quantity | float
 
 # the units a facet's value may be in (`in_unit`): one of each in base units (mm, g, s, deg, A), with its exponents
 _WRITTEN = {**{d[3]: (d[1], d[0]) for d in _DIMS.values()}, **{d[2]: (d[1], d[0]) for d in _DIMS.values()},
-            "kg": (1e3, _exps("mass")), "m": (1e3, _exps("length")), "m²": (1e6, _exps("area")),
+            "kg": (1e3, _exps("mass")), "um": (1e-3, _exps("length")), "µm": (1e-3, _exps("length")),
+            "cm": (10.0, _exps("length")), "mA": (1e-3, _exps("current")), "mV": (1e6, _exps("voltage")),
+            "m": (1e3, _exps("length")), "m²": (1e6, _exps("area")),
             "m³": (1e9, _exps("volume")), "min": (60.0, _exps("time")), "h": (3600.0, _exps("time")),
             "Pa": (1.0, _exps("stress")), "kPa": (1e3, _exps("stress")), "bar": (1e5, _exps("stress")),
             "kW": (1e12, _exps("power")), "J": (1e9, _exps("torque")), "kJ": (1e12, _exps("torque")),
@@ -143,6 +145,20 @@ def in_unit(value: "Quantity", unit: str) -> float:
     if exps != _exps(value.dim):
         raise UnitError(f"{value_text(value)} is no value in {unit}")
     return value.value * _scale(value.dim) / scale
+
+
+def to_unit(number: float, was: str, unit: str) -> float:
+    """`number` of the unit `was` as a number of `unit` (`412 um` as 0.412 mm); `unit-mismatch` as `in_unit`'s."""
+    if was not in _WRITTEN:
+        raise UnitError(f"{number:g} {was}: expected a value in {unit}")
+    scale, exps = _WRITTEN[was]
+    value = _of_exps(number * scale, exps, f"{number:g} {was}")
+    return in_unit(value, unit)
+
+
+def unit_of(dim: str) -> str:
+    """The unit a quantity of dimension `dim` is written in: `mm`, `N·m`."""
+    return _symbol(dim)
 
 
 def _angled(a: tuple, b: tuple, exps: tuple) -> bool:

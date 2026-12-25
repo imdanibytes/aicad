@@ -31,10 +31,12 @@ from aicad.strength import springs as sp
 from aicad.kits.structure import stiffness_data as td
 from aicad.strength.frame import IllConditioned
 from aicad.kits.structure.joint_springs import SLIP_MU
+from aicad.core.foretold import Foretold
 from aicad.core.part_fields import optional
 
 TOP = 5  # terms printed; the record carries all
 # the warnings' order: the straddle first, the code a check warns with the first of them (`_warned`)
+GUESSED = ("typical", "unverified", "placeholder", "bounded")  # the kinds of term a dial on the made machine tries
 ORDER = ("stiffness-straddles", "decompresses", "slips", "preload-exceeded", "play-exceeds", "low-first-mode")
 
 
@@ -417,7 +419,7 @@ def report(node, decl, loop, readings, profile, calibrated=None):
     stated = (f"{decl.within} at {decl.force:.3g}N, stated" if decl.within is not None else
               f"{decl.k.value / 1000:.3g} N/µm, stated")
     blocks, warns, fails, inputs = [], [], [], list(loop.inputs)
-    verdicts = []
+    verdicts, foretells = [], []
     base, calibrated = loop, calibrated or {}
     zero: list = []  # a 0Hz mode's words (a mass on a part nothing holds), each direction's: one warning says them
     low: list = []  # the lumped first modes under the flag, at each direction's worst pose: one warning says them
@@ -458,6 +460,7 @@ def report(node, decl, loop, readings, profile, calibrated=None):
         verdict = ("fails even at the stiff end" if stiff[0] > allowed else
                    "passes even at the soft end" if d_soft <= allowed else "straddles")
         verdicts.append(verdict)
+        foretells.append(_foretold(decl, loop, label, f, pose, allowed, stiff[0], centre, d_soft))
         u = mid.u[c][loop.tip][:3] - mid.u[c][loop.work_nodes[k]][:3] if solved(mid, c) else np.zeros(3)
         along = float(u @ placed_load(node, decl, c))
         cross = float(np.linalg.norm(u - along * placed_load(node, decl, c)))
@@ -568,7 +571,19 @@ def report(node, decl, loop, readings, profile, calibrated=None):
     if fails:
         return check_result(node, decl, FAIL, f"{voice.check} " + "; ".join(fails) + "\n" + message[len(voice.check) + 1:],
                        inputs=inputs)
-    return check_result(node, decl, PASS, message, warns=code, inputs=inputs)
+    return check_result(node, decl, PASS, message, warns=code, inputs=inputs, foretells=foretells)
+
+
+def _foretold(decl, loop, label: str, force: float, pose: str, allowed: float, stiff: float, centre, soft: float) -> Foretold:
+    """What a dial reads on the made machine with `force` on the point: from the stiff end to the soft one (no end where a
+    joint is free there)."""
+    voice = decl.voice
+    guessed = tuple(f"{t.key}: {t.short or t.model} ({t.kind})" for t in loop.terms.values() if t.kind in GUESSED)
+    left_out = tuple(f"leaves out {what}: {why}" for what, why in loop.omitted)
+    return Foretold(f"{decl.label} {along_words(label)}",
+                    f"push {voice.point} {along_words(label)} with {force:.3g}N ({pose}), a dial standing on {voice.ground} "
+                    f"against it", "mm", "loaded", None if centre is None else float(centre[0]), float(stiff),
+                    None if soft == math.inf else float(soft), at_most=float(allowed), assumes=guessed + left_out)
 
 
 def _warned(warns: list, failed: bool = False) -> tuple:

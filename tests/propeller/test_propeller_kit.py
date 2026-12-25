@@ -139,3 +139,13 @@ def test_a_motor_turns_slower_under_load_than_with_none():
 def test_a_hub_too_small_for_its_hole_is_refused():
     result = build(propeller.Propeller(shape=BLADES, hole=19 * mm))
     assert [d.code for d in result.diagnostics if d.level == "error"] == ["bad-feature-args"]
+
+
+def test_a_thrust_stand_can_try_what_the_check_worked_out():
+    """What `aicad canary` asks for: the power at the thrust asked, and the thrust and the current flat out."""
+    [flies] = [c for c in build(Rotor(), only=["flies"]).checks if c.name == "flies"]
+    power, thrust, amps = flies.foretells
+    assert flies.status == "pass" and (power.unit, thrust.unit, amps.unit) == ("W", "N", "A")
+    assert thrust.at_least == 2.0 and amps.at_most == ON["motor"].most
+    for f in flies.foretells:
+        assert f.low < f.likely < f.high and f.stage == "running" and f.parts == ("rotor.prop",)

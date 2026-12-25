@@ -44,13 +44,13 @@ hoop stress 79MPa and the aft dome's at 2 x MDP, of 2219's 434MPa), the flat for
 (152MPa: 40mm thick, the heaviest piece of the shell), the girth bolts (20kN each at 2 x MDP, of an M10 12.9's 56kN)
 and their pitch, the girth, hatch and helium-flange O-ring glands (the kit's squeeze, compression, fill and
 extrusion), that the hatch seats with the pressure and the docking passage is 800mm, the hatch plate and the window
-panes as plates; the propellant tanks' walls; the helium bottles by the composite kit (to ISO 11119-2: burst 988bar
+panes as plates; the propellant tanks' walls; the helium bottles by the composite kit (to ISO 11119-2: burst 1024bar
 in the hoop plies, past three times their 310bar) and the 11.3kg of helium they give up against the 10.6kg the tanks
-need; delta-v (806m/s) and the abort engines' thrust to weight (7.6) and propellant from the model's mass; the entry
+need; delta-v (804m/s) and the abort engines' thrust to weight (7.6) and propellant from the model's mass; the entry
 of the crew module at its own mass (4.4g, 34W/cm² at the nose, 4.6kJ/cm²) and the ablator's thickness from it (55mm
 of 50mm needed); the parachutes' descent (7.8m/s on two of three 25m mains) and their packs; the crew module's
 centre of mass (0.29 D over the nose). Two checks fail on purpose, as comparisons with the class's public figures:
-the mass at launch (9.2t of the class's 13t) and the pressurised volume (13.9m³ of its 11m³). A mismatch is a
+the mass at launch (9.3t of the class's 13t) and the pressurised volume (13.9m³ of its 11m³). A mismatch is a
 mismatch: this vehicle is not CST-100, and what the model draws no body for is listed, not fitted.
 
 What it does not: anything thermal (the doghouses' heat soak that overheated the 2024 flight's thrusters and swelled
@@ -182,9 +182,9 @@ HE_MEOP = 310 * bar
 HE_DOME = composite.Dome.isotensoid(240 * mm, 25 * mm)
 HE_LENGTH = 560 * mm
 HE = composite.Vessel(HE_DOME, HE_LENGTH,
-                      liner=composite.Liner(composite.TI6AL4V, 0.8 * mm, neck=30 * mm, boss=15 * mm),
-                      helical=composite.Plies(composite.T700_EPOXY, 8, 0.6 * mm),
-                      hoop=composite.Plies(composite.T700_EPOXY, 18, 0.6 * mm),
+                      liner=composite.Liner(composite.TI6AL4V, 0.8 * mm, neck=65 * mm, boss=65 * mm),
+                      helical=composite.Plies(composite.T700_EPOXY, 11, 0.6 * mm),
+                      hoop=composite.Plies(composite.T700_EPOXY, 20, 0.6 * mm, reach=(40 * mm, 40 * mm)),
                       band=12 * mm)
 
 # the pods' helium manifold: each flange a face O-ring at the bottles' full pressure, on a back-up ring (the 2024
@@ -632,7 +632,7 @@ class Helical(Part):
 
 
 class Hoop(Helical):
-    """A helium bottle's hoop plies, on the cylinder."""
+    """A helium bottle's hoop plies, over the cylinder and 40mm onto each dome."""
 
     colour = "#4A4A4A"
 

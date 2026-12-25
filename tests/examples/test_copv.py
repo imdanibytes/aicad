@@ -31,21 +31,21 @@ def test_it_builds_clean(result):
     assert not bad, [c.message for c in bad]
     loud = [d for d in result.diagnostics if d.level in ("error", "warning") and d.suppressed_reason is None]
     assert not loud, [(d.code, d.message[:200]) for d in loud]
-    assert len(result.checks) == 18
+    assert len(result.checks) == 17
 
 
 def test_its_strength(result):
-    assert _named(result, "cylinder: burst").measured == "1020bar"
+    assert _named(result, "cylinder: burst").measured == "1034bar"
     assert "the hoop plies break first" in _named(result, "cylinder: burst").message
-    assert _named(result, "cylinder: fibre stress ratio").measured == "2.94"
-    assert _named(result, "cylinder: liner at zero").measured.startswith("1")  # in compression, under 0.95 yield
+    assert _named(result, "cylinder: fibre stress ratio").measured == "2.91"
+    assert _named(result, "cylinder: liner at zero").measured.startswith("222MPa (hoop -")  # in compression, under 0.95 yield
     assert "cycles to 450bar" in _named(result, "cylinder: liner fatigue").measured
 
 
 def test_against_the_makers_figures(result):
     assert _named(result, "capacity").measured == "6.833L"
-    assert _named(result, "diameter").measured == "Ø157.0mm"
-    assert _named(result, "mass").measured == "3.43kg"
+    assert _named(result, "diameter").measured == "Ø157.8mm"
+    assert _named(result, "mass").measured == "3.64kg"
 
 
 # the example's golden (tests/examples/golden.py)

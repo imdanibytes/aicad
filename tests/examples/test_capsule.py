@@ -32,11 +32,11 @@ def test_it_builds_with_only_the_comparisons_failing(result):
     assert bad == AGAINST_THE_CLASS
     loud = [d for d in result.diagnostics if d.level in ("error", "warning") and d.suppressed_reason is None]
     assert not loud, [(d.code, d.message[:200]) for d in loud]
-    assert len(result.checks) == 48
+    assert len(result.checks) == 47
 
 
 def test_the_comparisons_with_the_class_miss_as_recorded(result):
-    assert _named(result, "mass at launch").measured.startswith("9244kg (4814kg drawn, 2150kg not drawn")
+    assert _named(result, "mass at launch").measured.startswith("9264kg (4833kg drawn, 2150kg not drawn")
     assert _named(result, "pressurised volume").measured == "13.9m³"
 
 
@@ -49,13 +49,13 @@ def test_the_pressure_shell_and_its_seals(result):
 
 
 def test_the_helium_bottles_by_the_composite_kit(result):
-    assert _named(result, "helium bottle: burst").measured == "988bar"  # of 930bar asked
+    assert _named(result, "helium bottle: burst").measured == "1024bar"  # of 930bar asked
     assert "Ti-6Al-4V fatigue" in _named(result, "helium bottle: liner fatigue").message
     assert _named(result, "helium: the bottles empty the tanks").measured.startswith("11.3kg")
 
 
 def test_flight_from_the_models_mass(result):
-    assert _named(result, "delta-v").measured == "806m/s at Isp 290s"
+    assert _named(result, "delta-v").measured == "804m/s at Isp 290s"
     assert _named(result, "abort: thrust to weight on the pad").measured == "7.6"
     assert _named(result, "entry: peak deceleration").measured == "4.4g"
     assert _named(result, "entry: ablator thickness").measured.startswith("55mm (needs 49.9mm")

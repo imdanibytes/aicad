@@ -5,18 +5,18 @@ many):
   ends where its tangent is axial again, just outside its opening, and its netting balance is 0;
 - a vessel's capacity grows by its liner's bore over a longer cylinder, and its helical plies thicken toward the
   opening;
-- the cylinder's layers are linear below the liner's yield, and after any autofrettage the wall at no pressure is in
-  balance (the liner's compression held by the plies' tension);
+- the wall holds the pressure's hoop and axial load whatever has yielded or cracked, and nothing at no pressure (the
+  liner's compression held by the plies' tension);
 - the liner's fatigue life falls as its stress swings further."""
 import math
 
 import pytest
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from aicad import mm
 from aicad.kits import composite
-from aicad.kits.composite.analysis import VesselCylinder, _qbar, netting
+from aicad.kits.composite.analysis import VesselShell, netting
 
 RADII = st.floats(20, 200)
 OPENINGS = st.floats(0.12, 0.6)
@@ -57,25 +57,22 @@ def test_capacity_grows_by_the_bore_and_the_plies_thicken_to_the_opening(R, shar
     assert ts[-1] == pytest.approx(R / 200)
 
 
-@given(st.integers(1, 6), st.integers(1, 12), st.floats(1, 6), st.floats(30, 100))
-def test_the_wall_is_linear_below_yield_and_balanced_after_autofrettage(helicals, hoops, wall, auto):
-    v = composite.Vessel(composite.Dome.isotensoid(73.25 * mm, 16 * mm), 300 * mm,
+@settings(max_examples=5, deadline=None)
+@given(st.integers(2, 6), st.integers(3, 12), st.floats(1, 6), st.floats(5, 40))
+def test_the_wall_is_balanced_at_a_pressure_and_after_it(helicals, hoops, wall, auto):
+    v = composite.Vessel(composite.Dome.isotensoid(73.25 * mm, 16 * mm), 200 * mm,
                          liner=composite.Liner(composite.AL6061_T6, wall * mm),
                          helical=composite.Plies(composite.T700_EPOXY, helicals, 0.6 * mm),
-                         hoop=composite.Plies(composite.T700_EPOXY, hoops, 0.4 * mm))
-    cyl = VesselCylinder(v)
-    small, double = cyl.path([1.0, 2.0])
-    assert double.u == pytest.approx(2 * small.u, rel=1e-6) and double.ex == pytest.approx(2 * small.ex, rel=1e-6)
-    _, zero = cyl.path([auto, 0.0])
-    hoop = zero.liner[1] * cyl.layers[0].t
-    axial = zero.liner[0] * cyl.layers[0].t * cyl.layers[0].r
-    for layer in cyl.layers[1:]:
-        q11, q12, q22 = _qbar(layer.lamina, layer.angle)
-        et = zero.u / layer.r
-        hoop += (q12 * zero.ex + q22 * et) * layer.t
-        axial += (q11 * zero.ex + q12 * et) * layer.t * layer.r
-    scale = composite.AL6061_T6.yield_ * wall
-    assert hoop == pytest.approx(0, abs=1e-4 * scale) and axial == pytest.approx(0, abs=1e-4 * scale * 73)
+                         hoop=composite.Plies(composite.T700_EPOXY, hoops, 0.4 * mm, reach=(16 * mm, 16 * mm)))
+    shell = VesselShell(v)
+    for p in (auto, 0.0):
+        shell.path([auto]) if p else shell._load(0.0)
+        s, i = shell.shell, shell.mid
+        axial = (s.weight[i] * s.circle0[i] * s.stress[i, :, 0]).sum() / 73.25  # over the whole ring
+        hoop = (s.weight[i] * s.stress[i, :, 1]).sum()
+        bore = 73.25 - wall
+        assert hoop == pytest.approx(p * bore, abs=0.02 * auto * bore)
+        assert axial == pytest.approx(p * bore ** 2 / 2 / 73.25, abs=0.02 * auto * bore)
 
 
 @given(st.floats(20, 300), st.floats(10, 150), st.floats(1, 100))

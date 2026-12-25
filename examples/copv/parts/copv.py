@@ -26,8 +26,8 @@ Layout (z up the axis, mm): the liner's cylinder from z 0 to `LENGTH`, an isoten
 the neck above the fore dome's polar opening (r 16mm) to z 456, and a boss stub below the aft one (the winding
 machine's shaft holds it). The helical plies (3 layers of 0.6mm at ±12.6deg, the geodesic angle for the 16mm
 opening) cover the liner from neck to boss, thickening toward each opening (1.8mm on the cylinder, 6.0mm at the
-neck); the hoop plies (7 of 0.4mm) and the glass cover (one of 0.5mm) cover the cylinder, each ply stepping back 2mm
-at its ends.
+neck); the hoop plies (8 of 0.4mm) run 16mm onto each dome, each ply stepping back 2mm at its ends, so the cylinder
+has all eight of them to its very ends; the glass cover (one of 0.5mm) covers the cylinder.
 
 How it is made: the liner is drawn from a 6061 slug, its ends spun closed and its neck machined and threaded, then
 heat treated to T6. It turns on a winding machine on its neck and boss: the helical layers (a band of 10mm, eight
@@ -37,11 +37,11 @@ then autofrettaged at 520 bar (the liner yields; the plies hold it), proof teste
 What aicad checks: the capacity (6.8 L), the size and mass against the maker's; the strength by `VESSEL.checks`:
 the burst against 900 bar and that it starts in the hoop plies (a side-wall split), ISO 11119-2's fibre stress ratio
 (2.4 for carbon), the liner after autofrettage (its compression at zero, its stress at 300 and 450 bar), its fatigue
-over 10,000 fills to the test pressure, the domes' netting balance and the fibres' bridging; the neck's thread
-holding the valve's end load at the test pressure; and the layers apart. What it does not: the liner's dome and neck
-(the cylinder only is modelled for the strength), the plies' bending where the hoop layers drop off, impact and
-damage tolerance, stress rupture, fire (a pressure relief device), temperature, the valve's seal and the tows'
-winding pattern on the machine."""
+over 10,000 fills to the test pressure and the fibres' bridging; the neck's thread holding the valve's end load at
+the test pressure; and the layers apart. The burst is read over the whole vessel, domes included. What it does not:
+the liner's stress and fatigue on the domes and in the neck (the cylinder's only), impact and damage tolerance,
+stress rupture, fire (a pressure relief device), temperature, the valve's seal and the tows' winding pattern on the
+machine."""
 from aicad import (Assembly, Datum, Holes, N, Part, Revolve, build_order, check, hole, mass, mm, no_interference,
                    thread)
 from aicad.kits import composite, fluid
@@ -60,8 +60,8 @@ LENGTH = 378 * mm  # the cylinder: what the capacity asks for between the domes
 VESSEL = composite.Vessel(DOME, LENGTH,
                           liner=composite.Liner(composite.AL6061_T6, 2.7 * mm, neck=25 * mm, boss=12 * mm),
                           helical=composite.Plies(composite.T700_EPOXY, 3, 0.6 * mm),
-                          hoop=composite.Plies(composite.T700_EPOXY, 7, 0.4 * mm),
-                          cover=composite.Plies(composite.EGLASS_EPOXY, 1, 0.5 * mm),
+                          hoop=composite.Plies(composite.T700_EPOXY, 8, 0.4 * mm, reach=(16 * mm, 16 * mm)),
+                          cover=composite.Plies(composite.EGLASS_EPOXY, 1, 0.5 * mm, reach=(0 * mm, 0 * mm)),
                           band=10 * mm)
 MOUTH = VESSEL.top + VESSEL.liner.neck  # the neck's end
 THREAD = 16  # mm of the valve's thread in the neck (assumed: EN 144-1's M18x1.5 valves run about 16mm)
@@ -109,7 +109,8 @@ class Helical(Wound):
 
 
 class Hoop(Wound):
-    """The hoop plies: T700S/epoxy, seven layers at about 90deg over the cylinder, each 2mm shorter at its ends."""
+    """The hoop plies: T700S/epoxy, eight layers at about 90deg over the cylinder and 16mm onto each dome, each
+    2mm shorter at its ends."""
 
     material = "carbon_epoxy"
     colour = "#4A4A4A"

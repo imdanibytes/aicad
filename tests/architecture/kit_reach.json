@@ -4,7 +4,7 @@
   "cast": 0,
   "circuit": 1,
   "cnc": 2,
-  "composite": 1,
+  "composite": 0,
   "cut": 0,
   "devices": 0,
   "electrics": 0,

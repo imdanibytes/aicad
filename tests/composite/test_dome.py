@@ -43,6 +43,18 @@ def test_a_dome_through_points_is_smooth_and_refuses_one_that_turns_back():
         composite.Dome.through([(50 * mm, 1 * mm), (40 * mm, 20 * mm), (10 * mm, 32 * mm)])
 
 
+def test_a_dome_through_its_own_points_has_its_own_curvature():
+    """An isotensoid's points, given by hand, bend as it does between them (#355)."""
+    whole = composite.Dome.isotensoid(72.5 * mm, 16 * mm)
+    drawn = composite.Dome.through([(r * mm, z * mm) for r, z in whole.outline(20)])
+    for (r, _), g, k in list(zip(drawn.points, drawn.gamma, drawn.curvature))[5:]:
+        if r < 33:  # further in, the bend at the opening is tighter than the points are apart
+            break
+        i = min(range(len(whole.points)), key=lambda i: abs(whole.points[i][0] - r))
+        assert g == pytest.approx(whole.gamma[i], abs=0.02)
+        assert k == pytest.approx(whole.curvature[i], rel=0.15)
+
+
 def test_refusals_name_the_fix():
     with pytest.raises(CompositeError, match="under 0.9 of its radius"):
         composite.Dome.isotensoid(50 * mm, 46 * mm)

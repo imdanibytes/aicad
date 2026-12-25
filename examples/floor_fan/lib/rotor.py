@@ -97,7 +97,7 @@ class Rotor(Part):
         )
         self.allow(
             "mould-undercut",
-            on=self.hub,
+            on=[self.hub, *self.blades],  # the hub's side, and each blade's back where the hub widens under it
             reason="production fan-rotor moulds use a stepped axial shut-off parting surface following each pitched blade",
         )
         self.axis_frame = Datum.frame(normal="+z")

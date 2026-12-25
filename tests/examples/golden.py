@@ -93,6 +93,8 @@ def _rel(obj, root: Path):
     if isinstance(obj, (list, tuple)):
         return [_rel(x, root) for x in obj]
     if isinstance(obj, dict):
+        if obj.get("name") == "program" and "provenance" in obj:  # which program answered, not the version this
+            return {"name": "program", "value": obj["value"].split()[0]}  # machine has: its numbers are compared
         return {k: _rel(v, root) for k, v in obj.items()}
     if isinstance(obj, float):
         return _num(obj)

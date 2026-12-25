@@ -1,10 +1,13 @@
 """The four-rotor drone (`examples/drone`): the golden of the whole (`tests/examples/golden.py`), and that it builds clean
 with every kit's checks in it. `test_drone_parts.py` has its other targets."""
+import shutil
+
 import pytest
 
 from tests.examples.golden import build, golden_test
 
-pytestmark = pytest.mark.slow
+# its battery, capacitor and motors are a circuit ngspice solves: a merge's quick runner has none, a full one does
+pytestmark = [pytest.mark.slow, pytest.mark.skipif(shutil.which("ngspice") is None, reason="needs ngspice")]
 
 
 @pytest.fixture(scope="module")

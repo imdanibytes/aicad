@@ -12,14 +12,14 @@
 A gap between two parts is not read here, only one part's own.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
-import math
-from dataclasses import replace
+import numpy as np
 
 # air at a 40°C film (docs/sources/2026-11-15-thermal-defaults.md, "Natural convection"): ν and α, m²/s, β = 1/T, 1/K
 VISCOSITY, DIFFUSIVITY, EXPANSION = 1.70e-5, 2.40e-5, 1 / 313.15
 DRIVE = 9.80665 * EXPANSION / (VISCOSITY * DIFFUSIVITY)  # 1/(m³·K): El is this times ΔT·s⁴·H/L²
 NARROW, OPEN = 576.0, 2.873
 LEAST_RISE = 0.01  # K: skin nearer the air's temperature gives nothing worth reading
+FIRST_RISE = 10.0  # K: where `settled` begins
 ROUNDS, DAMPED, SETTLED = 200, 0.6, 1e-7
 
 
@@ -31,7 +31,8 @@ def passing(elenbaas: float) -> float:
 def passes(gaps: tuple, rise: float) -> float:
     """The same over a part's whole exposed skin, `gaps` its `ThermalNode.gaps`, `rise` K over the air."""
     rise = max(abs(rise), LEAST_RISE)
-    return 1.0 - sum(share * (1.0 - passing(per * rise)) for share, per in gaps)
+    out = 1.0 - sum(share * (1.0 - passing(per * rise)) for share, per in gaps)
+    return out if out > 1e-9 else 0.0  # skin shut in all over
 
 
 def emitted(emissivity: float, sees: tuple) -> float:
@@ -41,23 +42,16 @@ def emitted(emissivity: float, sees: tuple) -> float:
     return emissivity * (1.0 - sum(share * (1.0 - room / (room + emissivity * (1.0 - room))) for share, room in sees))
 
 
-def settled(nodes: dict, around, solve) -> dict:
-    """`nodes` with each part's `passes` at the rise it leads to: `solve(nodes)` the temperatures, `around(key,
-    temperatures)` the air's round a part. The same nodes where none has a gap."""
-    narrow = [k for k, nd in nodes.items() if nd.gaps]
-    if not narrow:
-        return nodes
-    now = {k: passes(nodes[k].gaps, 10.0) for k in narrow}
+def settled(gaps: list, rises) -> np.ndarray:
+    """The `passes` of each of `gaps` at the rise it leads to: `rises(shares)` each one's, K."""
+    now = np.array([passes(g, FIRST_RISE) for g in gaps])
     for _ in range(ROUNDS):
-        held = {**nodes, **{k: replace(nodes[k], passes=p) for k, p in now.items()}}
-        temps = solve(held)
-        found = {k: passes(nodes[k].gaps, temps[k] - around(k, temps)) for k in narrow}
-        if max(abs(found[k] - now[k]) for k in narrow) < SETTLED:
+        found = np.array([passes(g, r) for g, r in zip(gaps, rises(now))])
+        if np.abs(found - now).max() < SETTLED:
             break
         # more air makes a smaller rise and so less air: steps short of the whole way do not swing about the answer
-        now = {k: math.exp((1 - DAMPED) * math.log(max(now[k], 1e-12)) + DAMPED * math.log(max(found[k], 1e-12)))
-               for k in narrow}
-    return held
+        now = np.maximum(now, 1e-12) ** (1 - DAMPED) * np.maximum(found, 1e-12) ** DAMPED
+    return now
 
 
 __all__ = ["DRIVE", "emitted", "passes", "passing", "settled"]

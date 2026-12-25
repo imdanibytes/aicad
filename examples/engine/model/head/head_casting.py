@@ -346,7 +346,7 @@ class HeadCasting(Part):
             at = Datum.frame(at=(rx * mm, ry * mm, HEAD_Z * mm), normal="-z")
             setattr(self, f"oil_riser_at_{key}", at)
             setattr(self, f"oil_riser_{key}", Holes(OIL_D * mm, depth=(OIL_Z - HEAD_Z) * mm).through(at))
-            edge = side * (OUTLINE[2][0] + 5.0)  # outside the side's face at the gallery's height
+            edge = side * (OUTLINE[3][0] + 5.0)  # outside the side's face, clear of its widest, the top
             at = Datum.frame(at=(rx * mm, edge * mm, OIL_Z * mm), normal="+y" if side > 0 else "-y")
             setattr(self, f"oil_cross_at_{key}", at)
             # until="all": from the side's plugged mouth to its depth through the gallery on to the riser, as meant
@@ -357,10 +357,12 @@ class HeadCasting(Part):
                 getattr(self, f"oil_gallery_at_{key}")))
             setattr(self, f"oil_cross_tap_{key}", Holes(hole.tapped(plug), depth=12 * mm).through(
                 named_frame(self, f"oil_cross_tap_at_{key}", rx, side * oil_side_y(), OIL_Z, "+y" if side > 0 else "-y")))
-            # a spot face round the cross drilling's mouth for the plug's sealing ring (the side face leans)
-            spot = OUTLINE[2][0] + 0.1
+            # a spot face round the cross drilling's mouth for the plug's sealing ring (`oil_side_y`)
+            spot = OUTLINE[3][0] + 0.1
             setattr(self, f"oil_spot_{key}", Holes(18 * mm, depth=(spot - oil_side_y()) * mm).through(
                 named_frame(self, f"oil_spot_at_{key}", rx, side * spot, OIL_Z, "+y" if side > 0 else "-y")))
+            self.allow("hole-edge", on=getattr(self, f"oil_spot_{key}"), with_=self.body, reason="a milled seat, open "
+                       "at the head's end and under the side face's lower edge; the ring bears inside both")
             self.allow("hole-edge", on=[getattr(self, f"oil_gallery_tap_{key}"), getattr(self, f"oil_cross_tap_{key}")],
                        with_=[getattr(self, f"oil_gallery_{key}"), getattr(self, f"oil_cross_{key}")],
                        reason="a plug's tapped mouth is the drilling's own end, where the other drilling meets it by "

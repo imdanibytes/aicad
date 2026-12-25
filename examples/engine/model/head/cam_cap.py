@@ -9,8 +9,8 @@ The brief, in the cap's cross-section (the plane x = -width/2, u along y, v alon
 
 - **space**: the box the cap has always had over its saddle, y -22..22 by z 0..20 (`SADDLE_HALF`, `CAP_H`): the
   saddle's width, the bolts' heads seated at z 20 (their 35mm length is fixed by it).
-- **keep**: each bolt's column, y 14..22 over the full height: the M6 clearance hole (6.6mm, 3.3 radius) at y 17.5
-  with the saddle's own 1.2mm to its outside, the head's seat over it and the joint face under it. Kept rigid by the
+- **keep**: each bolt's column, y 12.5..22 over the full height: the M6 clearance hole (6.6mm, 3.3 radius) at y 17.5
+  with the saddle's own 1.2mm to its outside and as much to the finished bore, the head's seat over it and the joint face under it. Kept rigid by the
   layout.
 - **avoid**: the journal's bore, Ø26 (`JOURNAL_D`), drawn 0.5mm under on its radius: the body is grown round it and
   the bore cut to size after (line bored with the head, H7), so the bore keeps its own role and fit.
@@ -61,8 +61,9 @@ from model.valvetrain.dims import (
     SPRING_INSTALLED,
 )
 
-COLUMN_IN = 14.0     # the bolt column's inside (y): 0.7mm inside the M6 clearance hole's 3.3 radius from the bolt
 BORE_STOCK = 0.5     # the brief's bore under the finished one: the line bore cuts it to size after (its fit)
+COLUMN_IN = JOURNAL_D / 2 - BORE_STOCK  # the bolt column's inside (y), at the brief's bore: once bored, 1.2mm to the
+#                                         M6 clearance hole, as outside
 MARGIN = 3           # the engine's strength margin (`model/bottom_end.py`: the rods' buckling at 3)
 LIFT = INTAKE_CURVE.lift_max.value - INTAKE_LASH                      # 8.5mm at the valve
 VALVES = 2           # a cylinder's two valves of a side, on one lobe pair, lift together

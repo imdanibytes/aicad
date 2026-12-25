@@ -14,11 +14,11 @@ TOP_Z = 345.0           # the cam cover's face: 10mm over the camshafts' journal
 # wall holds the shafts round, under the cover's gasket
 FLOOR_Z = 293.0         # the valley's floor: the lobes' circles (26mm radius) pass it by 2.6mm
 # the outside, a section across x: (y, z) on the +y side, mirrored. The manifolds' faces (z 199 to 270, machined
-# square: the intake's mouths reach 260.4), then out under the rails to the valley's width; drawn up along +z, the
-# parting at the top
+# square: the intake's mouths reach 260.4), then out under the rails to the valley's width and on out to the top, where
+# the mould parts: everything outside, the cam cover's lugs too, is drawn down from it, narrower toward the face
 MANIFOLD_Y = 62.0       # the manifolds' faces, each side
 MANIFOLD_TOP = 270.0    # their top edge
-OUTLINE = ((MANIFOLD_Y, HEAD_Z), (MANIFOLD_Y, MANIFOLD_TOP), (93.5, 285.0), (92.0, TOP_Z))
+OUTLINE = ((MANIFOLD_Y, HEAD_Z), (MANIFOLD_Y, MANIFOLD_TOP), (92.0, 280.0), (93.5, TOP_Z))
 VALLEY_Y = 86.0         # the valley's half width at the top (drafted 1.5deg narrower toward its floor)
 VALLEY_X = 183.0        # its ends: the front and rear walls 5mm thick
 VALLEY_DRAFT = 1.5      # deg
@@ -66,6 +66,7 @@ TRANSFER_Y = 48.0       # the block's transfer holes' (model/block/dims.py)
 OIL_RISER = ((180.0, 45.8), (-180.0, -45.8))   # (x, y) at the face: the intake's at the rear, the exhaust's at the front
 OIL_D = 8.0
 OIL_PLUG = "DIN 908 M10x1"  # the galleries' end mouths' and the cross drillings' side mouths' plugs
+OIL_RING_R = 7.0        # their sealing rings' (DIN 7603 A 10x14x1)
 OIL_DY = 18.0           # each gallery outward of its cam's axis (clear of the buckets' bores)
 OIL_END = 175.0         # each gallery runs from its end face past the far journal to here
 OIL_Z = 288.0           # and its height, under the valley's floor
@@ -73,9 +74,10 @@ FEED_D = 5.0
 
 
 def oil_side_y() -> float:
-    """The head's side face (y, the +y side's) at the oil galleries' height, where the cross drillings come out."""
+    """The seat (y, the +y side's) milled for the plugs of the cross drillings' side mouths: the side face's at the
+    sealing ring's foot, where the head is narrowest, so the ring bears all round."""
     (y0, z0), (y1, z1) = OUTLINE[2], OUTLINE[3]
-    return y0 + (y1 - y0) * (OIL_Z - z0) / (z1 - z0)
+    return y0 + (y1 - y0) * (OIL_Z - OIL_RING_R - z0) / (z1 - z0)
 
 
 # --- the manifolds' faces: the port mouths, the bolts ------------------------------------------------------------

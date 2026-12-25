@@ -33,7 +33,7 @@ from aicad.kits.grown.grown_types import Brief2D, GrownLoop, Region
 from aicad.kits.grown.kernel import check_plane, draft_outline, forms_even
 from aicad.kits.grown.kernel import flange as grow_flange
 from aicad.kits.grown.kernel import form as grow_form
-from aicad.kits.grown.kernel.draft_outline import _corners, split_at_keeps
+from aicad.kits.grown.kernel.draft_outline import _corners, _joins, split_at_keeps
 from aicad.kits.grown.kernel.forms_even import _end_of, _snap_loop, _sweep
 from aicad.kits.grown.kernel.symmetry import SymmetryMap
 from aicad.kernel.evaluate import evaluate
@@ -44,6 +44,7 @@ from aicad.kits.grown.kernel import apply
 from aicad.kits.grown.kernel.draft import drafted
 from aicad.kernel.measure_expr import measure
 from aicad.kernel.ops import extrude
+from aicad.kernel.surfaces import turning_samples
 from aicad.materials import DENSITY_UNIT, PROJECT, Material, Value
 from aicad.paths import resolve
 from aicad.profile import Profile
@@ -482,7 +483,7 @@ def test_a_jog_in_a_fit_is_opened_over_its_two_arcs():
 
 @pytest.mark.parametrize("miss", [-1e-9, 0.0, 1e-12, 1e-9])
 def test_circles_made_to_touch_meet_when_rounding_leaves_them_a_hair_apart(miss):
-    # the engine's front cam cap on GitHub's runners: its fillet's far circle, made to touch the bore's (`_centres`),
+    # the engine's front cam cap on GitHub's runners: its fillet's far circle, made to touch the bore's,
     # missed it by a rounding there and the drafted sides "did not meet"
     from aicad.kits.grown.kernel.draft_outline import _crossings
 
@@ -505,37 +506,27 @@ def test_circles_or_a_line_clear_of_a_circle_do_not_meet():
     assert _crossings(("L", np.array([0.0, 10.001]), np.array([1.0, 0.0])), big) == []
 
 
-@pytest.mark.parametrize("nudge", [-1e-12, 0.0, 1e-12])
-@pytest.mark.parametrize("mirrored", [False, True])
-@pytest.mark.parametrize("line", [False, True])
-def test_a_drafted_fillet_gives_way_to_the_machined_side_it_runs_into(nudge, mirrored, line):
-    """A fillet's far circle overlaps the machined side it touches, crossing it as far before the join as after: the
-    far outline takes the crossing on the fillet, so the machined side stays whole. Taking the nearer of the two was a
-    tie the last bit decided: the main cap drew one of two outlines, by machine (its machined ring and fillet)."""
-    from aicad.kits.grown.kernel.draft_outline import _joins
+@pytest.mark.parametrize("ccw", [True, False])
+@pytest.mark.parametrize("first", [True, False])
+def test_a_round_beside_a_machined_side_keeps_its_draft_up_to_a_step(ccw, first):
+    """A rounding (`ccw`) or a fillet running on tangent from a machined side was drawn to a far circle, or a crossing,
+    that kept the outline smooth: it had no draft at all where it met the side (the engine's cam caps and mount
+    brackets). It is offset as the rest is, and the machined side's far end stands proud of it: one step, whichever
+    comes first round the loop."""
+    r, d = 6.0, 0.35
+    centre = (0.0, r if ccw else -r)     # the machined side runs along the x axis, the body on its left (y over 0)
+    turn = 1 if ccw else -1
 
-    big, r, d = 32.0, 6.0, 0.35
-    if line:   # the machined side is the x axis, its body below
-        square, centre = ("line", (0.0, 0.0), (-20.0, 0.0)), (nudge, r)
-        sweep = (r * math.sin(1.2), r - r * math.cos(1.2))
-    else:      # the machined side is a ring's circle about the origin
-        square = ("arc", (0.0, big), (-big, 0.0), (0.0, 0.0), True)
-        centre = (nudge, big + r)
-        sweep = (r * math.sin(1.2), big + r - r * math.cos(1.2))
-    fillet = ("arc", sweep, square[1], centre, False)
-    if mirrored:   # the same corner walked the other way: the machined side first
-        def flip(p):
-            return (-p[0], p[1])
+    def on(x):
+        return (x, turn * (r - math.sqrt(r * r - x * x)))
 
-        square = (square[0], flip(square[2]), flip(square[1]), *((flip(square[3]), True) if not line else ()))
-        fillet = ("arc", flip(fillet[2]), flip(fillet[1]), flip(centre), False)
-        join = _joins([square, fillet], [0.0, d], {})[1]
-        assert join[0] < -1
+    if first:
+        segs, ds = [("line", (-20.0, 0.0), (0.0, 0.0)), ("arc", (0.0, 0.0), on(5.0), centre, ccw)], [0.0, d]
     else:
-        join = _joins([fillet, square], [d, 0.0], {})[1]
-        assert join[0] > 1
-    assert math.dist(join, fillet[3]) == pytest.approx(r + d, abs=1e-9)
-    assert (abs(join[1]) if line else abs(math.hypot(*join) - big)) < 1e-9
+        segs, ds = [("arc", on(-5.0), (0.0, 0.0), centre, ccw), ("line", (0.0, 0.0), (20.0, 0.0))], [d, 0.0]
+    square, cast = _joins(segs, ds)[1] if first else _joins(segs, ds)[1][::-1]
+    assert square == pytest.approx((0.0, 0.0)) and cast == pytest.approx((0.0, d))
+    assert math.dist(cast, centre) == pytest.approx(r - turn * d)
 
 
 # --- 6: what a crumb of the outline makes of its neighbours (#159, #160, #161) -------------------------------------------
@@ -625,3 +616,23 @@ def test_a_floor_fillet_opencascade_throws_on_is_tried_at_the_next_radius(monkey
     monkeypatch.setattr(apply, "BRepFilletAPI_MakeFillet", Throws)
     assert is_valid(apply._floor_filleted("g", box, 1.0, "grow"))
     assert sorted(set(radii)) == [1.0, apply.FILLET_STEPS[1]]
+
+
+def test_every_cast_side_of_a_drafted_body_leans_by_its_taper():
+    """A machined side between two roundings: every other side leans by the taper all over, the roundings from the edge
+    where they meet it. Only the machined side and its steps stand square."""
+    at = ((4.0, 0.0), (16.0, 0.0), (20.0, 4.0), (20.0, 20.0), (0.0, 20.0), (0.0, 4.0))
+    segs = (("line", at[0], at[1]), ("arc", at[1], at[2], (16.0, 4.0), True), ("line", at[2], at[3]),
+            ("line", at[3], at[4]), ("line", at[4], at[5]), ("arc", at[5], at[0], (4.0, 4.0), True))
+    region, taper = Region((GrownLoop(segs),), ()), 2.0
+    sf = apply.region_face("g", region, _FLAT)
+    solid = drafted("g", region, _FLAT, sf.edges, sf.face, 10.0, taper, "grow", square=frozenset({0}))
+    leans = {}
+    for key, tags in solid.table.faces.items():
+        [tag] = tags
+        if tag.role != "side":
+            continue
+        _, normals, inside = turning_samples(key.face)
+        leans.setdefault(tag.key, []).extend(math.degrees(math.asin(n[2])) for n in normals[inside])
+    assert set(leans) == set(range(6)) and all(lean == pytest.approx(0.0, abs=1e-6) for lean in leans[0])
+    assert all(lean == pytest.approx(taper, abs=1e-6) for k in range(1, 6) for lean in leans[k])

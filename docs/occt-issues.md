@@ -1332,7 +1332,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Symptom:** an engine block's skirt (a prism along x on a section whose outer side is the planes through (90.5, -55), (92.5, 0) and (91.5, 45)), a boss 20 out along y and 40 or 50 along x drafted 1.5deg from z = -45 up to z = 0 (the crease), its two sides' root edges filleted R4: 40 wide done and invalid, 50 wide not done. With the boss's top 6mm past the crease (each side's root in two edges, one on each plane) both widths fillet valid.
 - **Trigger:** the engine's block casting, its mount bosses (`examples/engine/model/block/block_casting.py`), grown bodies proof 3, 2026-11-29 (the 50 wide boss: the mount brackets made 50 thick in the grown bodies forms round, 2026-11-29).
 - **Cause:** unknown: the rolling ball's end on a vertex where the face it rolls on turns (as OCCT-140 and OCCT-041 end on a vertex of many edges).
-- **aicad's handling:** `ops.shape_or_raise` refuses the invalid result and `edge_retry` names the edges; the block's mount bosses run 6mm past the skirt's crease (`top = MOUNT_BOSS_Z[1] + 6`), so their root edges cross it.
+- **aicad's handling:** `ops.shape_or_raise` refuses the invalid result and `edge_retry` names the edges; the block's mount bosses run 6mm past the skirt's crease (`MOUNT_BOSS_TOP`, drafted the other way over it, as the skirt is), so their root edges cross it.
 - **Status:** worked around (in the example; any model with the shape still gets the refusal).
 - **Found:** grown bodies proof 3 (engine mounts), 2026-11-29; recorded in the grown bodies forms round.
 - **Upstream:** candidate (a minimal pure-OCP repro exists).

@@ -1,5 +1,7 @@
 """Dimensions the block's parts share (mm), in the engine's axes (the block is placed at the engine's origin)."""
 
+import math
+
 from aicad import Tolerance, mm
 from aicad.kits import mech
 from model.dims import (
@@ -9,6 +11,7 @@ from model.dims import (
     BULKHEAD_W,
     DECK_Z,
     GRADES,
+    MAIN_BORE,
     MAIN_D,
     MAIN_SHELL_W,
     MAIN_WALL,
@@ -86,16 +89,37 @@ PUMP_LUG_DRAFT = 1.0
 PUMP_LUG_FILLET = 3.0   # its heel on the boss: under the boss's own 4mm root, which it runs down into
 PUMP_LUG_L = 24.0       # back from the front face: the bolt's tap (15 deep) and 9 behind it
 GALLERY_PLUG = "DIN 908 M14x1.5"
-FEED_D = 7.0            # the feeds from the gallery to each main bore's crown (the upper shell's oil hole)
+FEED_D = 7.0            # the feeds from the gallery to each main bore's crown (the upper shell's oil hole), each
+# drilled from outside, down through the gallery's boss and the gallery (`feed_line`): nothing but a short drill gets in
+# from the bore. Its mouth is plugged as the risers' cross drillings' are, on a seat milled square to it
+FEED_PLUG = "DIN 908 M10x1"
+FEED_SEAT_D = 16.0      # the seat's: the plug's 14 collar and its ring, 1 a side
+FEED_LEAN = 4.0         # the end mains' feeds lean this far along x, toward the middle, by the gallery: 4mm and more of
+# metal to the risers' cross drillings beside them, 3 to the end bays
 # the head's oil: from the gallery a cross drilling at each end of the block (in from the boss's face, plugged there,
 # through the gallery) to a riser up through the deck under the gasket's hole and the head's riser
 RISERS = ((-180.0, -45.8), (180.0, 45.8))  # (x, y): model/head/dims.py OIL_RISER
-RISER_Z = 80.0          # the cross drillings' height (through the gallery's 70.5 to 81.5)
+RISER_Z = 72.0          # the cross drillings' height (into the gallery's 70.5 to 81.5, under the end feeds' mouths)
 RISER_D = 8.0
 RISER_PLUG = "DIN 908 M10x1"
 JACKET_INLET = (-34.0, 150.0, 14.0, 24.0)  # the water pump's outlet into the jacket: (y, z), diameter, depth
 SWITCH_X = 150.0        # the oil pressure switch, into the gallery boss
 SWITCH_THREAD = "M12x1.5"
+
+
+
+def feed_line(i: int) -> tuple:
+    """Main `i`'s oil feed: `(seat, out, length)`, its plug's seat's middle, the way out along it (a unit vector) and
+    the seat's distance from the bore's crown. The seat is as far out as leaves its whole circle in the boss's
+    face."""
+    x = MAIN_X[i]
+    lean = FEED_LEAN if i == 0 else -FEED_LEAN if i == len(MAIN_X) - 1 else 0.0
+    z0 = MAIN_BORE / 2
+    way = (lean, GALLERY_Y, GALLERY_Z - z0)
+    out = tuple(c / math.hypot(*way) for c in way)
+    length = (SWITCH_FACE + FEED_SEAT_D / 2 * math.sqrt(1 - out[1] ** 2) + 0.2) / out[1]
+    return (x + length * out[0], length * out[1], z0 + length * out[2]), out, length
+
 
 # the head's dowels in the deck (ISO 2338 10 m6), outside the jacket
 DOWEL = "ISO 2338 10 m6"
@@ -104,13 +128,15 @@ DOWEL_HOLE = 12.0       # how deep each goes into the deck
 DOWELS = ((-168.0, -50.0), (168.0, 50.0))
 
 # the engine mounts' bosses (model/mounts), one each side on the skirt at main 2's bulkhead, under the crank's axis
-# (in the skirt's half of the mould: drawn down from the axis, drafted); each face milled flat, square to y, and
-# tapped for its bracket's two M10s
+# (in the skirt's half of the mould: drawn down from the axis, drafted, but its top MOUNT_BOSS_TOP over the axis, drawn
+# up with the barrel's); each face milled flat, square to y, and tapped for its bracket's two M10s
 MOUNT_X = -86.0          # main 2's bulkhead
 MOUNT_BOSS_W = 60.0      # along x: the mount bracket's thickness (model/mounts/dims.py)
 MOUNT_BOSS_Y = (86.0, 106.0)  # from inside the skirt's wall (its bay at 84) out, before the face is milled
 MOUNT_BOSS_Z = (-45.0, 0.0)   # from the crank's axis down
-MOUNT_BOSS_DRAFT = 1.5   # deg
+MOUNT_BOSS_TOP = 6.0     # and on up over it: a fillet along the boss's root ending on the skirt's crease at the axis
+# failed (OCCT-782)
+MOUNT_BOSS_DRAFT = 1.5   # deg, each way from the crank's axis, where the mould parts
 MOUNT_FACE_Y = 104.0     # the milled face
 MOUNT_BOLT_Z = (-35.0, -10.0)  # its two M10 taps
 MOUNT_TAP_DEPTH = 18.0

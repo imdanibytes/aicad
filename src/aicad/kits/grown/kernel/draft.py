@@ -35,7 +35,6 @@ from scipy.interpolate import make_interp_spline
 from aicad.kits.grown.grown_types import Region
 from aicad.kits.grown.kernel import form as grow_form
 from aicad.kits.grown.kernel.draft_outline import (
-    _centres,
     _collapsed,
     _ends,
     _far,
@@ -104,7 +103,7 @@ def _conical(frame: Frame, seg, far, depth: float):
     """The side face from an arc `seg` to its far arc `far` (`depth` up `frame.n`) as an exact cone (a cylinder where
     the radius holds: a square side), when the far arc lies on the base's centre over the same angles: so a hole's
     bore and an arc's flank read as the cone or cylinder they are (`faces(type=cylinder)`, a drawing's hole callouts).
-    None for any other pair (a far circle moved to touch a square neighbour, `_centres`): a ruled face then."""
+    None for any other pair (an arc whose far end is a corner's crossing): a ruled face then."""
     if seg[0] != "arc" or far[0] != "arc" or math.dist(seg[3], far[3]) > SAME_ARC:
         return None
     a0, sweep = grow_form._arc_sweep(seg[1], seg[2], seg[3], seg[4])
@@ -188,8 +187,7 @@ def drafted(feature, region: Region, frame: Frame, edges: dict, start_face, dept
         segments = loop.segments
         base = key
         ds = [0.0 if key + k in square else d_taper for k in range(len(segments))]
-        centres = _centres(segments, ds) if len(segments) > 1 else {}
-        joins = _joins(segments, ds, centres) if len(segments) > 1 else [None]
+        joins = _joins(segments, ds) if len(segments) > 1 else [None]
         closed = _collapsed(segments, joins, ds) if len(segments) > 1 else set()
         maker = BRepBuilderAPI_MakeWire()
         for k, seg in enumerate(segments):
@@ -227,7 +225,7 @@ def drafted(feature, region: Region, frame: Frame, edges: dict, start_face, dept
                     p0 = p0[1]
                 if isinstance(p1, tuple):
                     p1 = p1[0]
-                far = _far(seg, d, p0, p1, centres.get(k))
+                far = _far(seg, d, p0, p1)
                 if _turned_back(seg, far, d):
                     where = np.round(_ends(seg)[0], 2)
                     raise KernelOpError(feature, f"{head}: a {taper:g}deg taper over {depth:g}mm closes the outline at "

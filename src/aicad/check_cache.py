@@ -289,7 +289,7 @@ def _canon(value, ctx: _Context) -> object:
         owner = value.__dict__.get("_owner")
         if not isinstance(owner, Part):
             raise CheckUnkeyable("it holds a part pattern that is not assigned to a part")
-        return ["pattern", ctx.path(owner), value.__dict__.get("_name"), [ctx.path(p) for p in value.instances]]
+        return ["pattern", ctx.path(owner), value.__dict__.get("_name"), len(value.instances)]  # `name[i]` each
     if isinstance(value, Port) and isinstance(value.owner, Part) and \
             value.owner.__dict__.get("_ports", {}).get(value.name) is value:
         return ["port", ctx.path(value.owner), value.name]  # its owner's state holds it (`_state`)

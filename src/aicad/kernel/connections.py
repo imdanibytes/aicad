@@ -25,6 +25,7 @@ from OCP.gp import gp_Pnt, gp_Trsf, gp_Vec
 
 from aicad.catalog import Bolt
 from aicad.core.units import Quantity
+from aicad.kernel.boxes import bnd_arrays, bnd_meeting, overlapping_pairs
 from aicad.kernel.common import moved_xyz
 from aicad.kernel.nondestructive import nd_common
 from aicad.errors import AicadError
@@ -761,7 +762,7 @@ class Graph:
         self.boxes = {name: box_of(c.shape, TOUCH * 2) for name, c in self.kids.items()}
         self._links: dict = {}
         self._tables: dict = {}  # each child's `_PlaneTable`, made once (`contacts`)
-        self._sorted: tuple | None = None
+        self._near: tuple | None = None  # each child's row in its boxes' arrays, and those (`near`)
         self._placed = None  # `measure.PlacedPairs` of the contacts read, made on first use
         self._joints = _joined(node)
         self._screws: list | None = None
@@ -823,15 +824,18 @@ class Graph:
                         tuple(TopoDS.Face(f.Moved(loc)) for f in faces))
                 for centre, normal, area, faces in self._placed.values[place]]
 
-    def sorted_boxes(self) -> tuple:
-        """`(names, boxes, arrays)`: the children sorted, their boxes and `boxes.bnd_arrays` of them, made once."""
-        if self._sorted is None:
-            from aicad.kernel.boxes import bnd_arrays
-
-            names = sorted(self.kids)
-            boxes = [self.boxes[n] for n in names]
-            self._sorted = (names, boxes, bnd_arrays(boxes))
-        return self._sorted
+    def near(self, ms: list, rs: list) -> list[tuple[str, str]]:
+        """The pairs `(m, r)` of the children `ms` and `rs` whose boxes meet, in the double loop's order
+        (`boxes.bnd_meeting`, each child's box read into arrays once: a build order asks at every step)."""
+        if self._near is None:
+            self._near = {name: i for i, name in enumerate(self.boxes)}, bnd_arrays(self.boxes.values())
+        at, arrays = self._near
+        if arrays is None:  # a void box
+            pairs = bnd_meeting([self.boxes[m] for m in ms], [self.boxes[r] for r in rs])
+        else:
+            (bounds, gaps), a, b = arrays, [at[m] for m in ms], [at[r] for r in rs]
+            pairs = overlapping_pairs(bounds[a], bounds[b], gaps_a=gaps[a], gaps_b=gaps[b])
+        return [(ms[i], rs[j]) for i, j in pairs]
 
     def _table(self, name: str) -> _PlaneTable:
         if name not in self._tables:

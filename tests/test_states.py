@@ -1,10 +1,13 @@
 """F1 Task 8 (spec §5, the feasibility study §1.4): a carriage leaves its rail only along it, swept until clear of
 the rail's end, so an upright past the rail's end blocks it until the upright is off; a nut leaves along its screw;
 a part others stand on is a support."""
+from collections import Counter
+
 import pytest
 
-from aicad import Assembly, Box, Part, build, joint, mm, reach
+from aicad import Assembly, Box, Cylinder, Part, build, joint, mm, reach
 from aicad.kits.mech import Carriage, Rail
+from tests.helpers import counted
 
 
 class Bed(Part):
@@ -192,3 +195,33 @@ def test_a_pattern_of_sub_assemblies_stands_for_every_part_in_it():
     every = {"subs[0]", "subs[1]", "subs[0].leaf", "subs[1].leaf"}
     assert states._keys(root, root.part.subs, decl) == access._left_out(root, decl) == every
     assert access._left_out(root, decl, leaves=False) == {"subs[0]", "subs[1]"}
+
+
+def test_a_body_nearing_another_at_a_slant_is_stepped_by_the_sweeps_step(monkeypatch):
+    """#297: a round pin that only just catches another it passes (as the wires of two linked rings do) closed the last of
+    its way in ever smaller steps, a distance each."""
+    from aicad.kernel import states
+
+    class Pin(Part):
+        def build(self):
+            self.body = Cylinder(5 * mm, 10 * mm)
+
+    class Lid(Part):
+        def build(self):
+            self.body = Box(80 * mm, 80 * mm, 2 * mm)
+
+    class Caged(Assembly):
+        def build(self):
+            self.a = Pin()
+            self.east = Pin().at(12 * mm, 9.9 * mm, 0 * mm)
+            self.north = Pin().at(-9.9 * mm, 12 * mm, 0 * mm)
+            self.west = Pin().at(-12 * mm, -9.9 * mm, 0 * mm)
+            self.south = Pin().at(9.9 * mm, -12 * mm, 0 * mm)
+            self.lid = Lid().at(0 * mm, 0 * mm, 11 * mm)
+            self.floor = Lid().at(0 * mm, 0 * mm, -3 * mm)
+
+    steps = Counter()
+    counted(monkeypatch, steps, states, "_extrema")
+    v, msg = _verdict(Caged, ["a"])
+    assert not v.ok and all(f"past {b}" in msg for b in ("east", "north", "west", "south")), msg
+    assert steps["_extrema"] <= 100, steps  # 60; 336 before

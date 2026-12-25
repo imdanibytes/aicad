@@ -145,8 +145,12 @@ def units(node: Built) -> dict:
     """The units below `node` a check measures one by one, by `rel`: the leaf parts, a sub-assembly replaced by its
     own units, recursively (A1 spec §3: a sweep's and reach's obstacles; a `Tool` is kept, for the caller to leave
     out). A direct child part is its own unit, as before. A sheath is none (sheaths spec §1, `flexible.swept`: its
-    members stand for it, read at its bundle's D/2 where they share a span; `cables_ok` reads it itself)."""
+    members stand for it, read at its bundle's D/2 where they share a span; `cables_ok` reads it itself). Read once a run
+    (a build order asks several times a step)."""
+    return dict(memoised("units", node, node.part, lambda: _units(node)))
 
+
+def _units(node: Built) -> dict:
     out = {}
 
     def walk(b: Built):

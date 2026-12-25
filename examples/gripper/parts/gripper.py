@@ -103,7 +103,7 @@ def mechanism(lp=60.0, x1=40.0, x2=56.0, hinge=22.0, shuttle_at=(6.0, 11.0), arm
     m.body("base", _rect(-66, -20, 66, 0), ground=True)
     # the shuttle, with the slot across it the horn's pin rides in (2.2mm for the 2mm pin), and its tab behind with
     # the guide pin's slot along its travel
-    slot = Sketch.slot(8 * mm, 2.2 * mm).at(-2 * mm, 17 * mm)
+    slot = Sketch.slot(6 * mm, 2.2 * mm).at(-1 * mm, 17 * mm)  # 2mm of wall at its near end
     guide_slots = [Sketch.slot((2 * (STOP_GAP - 0.1) + 2.2) * mm, 2.2 * mm, along="v").at(x * mm, y * mm)
                    for x, y in GUIDES]
     sx, sy = shuttle_at

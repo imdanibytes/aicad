@@ -72,10 +72,10 @@ def test_each_motors_driver_current_warning_is_allowed_with_its_reason(result):
 def test_each_axis_drives_at_the_current_its_board_output_sets(result):
     """W3 fix batch 15 (Decision 36, the review's I2): drives reads the 1.25A each EiBotBoard output sets, not the
     17HS19's 2A winding: the torque taken in proportion (0.625, Jones, labelled assumed), and both axes still pass:
-    X x7.0, Y x6.5 (x11.2 and x10.5 at the winding's)."""
+    X x7.6, Y x7.1 (x12.1 and x11.4 at the winding's)."""
     drives = {c.path.rpartition(".")[2]: c for c in result.checks if c.name.startswith("drives(")}
     assert set(drives) == {"x", "y"}, list(drives)
-    for axis, (port, margin) in {"x": ("board.motor1", "x7.0"), "y": ("board.motor2", "x6.5")}.items():
+    for axis, (port, margin) in {"x": ("board.motor1", "x7.6"), "y": ("board.motor2", "x7.1")}.items():
         c = drives[axis]
         got = {i.name: i for i in c.inputs}
         assert got["set current"].value.value == pytest.approx(1.25) and port in got["set current"].source, got

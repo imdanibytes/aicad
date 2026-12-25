@@ -40,7 +40,7 @@ cable is igus' CF9_4X05 from the supply's output block to the board's V+ jack (J
 The board's motor outputs run at the trimpot's 1.25A top (46mA to 1.25A, the schematic), under the 17HS19's 2A winding:
 `driver-current` on each, allowed on the board with its reason. drives reads the 1.25A the board's port sets (W3 fix
 batch 15): each motor's torque taken at 0.625 of its winding's (in proportion to the phase current under the rating,
-Jones' Stepping Motor Physics, assumed), and both pass: X x7.0, Y x6.5 (x11.2 and x10.5 at the 2A winding).
+Jones' Stepping Motor Physics, assumed), and both pass: X x7.6, Y x7.1 (x12.1 and x11.4 at the 2A winding).
 W3 fix batch 16: the circuit walk carries the same 1.25A, so the leads pass cables_ok's current at it (1.74A at 40°C,
 on an assumed AWG 24 that rated lists) and need no allow. The servo is fed from the board's 5V regulator (an LM317M,
 500mA) at its assumed running 0.25A; its stall, about 650mA, would exceed the regulator: electrics_ok reports it as

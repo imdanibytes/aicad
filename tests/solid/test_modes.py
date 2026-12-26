@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 import scipy.sparse as sp
 
-from aicad import Assembly, Box, Datum, Holes, Hz, N, Part, build, deg, g, hole, limit, mm
+from aicad import Assembly, Box, Datum, Holes, Hz, N, Part, Sim, build, deg, g, given, hole, limit, mm
 from aicad.cache import BuildCache
 from aicad.catalog import M5
 from aicad.kits import solid
@@ -198,6 +198,27 @@ def test_how_widely_a_bolt_may_grip_is_in_the_range_of_every_mode():
         assert low < 0.96 * hz and high > 1.01 * hz
     assert ranges[0][1] <= said(whole)[0][0] * 1.005  # no bolt holds more than one body does
     assert "grip" in {i.name for i in gripped.inputs} and "grip" not in {i.name for i in whole.inputs}
+
+
+def test_how_widely_a_bolt_may_grip_is_in_the_range_of_a_buckling_load():
+    """The lap pushed end to end, its far end free: a softer grip lets it fold sooner."""
+    class Pushed(Lap):
+        def sims(self):
+            yield Sim("pushed", given(self.far.root, force=(-100 * N, 0 * N, 0 * N)))
+
+        def checks(self):
+            yield solid.buckling(self.near, self.far, held=[self.near.root], name="folds", **{self.how: [(self.near, self.far)]})
+
+    def folds(how):
+        [check] = [c for c in build(type("Lap", (Pushed,), {"how": how})(), level="heavy").checks if c.name.startswith("folds in")]
+        return check
+
+    gripped, whole = folds("gripped"), folds("as_one")
+    assert gripped.measured < whole.measured
+    [grip] = [i.value for i in gripped.inputs if i.name == "grip"]
+    least, most = (float(x) for x in re.search(r"moves it (\S+)% to (\S+)%", grip).groups())
+    assert least < 0 <= most, grip
+    assert "grip" not in {i.name for i in whole.inputs}
 
 
 def test_a_limit_a_bolted_joint_meets_only_as_taken_is_warned_of():

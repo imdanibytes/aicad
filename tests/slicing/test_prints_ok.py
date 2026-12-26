@@ -12,6 +12,7 @@ from aicad.kernel.export import export
 from aicad.kits import slicing
 from aicad.kits.slicing import printer_profiles, slicer_ask
 from aicad.kits.slicing.printer_profiles import Profiles
+from aicad.kits.slicing.prints_ok import HOW
 from aicad.profile import Profile
 from tests.slicing.by_hand import gcode, stack
 
@@ -100,7 +101,7 @@ def test_a_part_that_prints_passes_with_what_it_takes(slicer):
 def test_the_way_up_that_keeps_a_face_clean_is_named(slicer):
     check = prints(clean=lambda self: [self.top.bottom])
     assert check.code == "print-supports" and "supports touch tee.top.bottom over 276mm²" in check.message
-    assert "print_direction = (0, 0, -1) none of this is so" in check.message
+    assert "None of this is so with print_direction = (0, 0, -1)" in check.message
     assert check.location[2] == pytest.approx(10, abs=0.01)
     turned = type("Turned", (Tee,), {"print_direction": (0, 0, -1)})
     assert prints(part=turned, clean=lambda self: [self.top.bottom]).passed
@@ -109,6 +110,20 @@ def test_the_way_up_that_keeps_a_face_clean_is_named(slicer):
 def test_with_no_supports_the_arms_hang_in_the_air(slicer):
     check = prints(supports="none")
     assert check.code == "print-in-air" and "15" in check.message and "(at most 5mm" in check.message
+
+
+def test_the_least_supports_are_the_first_that_hold(slicer, monkeypatch):
+    """The two thinnest trees leave the arms in the air here; what holds them is what is told."""
+    asked = []
+
+    def run(run, ask, config, suffix):
+        asked.append(config.keys.get("support_tree_top_rate"))
+        return slicer.run(run, ask, config if asked[-1] == "15%" else config.but(support_material=0), suffix)
+    monkeypatch.setattr(slicer_ask, "_run", run)
+    check = prints(supports="least")
+    assert check.passed and list(dict.fromkeys(asked)) == ["5%", "10%", "15%", None], check.message
+    assert next(i.value for i in check.inputs if i.name == "held by") == "trees, their tips over 15%"
+    assert set(HOW) == set(slicer_ask.SUPPORTS)
 
 
 def test_a_part_left_out_is_a_failure_whatever_the_slicer_says(slicer):
@@ -126,12 +141,12 @@ def test_a_part_off_the_bed_is_a_failure_whatever_the_slicer_says(slicer):
     slicer.shift = 0.0
     small = Profile(sections={"fdm": {"build_volume": [30 * mm, 30 * mm, 30 * mm]}})
     check = prints(profile=small)
-    assert check.code == "print-off-bed" and "runs 5mm past" in check.message
+    assert check.code == "print-off-bed" and "runs 2.68mm past" in check.message  # at 45 degrees; 5 as it was
 
 
 def test_a_part_that_fits_no_way_up_is_never_sliced(slicer):
-    check = prints(profile=Profile(sections={"fdm": {"build_volume": [9 * mm, 60 * mm, 11 * mm]}}))
-    assert check.code == "print-off-bed" and "runs 15.5mm past" in check.message
+    check = prints(profile=Profile(sections={"fdm": {"build_volume": [9 * mm, 30 * mm, 11 * mm]}}))
+    assert check.code == "print-off-bed" and "runs 5mm past" in check.message
     assert check.measured is None and not slicer.asks
 
 
@@ -172,7 +187,7 @@ def test_without_the_program_the_check_fails_and_says_how_to_get_it(monkeypatch)
     assert check.code == "program-missing" and "apt install prusa-slicer" in check.message
 
 
-@pytest.mark.parametrize("asked, words", [({"supports": "lots"}, "one of 'auto', 'tree', 'none'"), ({"clean": 3}, "faces no support"),
+@pytest.mark.parametrize("asked, words", [({"supports": "lots"}, "one of 'auto', 'tree', 'least', 'none'"), ({"clean": 3}, "faces no support"),
                                           ({"within": 0 * hour}, "a time over 0")])
 def test_what_it_is_told_is_checked(asked, words):
     with pytest.raises(ModelError, match=words):

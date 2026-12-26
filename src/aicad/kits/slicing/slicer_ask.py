@@ -24,14 +24,21 @@ MARGIN = 15.0  # mm round the part that its supports may stand in
 STANDS = {"support_object_elevation": "5", "pad_wall_thickness": "2", "pad_wall_height": "0"}  # mm: what lifts a supported resin
 # part off the bed, by the program's own keys and its defaults
 SPENT, OUTSIDE = 0.01, 0.02  # shares: the filament or resin not accounted for, and what is laid as the part outside it
-SUPPORTS = {"auto": "grid", "tree": "organic"}  # `prints_ok(supports=)`: the program's own style, for filament
+PLAIN = {"support_material_style": "grid"}
+TREE = {"support_material_style": "organic"}
+# trees with no flat table on top, whose thin tips alone touch the part: the share of the underside they are drawn over, fewest first
+TIPS = tuple((f"trees, their tips over {share}%", {**TREE, "support_material_interface_layers": 0, "support_tree_top_rate": f"{share}%"})
+             for share in (5, 10, 15))
+USUAL = (("the slicer's usual", PLAIN),)
+# `prints_ok(supports=)`: what filament is held by: of each row the first that holds it, and of those the one that touches it least
+SUPPORTS = {"none": ((("none", {}),),), "auto": (USUAL,), "tree": ((("trees", TREE),),), "least": (TIPS, USUAL)}
 
 
 @dataclass(frozen=True, eq=False)
 class SliceAsk:
     """One part to slice, the way it prints: `mesh`, its triangles (n, 3, 3), standing at height 0 round the origin; `sections`, a
-    function of a list of heights to the part's own section at each; `config`, `resin` or filament; `supports`, "auto", "tree" or
-    "none"; `overhang`, the degrees from upright past which filament is supported; `rules`."""
+    function of a list of heights to the part's own section at each; `config`, `resin` or filament; `supports`, a name of `SUPPORTS`;
+    `overhang`, the degrees from upright past which it is held up; `rules`."""
 
     mesh: np.ndarray
     sections: Callable
@@ -53,22 +60,26 @@ class SliceAsk:
     @property
     def over(self) -> float:
         """How far (mm) the part itself, in the middle of the bed, runs past what the printer reaches; 0 where it fits."""
+        return max(self.past(self.size), 0.0)
+
+    def past(self, size) -> float:
+        """`over` of a part of that `size` (x, y, z), below 0 by the room left where it fits."""
         room = []
         for low, high, middle, screen in zip(*self.config.bed, self.config.middle, ("display_width", "display_height")):
             ends = [middle - low, high - middle]
             if self.resin and screen in self.config.keys:  # a bed's corner need not be its screen's
                 ends += [middle, float(self.config.keys[screen]) - middle]
             room.append(min(ends))
-        x, y, z = self.size
-        return float(max(x / 2 - room[0], y / 2 - room[1], self.lift + z - self.config.height, 0.0))
+        x, y, z = size
+        return float(max(x / 2 - room[0], y / 2 - room[1], self.lift + z - self.config.height))
 
 
 @dataclass(frozen=True, eq=False)
 class SlicedPart:
-    """A part sliced: the file's `data` and `suffix` (empty for a part that doesn't fit, which is not sliced); what was `found` in it; the `seconds` and `filament` or resin it takes (mm³), and
-    how much of that is its supports; `off_bed` (mm), how far it and its supports run past what the printer reaches; `cut_off`, whether a
-    resin print is cut off at its screen's edge; `bridged`, whether the
-    supports leave the gaps the slicer trusts filament to span; the program's `inputs`."""
+    """A part sliced: the file's `data` and `suffix` (empty for a part that doesn't fit, which is not sliced);
+    what was `found` in it; the `seconds` it takes; how much it lays (`solid`, mm³), and how much of that is its `support`; `off_bed`
+    (mm), how far it and its supports run past what the printer reaches; `cut_off`, whether a resin print is cut off at its screen's
+    edge; `held`, by what; the program's `inputs`."""
 
     data: bytes
     suffix: str
@@ -78,7 +89,7 @@ class SlicedPart:
     support: float
     off_bed: float
     cut_off: bool
-    bridged: bool
+    held: str
     inputs: tuple = ()
 
 
@@ -89,16 +100,19 @@ def stl_of(mesh: np.ndarray) -> bytes:
     return b"aicad".ljust(80) + np.uint32(len(mesh)).tobytes() + rows.tobytes()
 
 
-def _keys(ask: SliceAsk, bridged: bool) -> dict:
-    if ask.resin:
-        on = int(ask.supports != "none")
-        return {"supports_enable": on, "pad_enable": on, "support_tree_type": "branching" if ask.supports == "tree" else "default",
-                "pad_around_object": 0,
-                "branchingsupport_object_elevation": ask.config.keys.get("support_object_elevation", STANDS["support_object_elevation"])}
+def _resin_keys(ask: SliceAsk) -> dict:
+    """How many points hold a resin part, and how thick they are, stay its profile's own: too few and it is torn off in the vat, which
+    nothing here can read."""
+    on = int(ask.supports != "none")
+    return {"supports_enable": on, "pad_enable": on, "support_tree_type": "branching" if ask.supports in ("tree", "least") else "default",
+            "pad_around_object": 0,
+            "branchingsupport_object_elevation": ask.config.keys.get("support_object_elevation", STANDS["support_object_elevation"])}
+
+
+def _keys(ask: SliceAsk, bridged: bool, style: dict) -> dict:
     # the program counts an overhang from level, and leaves alone what is as steep as its threshold
     return {"support_material": int(ask.supports != "none"), "support_material_auto": 1, "support_material_buildplate_only": 0,
-            "support_material_threshold": round(90 - ask.overhang), "support_material_style": SUPPORTS.get(ask.supports, "grid"),
-            "dont_support_bridges": int(bridged), "raft_layers": 0}
+            "support_material_threshold": round(90 - ask.overhang), "dont_support_bridges": int(bridged), "raft_layers": 0, **style}
 
 
 def _run(run: ProgramRun, ask: SliceAsk, config: PrinterConfig, suffix: str) -> bytes:
@@ -130,7 +144,7 @@ def _read(ask: SliceAsk, layers, tops, thick: float, lift: float) -> LaidFound:
     return read_laid(layers, section_at, _grid(ask), ask.rules, tall, lift)
 
 
-def _filament(ask: SliceAsk, data: bytes, bridged: bool) -> tuple:
+def _filament(ask: SliceAsk, data: bytes, held: str) -> tuple:
     read = read_gcode(data.decode("utf-8", "replace"), float(ask.config.keys.get("filament_diameter", "1.75").split(",")[0]))
     x, y = ask.config.middle
     tops = [high - layer.thick / 2 for high, layer in read.heights.items()]
@@ -141,7 +155,7 @@ def _filament(ask: SliceAsk, data: bytes, bridged: bool) -> tuple:
     spent = abs(read.filament - read.said) / max(read.said, 1e-9)
     signs = (Settled("the share of the filament its moves don't account for:", spent, SPENT),
              Settled("the share laid as the part outside of it:", found.past.much / max(read.part, 1e-9), OUTSIDE))
-    return SlicedPart(data, "gcode", found, read.seconds, read.part + read.support, read.support, float(off), False, bridged), signs
+    return SlicedPart(data, "gcode", found, read.seconds, read.part + read.support, read.support, float(off), False, held), signs
 
 
 def _resin(ask: SliceAsk, data: bytes) -> tuple:
@@ -157,22 +171,36 @@ def _resin(ask: SliceAsk, data: bytes) -> tuple:
              Settled("mm of the part above its last layer:",
                     max(lift + float(ask.size[2]) - len(read.names) * read.layer, 0.0), read.layer))
     return SlicedPart(data, "sl1", found, read.seconds, cured, max(cured - found.part, 0.0) if ask.supports != "none" else 0.0,
-                      float(off), cut, False), signs
+                      float(off), cut, "none" if ask.supports == "none" else "pillars"), signs
+
+
+def _first_held(run: ProgramRun, ask: SliceAsk, row: tuple) -> tuple:
+    """`(whether it leaves nothing in the air, the part sliced, its signs)` for the first of the `row` that does, else its last. A gap
+    the slicer trusts filament to span, and `rules.reach` does not, gets supports too."""
+    for held, style in row:
+        for bridged in (True, False):
+            part, signs = _filament(ask, _run(run, ask, ask.config.but(**_keys(ask, bridged, style)), "gcode"), held)
+            holds = part.found.reaching.at is None and part.found.adrift.at is None
+            if holds or ask.supports == "none":
+                return holds, part, signs
+    return holds, part, signs
+
+
+def _held(run: ProgramRun, ask: SliceAsk) -> tuple:
+    """A filament part sliced on its supports, and its signs."""
+    _, part, signs = min((_first_held(run, ask, row) for row in SUPPORTS[ask.supports]), key=lambda got: (not got[0], got[1].found.touch))
+    return part, signs
 
 
 def sliced(ask: SliceAsk, timeout: float = 1800.0) -> SlicedPart:
-    """`ask`'s part sliced and read back. A gap the slicer trusts filament to span, and `rules.reach` does not, gets supports."""
+    """`ask`'s part sliced and read back."""
     if ask.over > PLAY:
-        return SlicedPart(b"", "", LaidFound(), 0.0, 0.0, 0.0, ask.over, False, False)
+        return SlicedPart(b"", "", LaidFound(), 0.0, 0.0, 0.0, ask.over, False, "none")
 
     def work(run: ProgramRun) -> Answer:
         if ask.resin:  # read in PrusaSlicer's own form, whatever its printer takes
-            got = _resin(ask, _run(run, ask, ask.config.but(**_keys(ask, False), sla_archive_format="SL1"), "sl1"))
-        else:
-            got = _filament(ask, _run(run, ask, ask.config.but(**_keys(ask, True)), "gcode"), True)
-            if ask.supports != "none" and got[0].found.reaching.at is not None:
-                got = _filament(ask, _run(run, ask, ask.config.but(**_keys(ask, False)), "gcode"), False)
-        return Answer(*got)
+            return Answer(*_resin(ask, _run(run, ask, ask.config.but(**_resin_keys(ask), sla_archive_format="SL1"), "sl1")))
+        return Answer(*_held(run, ask))
     answer = PRUSASLICER.ask(work, timeout=timeout)
     return dataclasses.replace(answer.value, inputs=answer.inputs)
 
@@ -185,9 +213,9 @@ def printer_file(ask: SliceAsk, part: SlicedPart, timeout: float = 1800.0) -> tu
         return part.data, part.suffix
 
     def work(run: ProgramRun) -> Answer:
-        data = _run(run, ask, ask.config.but(**_keys(ask, False)), form)
+        data = _run(run, ask, ask.config.but(**_resin_keys(ask)), form)
         return Answer((data, form), (Settled("empty files:", float(not data), 0.0),))
     return PRUSASLICER.ask(work, timeout=timeout).value
 
 
-__all__ = ["PLAY", "PRUSASLICER", "SliceAsk", "SlicedPart", "printer_file", "sliced", "stl_of"]
+__all__ = ["PLAY", "PRUSASLICER", "SUPPORTS", "SliceAsk", "SlicedPart", "printer_file", "sliced", "stl_of"]

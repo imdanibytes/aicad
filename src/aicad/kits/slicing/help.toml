@@ -5,5 +5,5 @@ prefix = "slicing"
 [[topic]]
 name = "slicing"
 page = "aicad.kits.slicing.slicing_help:slicing_text"
-summary = "3D printing's last step, by PrusaSlicer: supports, print time, material, which way up, the file for the printer (slicing.prints_ok)"
+summary = "3D printing's last step, by PrusaSlicer: supports, print time, material, which way up, the file for the printer (slicing.prints_ok, slicing.least_touching_ok)"
 resource = "a printed part sliced for its printer: supports, time, material, which way up, the printer's file (the text of aicad help slicing)"

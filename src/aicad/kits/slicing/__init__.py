@@ -12,7 +12,7 @@ passes. Filament (`"fdm"`) and resin (`"sla"`) prints; a sintered part needs no 
 Pure Python: the kernel side is `aicad.kits.slicing.kernel`."""
 from aicad.analysis.kits import Code
 from aicad.kit import Kit, register
-from aicad.kits.slicing.prints_ok import PrintsOk, prints_ok
+from aicad.kits.slicing.prints_ok import LeastTouchingOk, PrintsOk, least_touching_ok, prints_ok
 from aicad.kits.slicing.slicer_ask import PRUSASLICER
 from aicad.kits.slicing.slicing_settings import SETTINGS
 
@@ -26,7 +26,8 @@ KIT = register(Kit(
            Code("print-in-air", "slicing.prints_ok: a layer starts on nothing, or runs too far out over nothing", analysis_only=False),
            Code("print-off-bed", "slicing.prints_ok: the print runs past what its printer reaches", analysis_only=False),
            Code("print-supports", "slicing.prints_ok: a support touches a face that must be clean, or no tool gets to it", analysis_only=False),
-           Code("print-slow", "slicing.prints_ok: the print takes longer than it may", analysis_only=False)),
+           Code("print-slow", "slicing.prints_ok: the print takes longer than it may", analysis_only=False),
+           Code("print-way", "slicing.least_touching_ok: supports touch the part clearly less another way up", analysis_only=False)),
     packs=(_FILES,), exports=(("sliced", f"{_FILES}:export_sliced"),), programs=(PRUSASLICER,)))
 
-__all__ = ["KIT", "PrintsOk", "prints_ok"]
+__all__ = ["KIT", "LeastTouchingOk", "PrintsOk", "least_touching_ok", "prints_ok"]

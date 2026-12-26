@@ -17,8 +17,8 @@ NOTHING, PART, SUPPORT = 0, 1, 2  # what a cell's topmost layer so far is
 
 @dataclass(frozen=True)
 class PrintRules:
-    """What a print is held to (mm): `wide`, the band inside an outline that must be laid (0: all of the section); `near`, how
-    far off a cell may lie along either axis; `gap`, the air left between a support and what it holds; `reach`, how far a layer may run from what
+    """What a print is held to (mm): `wide`, the band inside an outline that must be laid (0: all of the section); `near`, how far off a
+    cell may lie along either axis; `gap`, the air left between a support and what it holds; `reach`, how far a layer may run from what
     holds it; `tool`, the width of what the supports are taken off with."""
 
     wide: float
@@ -45,18 +45,25 @@ class Fault:
 @dataclass(eq=False)
 class LaidFound:
     """What `read_laid` found: `missing` (mm³ of the part not laid), `past` (mm³ laid as the part outside it), `adrift` (mm² laid
-    on nothing), `reaching` (mm out from what holds it), `stuck` (mm³ of support no tool gets to); `touches` (n, 3), the
-    middles of the part's cells a support holds or stands on, each `cell` mm² of it; the part's and its supports' volume (mm³)."""
+    on nothing), `reaching` (mm out from what holds it, where that is too far), `hangs` (mm: the farthest out anywhere), `stuck` (mm³ of
+    support no tool gets to); `touches` (n, 3), the middles of the part's cells a support holds or stands on, each `cell` mm² of it; the
+    part's and its supports' volume (mm³)."""
 
     missing: Fault = field(default_factory=Fault)
     past: Fault = field(default_factory=Fault)
     adrift: Fault = field(default_factory=Fault)
     reaching: Fault = field(default_factory=Fault)
     stuck: Fault = field(default_factory=Fault)
+    hangs: float = 0.0
     touches: np.ndarray = field(default_factory=lambda: np.zeros((0, 3)))
     cell: float = 0.0
     part: float = 0.0
     support: float = 0.0
+
+    @property
+    def touch(self) -> float:
+        """How much of the part supports touch (mm²)."""
+        return len(self.touches) * self.cell
 
 
 def grown(cells: np.ndarray, far: float) -> np.ndarray:
@@ -104,15 +111,15 @@ def read_laid(layers, section_at, grid: CellGrid, rules: PrintRules, tall: float
     `section_at(z)` gives its section, a shapely region, `z` over its bottom. A place found is `(x, y, z over its bottom)`."""
     found, own, cell = LaidFound(cell=grid.size**2), SectionCells(grid, rules), grid.size**2
     top, kind = np.full((grid.ny, grid.nx), -np.inf), np.zeros((grid.ny, grid.nx), np.uint8)
-    blocks, touches, whole = SupportBlocks(grid, rules), [], 0.0
+    blocks, touches, whole, before = SupportBlocks(grid, rules), [], 0.0, grid.empty
     for laid in layers:
         low, high = laid.low - lift, laid.high - lift
         own.turn_to(section_at((low + high) / 2))
         part, support = _told_apart(laid, own)
         thick = high - low
         if part.any():
-            _left_out(found, section_at, whole, low, thick, grid)
-            _against(found, own, part, laid.support is None, thick, high, grid)
+            _left_out(found, section_at, whole, low, thick, grid, rules.near)
+            before = _against(found, own, part, laid.support is None, thick, high, grid, before)
             whole = high
         both, floor = part | support, laid.low <= 1e-6
         if not floor and both.any():
@@ -126,19 +133,24 @@ def read_laid(layers, section_at, grid: CellGrid, rules: PrintRules, tall: float
         found.part += part.sum() * cell * thick
         found.support += support.sum() * cell * thick
         blocks.add(low, high, own.inside, support)
-    _left_out(found, section_at, whole, tall, 2 * rules.near, grid)
+    _left_out(found, section_at, whole, tall, 2 * rules.near, grid, rules.near)
     if touches:
         found.touches = np.concatenate(touches)
     blocks.read(found.stuck)
     return found
 
 
-def _left_out(found, section_at, low: float, high: float, thick: float, grid) -> None:
-    """The part between `low` and `high`, where no layer lays any of it, unless that is less than half a layer."""
+def _left_out(found, section_at, low: float, high: float, thick: float, grid, near: float) -> None:
+    """The part between `low` and `high`, where no layer lays any of it, unless that is less than half a layer, or about one of an edge
+    thinning out to nothing."""
     section = section_at((low + high) / 2) if high > low + thick / 2 else None
-    if section is not None and not section.is_empty:
-        area, at = _largest(grid.filled(section), grid, high) if grid.filled(section).any() else (section.area, (*section.centroid.coords[0], high))
-        found.missing.add(section.area * (high - low), area, at)
+    if section is None or section.is_empty:
+        return
+    cells = grid.filled(section)
+    if high < low + 1.5 * thick and not shrunk(cells, near / grid.size).any():
+        return
+    area, at = _largest(cells, grid, high) if cells.any() else (section.area, (*section.centroid.coords[0], high))
+    found.missing.add(section.area * (high - low), area, at)
 
 
 def _told_apart(laid: LaidLayer, own: SectionCells) -> tuple:
@@ -147,16 +159,18 @@ def _told_apart(laid: LaidLayer, own: SectionCells) -> tuple:
     return laid.part & own.loose, laid.part & ~own.loose  # a resin's supports are what is not the part
 
 
-def _against(found, own, part, by_place: bool, thick, z, grid) -> None:
-    """The layer against the part's section: what of it is not laid, and what is laid outside it."""
+def _against(found, own, part, by_place: bool, thick, z, grid, before) -> np.ndarray:
+    """The layer against the part's section: what is laid outside it, and what of it is not laid, here nor in the layer under it
+    (`before`, what that one missed), as a slope's edge thins out to nothing within one layer. What this one misses."""
     missing = own.band & ~part
     if missing.any():
         missing &= ~grown(part, own.rules.near / grid.size)
     past = np.zeros_like(part) if by_place else part & ~own.loose
-    for fault, cells in ((found.missing, missing), (found.past, past)):
+    for fault, cells in ((found.missing, missing & before), (found.past, past)):
         if cells.any():
             area, at = _largest(cells, grid, z)
             fault.add(cells.sum() * grid.size**2 * thick, area, at)
+    return missing
 
 
 def _in_the_air(found, both, part, held, z, rules, grid) -> None:
@@ -172,9 +186,10 @@ def _in_the_air(found, both, part, held, z, rules, grid) -> None:
         found.adrift.add(adrift.sum() * grid.size**2, area, at)
     held = held & both
     out = part & ~held & ~adrift
-    if out.any() and (out & ~grown(held, 0.7 * rules.reach / grid.size)).any():
+    if out.any() and (out & ~grown(held, 0.7 * found.hangs / grid.size)).any():
         far = ndimage.distance_transform_edt(~held) * out * grid.size
         j, i = np.unravel_index(int(far.argmax()), far.shape)
+        found.hangs = max(found.hangs, float(far[j, i]))
         if far[j, i] > max(rules.reach, found.reaching.worst):
             x, y = grid.centres(j, i)
             found.reaching.add(0.0, float(far[j, i]), (float(x), float(y), z))

@@ -74,7 +74,9 @@ Rules in `resources/decisions.md`; the numbers in `resources/numbers.md`.
    prints (`--views along-y` looks down on a part printed along +y, as the
    nozzle sees it) and through each hole that matters (`--section`). Where
    PrusaSlicer is installed, `slicing.prints_ok(self)` slices it, supports
-   and all, and reads the file back (`aicad help slicing`).
+   and all, and reads the file back; `supports="least"` and
+   `slicing.least_touching_ok(self)` keep the supports easy to pull off
+   (`aicad help slicing`).
 
 ## Sounds like
 

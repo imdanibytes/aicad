@@ -55,8 +55,8 @@ def test_a_layer_that_starts_on_nothing_is_found():
 @pytest.mark.parametrize("left, where", [(shapely.box(3, -5, 5, 5), 3.5), (shapely.box(-5, -5, -3, 5), -4.5)])
 def test_a_piece_the_file_leaves_out_is_found(left, where):
     found = read(lambda z: props(z) if z > 4 else {**props(z), IN: LEG.difference(left)})
-    # the band along the outline, as inside it lies infill, less what is near what is laid
-    assert found.missing.much == pytest.approx((0.8 * 10 + 2 * 0.8 * (2 - 0.8 - 0.3)) * 4, rel=0.05)
+    # the band along the outline, as inside it lies infill, less what is near what is laid, and its first layer
+    assert found.missing.much == pytest.approx((0.8 * 10 + 2 * 0.8 * (2 - 0.8 - 0.3)) * 3.8, rel=0.05)
     assert found.missing.at[0] == pytest.approx(where, abs=1.5)
 
 

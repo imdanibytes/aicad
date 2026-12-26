@@ -70,7 +70,7 @@ def test_a_wall_too_thin_is_left_out_and_the_slicer_does_not_say():
 
 
 @pytest.mark.parametrize("kind", [{}, {"process": "sla", "material": "resin_tough"}])
-@pytest.mark.parametrize("size, past", [((30, 30, 30), 5), ((60, 60, 8), 4)])
+@pytest.mark.parametrize("size, past", [((30, 30, 30), 2.678), ((60, 60, 8), 4)])
 def test_a_part_larger_than_the_printer_is_told_by_how_much(kind, size, past):
     room = [v * mm for v in size]
     printing, _ = printed(Tee, "none", Profile(sections={"fdm": {"build_volume": room}, "sla": {"build_volume": room}}), **kind)
@@ -87,9 +87,46 @@ def test_a_part_that_fits_whose_resin_supports_do_not_is_no_pass():
 
 def test_a_part_too_long_for_the_bed_is_told_to_stand_on_its_end():
     part = type("Tee", (Tee,), {"checks": lambda self: [slicing.prints_ok(self)]})
-    room = Profile(sections={"fdm": {"build_volume": [30 * mm, 30 * mm, 60 * mm]}})
+    room = Profile(sections={"fdm": {"build_volume": [28 * mm, 28 * mm, 60 * mm]}})
     [check] = build(part(), profile=room, level="heavy", only=["slicing.prints_ok(tee)"]).checks
     assert check.code == "print-off-bed" and re.search(r"print_direction = \(-?1, 0, 0\)", check.message), check.message
+
+
+def test_a_part_too_long_for_the_bed_is_laid_across_it():
+    """On its side the tee needs no supports, and its 40mm top fits a 30mm bed from corner to corner."""
+    room = Profile(sections={"fdm": {"build_volume": [30 * mm, 30 * mm, 60 * mm]}})
+    printing, _ = printed(Tee, profile=room, print_direction=(0, 1, 0))
+    found = printing.part.found
+    assert printing.degrees in (45, 135) and "deg on the bed to fit" in printing.said()
+    assert printing.part.off_bed == 0 and found.missing.much < 0.1 and not printing.touched
+
+
+def test_the_least_supports_touch_far_less_and_still_hold():
+    mk4 = Profile(sections={"slicing": {"printer": "Original Prusa MK4 0.4 nozzle", "filament": "Prusament PETG @PG"}})
+    usual, least = (printed(Tee, how, mk4, material="petg")[0].part for how in ("auto", "least"))
+    assert least.held.startswith("trees") and least.found.touch < usual.found.touch / 4
+    assert least.found.reaching.at is None and least.found.adrift.much == 0
+
+
+def test_the_least_supports_are_the_usual_ones_where_those_touch_less():
+    """On a plain printer the slicer holds the tee's arms by their rims alone, and spans the rest."""
+    usual, least = (printed(Tee, how)[0].part for how in ("auto", "least"))
+    assert least.held == usual.held and least.found.touch == usual.found.touch
+
+
+@pytest.mark.parametrize("lean", [(0, 1, 1), (1, 2, 3)])
+def test_a_leaning_resin_part_is_laid_whole(lean):
+    """Its edges thin out to nothing within a layer, and that is no part left out."""
+    printing, _ = printed(Tee, "least", process="sla", material="resin_tough", print_direction=lean)
+    assert printing.part.found.missing.worst < 0.2, printing.part.found.missing
+
+
+def test_the_way_up_supports_touch_least_is_named_and_then_passes():
+    asked = {"checks": lambda self: [slicing.least_touching_ok(self)]}
+    [check] = build(type("Tee", (Tee,), asked)(), level="heavy", only=["slicing.least_touching_ok(tee)"]).checks
+    assert check.code == "print-way" and "no support touches it" in check.message, check.message
+    [check] = build(type("Tee", (Tee,), {**asked, "print_direction": (0, 0, -1)})(), level="heavy", only=["slicing.least_touching_ok(tee)"]).checks
+    assert check.passed and "no support touches it" in check.message, check.message
 
 
 def test_a_real_printer_s_own_profile():

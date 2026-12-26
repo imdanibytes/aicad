@@ -65,11 +65,12 @@ error line (`aicad.kits.machining.cnc_rules`).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from aicad import materials as registry
 from aicad.materials import Material, Value
 from aicad.core.graph import Node
+from aicad.core.sources import Factor
 from aicad.core.units import Quantity, is_number
 from aicad.core.vec import cross as _cross, dot as _dot, face_axes, unit as _unit
 from aicad.errors import AicadError, _plain
@@ -688,6 +689,20 @@ def mechanical_of(part, profile):
     return name, material(name, process_of(part, profile, strict=False).value if len(printed) > 1 else None, project)
 
 
+def stated_of(part, profile):
+    """`mechanical_of`'s `(name, data)`, or, of a project's own material with a modulus and a yield_strength, a `Metal` of
+    those: they hold to its `max_service_temp`, and where it gives none, to the 25°C they are taken at."""
+    from aicad.strength.data import ROOM_TEMP, UNHEATED, metal_figures
+
+    name, data = mechanical_of(part, profile)
+    if data is None and isinstance(name, str):
+        project = project_materials(profile)
+        data = metal_figures(name, name, project)
+        if data is not None and registry.value(name, "max_service_temp", project=project) is None:
+            data = replace(data, limit=Factor(ROOM_TEMP, UNHEATED))
+    return name, data
+
+
 def mechanical_at(part, profile):
     """`mechanical_of`'s `(name, data)` at `part`'s declared `service_temp`: for code that runs before a run's
     analyses solve (a build, a kit's `checks()`). A measurer reads `analysis.kernel.backbone_reader.material_at`,
@@ -835,12 +850,8 @@ def strengths_of(part, profile) -> tuple:
     one; a material's own `compressive_strength`, where given (the project's `[materials.<name>]`), is its compression;
     each at the part's declared `service_temp`.
     A material with no strength data is `grow-process`, naming the keys that give it."""
-    from aicad.strength.data import metal_figures
-
-    name, data = mechanical_of(part, profile)
+    name, data = stated_of(part, profile)
     own = material_value(part, profile, "compressive_strength")
-    if data is None and isinstance(name, str):  # a project's own material (family `project`): its own E and yield
-        data = metal_figures(name, name, project_materials(profile))
     if data is None:
         raise _grow_refused(
             f"{part.path} is grown, but its material {_shown(name)} has no stiffness or strength to lay it out with: "

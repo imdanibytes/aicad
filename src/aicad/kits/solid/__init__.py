@@ -42,6 +42,8 @@ class StrongOk(Joined, Declaration):
     margin: float = 1.5
     endurance: Quantity | None = None
     surface: str | None = None
+    between: tuple = ()
+    short: tuple = ()
     across_cases = True
     typical_seconds = 200.0
 
@@ -49,10 +51,17 @@ class StrongOk(Joined, Declaration):
         return f"solid.strong_ok({', '.join(p.name for p in self.parts)})"
 
 
+def _named(name: str, groups: tuple, line) -> tuple:
+    if not all(isinstance(n, str) for group in groups for n in group):
+        raise ModelError(f"solid.strong_ok({name}=) names sims by the names they are given", code="bad-check-args", source=line)
+    return groups
+
+
 def strong_ok(*parts, moves_with=None, held=(), mirrors=(), slides=(), preload=None, margin=1.5, friction=0.15, as_one=(), gripped=(),
-              endurance=None, surface=None, name: str | None = None, runs_at: str | None = None) -> StrongOk:
+              endurance=None, surface=None, between=(), short=(), name: str | None = None, runs_at: str | None = None) -> StrongOk:
     """Each of `parts` (parts that touch or are screwed together, the screws among them) keeps its highest von Mises stress
-    under its yield by `margin`, in every settled state of this assembly's `sims()`. `moves_with`: the `mech.Linkage` they
+    under what it bears by `margin`, in every state of this assembly's `sims()`: a metal its yield, a print its strength along
+    and across its layers, by aicad's safety factor too; at the part's temperature, and none hotter than its figures hold. `moves_with`: the `mech.Linkage` they
     move with as one link; else `held`: the face ports they are held fast by. `mirrors`: a face port on each plane the whole
     is alike across, where only a piece of it is drawn, with its share of the loads: all that lies on the plane stays on it.
     `slides`: face ports that move only straight out of themselves, as an end held round in a ring that is pressed.
@@ -64,15 +73,26 @@ def strong_ok(*parts, moves_with=None, held=(), mirrors=(), slides=(), preload=N
     sim's states is held by the same `margin` to what the parts bear reversed without end, where one of these says it:
     `surface`, how they are finished ("ground", "machined", "hot_rolled", "as_forged"), which lowers their material's
     `endurance_strength`; or `endurance`, a figure for the parts as finished (`250 * MPa`), shot peened or tested. A screw's
-    own is known."""
+    own is known. `between`: groups of sims the parts go from one to the other of and back without end (`[("up", "down")]`),
+    whose states are read as one sim's are. `short`: the sims whose loads are soon gone, which a print bears more of than
+    ones that stay. A swing that could matter and was not read warns `fatigue-unread`, and parts that hold each other
+    `as_one` or `gripped` warn `joint-unread`: nothing here judges the glue, the weld or the grip."""
     line = caller_source()
     asked = joined_parts("solid.strong_ok", parts, moves_with, held, preload, friction, as_one, gripped, line, mirrors, slides)
     endurance = None if endurance is None else require(endurance, "stress", "solid.strong_ok endurance", line)
     if surface is not None and (surface not in SURFACES or endurance is not None):
         raise ModelError(f"solid.strong_ok(surface=) is one of {', '.join(SURFACES)}, given without endurance=, which "
                          f"counts the surface already; got {value_text(surface)}", code="bad-check-args", source=line)
+    between = _named("between", tuple(tuple(g) if isinstance(g, (list, tuple)) else (g,) for g in between), line)
+    if not all(len(group) > 1 for group in between):
+        raise ModelError("solid.strong_ok(between=) is groups of two sims or more, by name: between=[(\"up\", \"down\")]",
+                         code="bad-check-args", source=line)
+    [short] = _named("short", (tuple(short) if isinstance(short, (list, tuple)) else (short,),), line)
+    if between and endurance is None and surface is None:
+        raise ModelError("solid.strong_ok(between=) needs how the parts are finished, surface=\"machined\", or endurance=, what "
+                         "they bear reversed without end", code="bad-check-args", source=line)
     return moved(StrongOk(**asked, margin=number("solid.strong_ok", margin, "margin", 1.0, line), endurance=endurance,
-                          surface=surface, name=name, source=line, function="solid.strong_ok"), runs_at)
+                          surface=surface, between=between, short=short, name=name, source=line, function="solid.strong_ok"), runs_at)
 
 
 KIT = register(Kit(
@@ -97,7 +117,10 @@ KIT = register(Kit(
     readers=(Reader("solid.strong_ok", ("pressure[port]", "force[port]", "temperature[part]", "turn[linkage]",
                                         "travel[linkage]", "speed[linkage]", "travel_speed[linkage]"),
                     "every sim's loads on the parts, from which it solves their stress"),),
-    codes=(Code("over-stressed", "solid.strong_ok: a part's highest stress is over its yield less the margin"),
+    codes=(Code("over-stressed", "solid.strong_ok: a part's highest stress is over what it bears less the margin"),
+           Code("fatigue-unread", "solid.strong_ok: a pass whose stress would break a part in time if it came and went between two "
+                                  "states without end, and nothing says how the parts are finished or that they do"),
+           Code("joint-unread", "solid.strong_ok: a pass that takes as given what holds its as_one= or gripped= parts together"),
            Code("stress-unresolved", "solid.strong_ok: a stress that decides the check grows as the mesh gets finer (a "
                                      "sharp inside corner): it has no value to hold to a limit"),
            Code("not-solved", "solid.strong_ok: a part could not be meshed, or the solve did not settle")),

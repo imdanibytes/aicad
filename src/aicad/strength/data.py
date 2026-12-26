@@ -122,6 +122,9 @@ LIMIT_SOURCE = Source("aicad", "a metal with no max_service_temp of its own", "t
                       note=f"assumed: its room figures hold to {METAL_LIMIT:g}°C; give the material a "
                            f"max_service_temp to use it hotter")
 
+UNHEATED = Source("aicad", "a project's own material with no max_service_temp", "typical",
+                  note="assumed: nothing says how it stands heat; give its max_service_temp in project.toml")
+
 
 @dataclass(frozen=True)
 class Heat:

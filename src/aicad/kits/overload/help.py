@@ -31,7 +31,7 @@ _LINES = (
     "to matter, or one at a sharp inside corner (strain-unresolved: draw its fillet).",
     "",
     "Not read: several parts pressing on each other, a part that moves with a linkage, tearing, impact, creep, repeated",
-    "yielding, a metal that softens as it warms. The strain at the edge of a held face is left out, as solid.strong_ok does.",
+    "yielding, a metal that softens as it warms: one over its max_service_temp fails, and a print is refused. The strain at the edge of a held face is left out, as solid.strong_ok does.",
     "Heavy alone: aicad build --level heavy.",
 )
 

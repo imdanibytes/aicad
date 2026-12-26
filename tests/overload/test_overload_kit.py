@@ -6,7 +6,7 @@ import shutil
 import numpy as np
 import pytest
 
-from aicad import Assembly, Box, MPa, N, Part, Sim, build, given, mm
+from aicad import Assembly, Box, MPa, N, Part, Sim, build, degC, given, mm
 from aicad.analysis.program import Answer, ProgramError, Settled
 from aicad.checks import Input
 from aicad.core.graph import ModelError
@@ -143,3 +143,16 @@ def test_what_it_is_told_is_checked():
 def test_a_part_nothing_loads_is_told_so():
     check = holds(sims=lambda self: ())
     assert not check.passed and "say what pushes on it" in check.message
+
+
+@pytest.mark.parametrize("arm, code, words", [({"material": "aluminium_6061"}, "over-strained", "no strength at"),
+                                              ({"material": "pla", "process": "fdm"}, "bad-check-args", "printed")])
+def test_a_metal_too_hot_for_its_figures_and_a_print_are_never_passed(arm, code, words):
+    class Hot(Rig):
+        Arm = type("Arm", (Arm,), arm)
+
+        def sims(self):
+            yield Sim("hot", given(self.arm.tip, force=(0 * N, 0 * N, -1 * N)), given(self.arm, temperature=300 * degC))
+
+    [check] = build(Hot(), level="heavy", only=["holds"]).checks
+    assert check.code == code and words in check.message, check.message

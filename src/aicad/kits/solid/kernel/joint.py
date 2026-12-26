@@ -29,10 +29,13 @@ from aicad.kernel.history import shapes_of
 from aicad.kernel.mass import grams_per_cm3
 from aicad.kernel.nondestructive import nd_cut
 from aicad.materials import value
+from aicad.strength.data import Heated, Printed, core_stiffness, infill_strength
 from aicad.kits.solid.asked import FIRST
+from aicad.kits.solid.bears import least_endurance
 from aicad.kits.solid.peaks import CORNER
 from aicad.traits import has
-from aicad.process import material_of, project_materials
+from aicad.process import (is_printed, material_of, mechanical_of, print_direction_of, printer_settings, process_of, processes, project_materials,
+                           stated_of)
 
 NEEDS = ("modulus", "yield_strength")
 POISSON = 0.3  # where a material gives none: a metal's, 0.27 to 0.34
@@ -40,12 +43,16 @@ POISSON = 0.3  # where a material gives none: a metal's, 0.27 to 0.34
 
 @dataclass(eq=False)
 class SolidBody:
-    """One body: `name`, `shape` (one solid, in the holding assembly's frame), `e` and `limit` (its yield) in MPa, `nu`,
+    """One body: `name`, `shape` (one solid, in the holding assembly's frame), `e` and `limit` in MPa (its yield, or
+    what a print bears along its layers, both at room temperature), `nu`,
     `expansion` (1/K, or None), `density` in tonne/mm³, `faces` each face's name by number, `corners` its sharp inside
     corners `(points (k, 3), (face, face))`, `wall` its mean thickness (mm); `assumed` what was not given; `endurance` and
     `ultimate` (MPa, or None) what its stress may swing by without end, and its strength; `made` its part's mesh
     (`PartMesh`; None: a body that is no part's own) and `into` the `(turn, shift)` from that part's axes to this frame;
-    `fine` points `(x, y, z, size)` round which every mesh of it is as fine as `size` times its `share`."""
+    `fine` points `(x, y, z, size)` round which every mesh of it is as fine as `size` times its `share`; `data` its
+    material's figures (`aicad.strength.data`), which know its heat; `layers`, of a print, `(the unit way they stack, the
+    share of `limit` it bears across them)`; `least_endurance` what stands for `endurance` where it is None
+    (`bears.least_endurance`)."""
 
     name: str
     shape: object
@@ -64,6 +71,13 @@ class SolidBody:
     made: object = None
     into: tuple = ()
     fine: tuple = ()
+    data: Heated | None = None
+    layers: tuple = ()
+    least_endurance: float = np.inf
+
+    def at(self, data: Heated) -> "SolidBody":
+        """It as stiff and as strong as its material's figures are at a temperature (`SolidCase.data`)."""
+        return replace(self, e=self.e * data.e.value / self.data.e.value, limit=self.limit * data.k_temp.value, data=data)
 
     def meshed(self, points: tuple = (), share: float = 1.0, gridded: float = 0.0) -> TetMesh:
         """Its mesh in the frame of `shape`, finer at `points`, its elements at most `share` of the first mesh's: the part's
@@ -143,12 +157,32 @@ def _class_yield(part) -> float | None:
     return int(whole) * 100 * int(share) / 10 if dot and whole.isdigit() and share.isdigit() else None
 
 
-def _figures(built, profile, endurance: float | None) -> dict:
+def _figures(built, profile, endurance: float | None, turn) -> dict:
+    """`SolidBody`'s fields of the material of `built`, whose axes `turn` (3, 3) takes to the body's."""
     part = built.part
     named = material_of(part, profile)
     project = project_materials(profile)
+    process = process_of(part, profile).value
+    _, data = stated_of(part, profile)
     got = {p: value(named.value, p, project=project) for p in (*NEEDS, "poisson", "ultimate_strength")}
     got = {p: None if v is None else v.number for p, v in got.items()}
+    layers, assumed = (), []
+    if isinstance(data, Printed):
+        fused = processes()[process].extruded
+        infill = printer_settings(profile).infill if fused else 1.0
+        got |= {"modulus": data.e.value * core_stiffness(infill).value,
+                "yield_strength": data.s_xy.value * infill_strength(infill).value}
+        up = np.asarray(turn) @ np.array(print_direction_of(part, profile).value)
+        layers = tuple(map(float, up / np.linalg.norm(up))), min(data.k_across.value, data.z_ratio.value)
+        if infill < 1:
+            assumed.append(f"{part.path} is drawn solid and printed at {infill:.0%} infill ([fdm] infill): stiffness x"
+                           f"{core_stiffness(infill).value:.2g}, strength x{infill_strength(infill).value:.2g} all through it")
+    elif is_printed(process) and mechanical_of(part, profile)[1] is None:
+        if processes()[process].extruded:
+            raise ModelError(f"{part.path}: {named.value} is weaker across its printed layers, and nothing says by how much: give "
+                             f"it k_across, across_strength_ratio, across_modulus_ratio, modulus, ultimate_strength and hdt in "
+                             f"project.toml's [materials.{named.value}]", path=part.path, code="unknown-material", source=part._source)
+        assumed.append(f"{named.value} as strong across its printed layers as along them")
     expansion = material_property("expansion", named.value, profile)
     screw = _class_yield(part)
     got["yield_strength"] = screw or got["yield_strength"]
@@ -164,7 +198,9 @@ def _figures(built, profile, endurance: float | None) -> dict:
             "nu": POISSON if nu is None else nu, "endurance": endurance, "ultimate": got["ultimate_strength"],
             "density": grams_per_cm3(built, profile) * 1e-9,
             "expansion": None if expansion is None else expansion[0],
-            "assumed": () if nu is not None else (f"{named.value}'s Poisson's ratio taken as {POISSON}",)}
+            "data": data, "layers": layers,
+            "least_endurance": least_endurance(named.value, got["yield_strength"])[0],
+            "assumed": (*assumed, *(() if nu is not None else (f"{named.value}'s Poisson's ratio taken as {POISSON}",)))}
 
 
 def read_bodies(node, parts, profile, frame=None, endurance: float | None = None,
@@ -205,9 +241,10 @@ def read_bodies(node, parts, profile, frame=None, endurance: float | None = None
         one = placed[n]
         faces = [""] * len(faces_of(one)) if n in cut or k.body is None else _face_names(k.body)
         thick = wall(one)
+        into = _into(k, turn, shift)
         bodies.append(SolidBody(k.part.path, one, faces=faces, corners=_corners(one, thick * CORNER / 2), wall=thick,
-                                made=None if n in cut else part_mesh(k, (FIRST,)), into=_into(k, turn, shift),
-                                **_figures(k, profile, endurance)))
+                                made=None if n in cut else part_mesh(k, (FIRST,)), into=into,
+                                **_figures(k, profile, endurance, into[0])))
     bolted = []
     for s, screw in drawn:
         mouth = np.array(frame.to_local(s.point))

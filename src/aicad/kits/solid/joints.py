@@ -107,6 +107,14 @@ class ContactPair:
         return ((self.push[:, None] * self.normal * (not self.bonded) + self.drag) * self.area[:, None]).sum(axis=0)
 
 
+    def holds(self) -> tuple:
+        """`(force, moment, area)` the settled meeting carries, in N, N·mm about its middle and mm²."""
+        area = float(self.area.sum())
+        off = self.points - self.area @ self.points / area
+        pull = (self.push[:, None] * self.normal * (not self.bonded) + self.drag) * self.area[:, None]
+        return tuple(float(np.linalg.norm(v.sum(axis=0))) for v in (pull, np.cross(off, pull))) + (area,)
+
+
 def _weighed(values: np.ndarray, by: np.ndarray) -> float:
     total = float(by.sum())
     return float(values @ by) / total if total > 0 else 0.0

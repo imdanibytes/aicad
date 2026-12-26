@@ -55,6 +55,8 @@ class LoadedArm(Assembly):
         self.motor = LoadedMotor()
         joint(self.mount.seat, self.motor.foot)
         limit(self, "first_mode", at_least=1.1 * TOP_SPEED)
+        self.allow("joint-unread", reason="each joint carries the propeller's 15N and at most 2.3N·m, and an M3 pinch screw at "
+                                          "0.5N·m pulls some 550N (F = T / 0.3d)")
 
     def sims(self):
         yield Sim("flat out", given(self.motor.top, force=(0 * N, 0 * N, FLAT_OUT)))

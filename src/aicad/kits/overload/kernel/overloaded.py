@@ -15,7 +15,7 @@ from aicad.core.graph import ModelError
 from aicad.core.units import mm
 from aicad.kernel.measure.base import check_result
 from aicad.kits.overload.ccx_run import OFF, OVER, WORKING, OverloadCase, overloaded
-from aicad.kits.solid.kernel.running import built_of, cases_of, read_joint
+from aicad.kits.solid.kernel.running import DRAWN_AT, built_of, cases_of, read_joint
 from aicad.kits.solid.kernel.study import MORE
 from aicad.kits.solid.peaks import highest, unread
 from aicad.materials import value
@@ -59,6 +59,7 @@ def _furthest(mesh, moved: np.ndarray) -> tuple:
 def _on_a_mesh(asked, case, decl, share: float) -> tuple:
     """`(strain, moves, sets, corners, the program's inputs)` on one mesh, the first three `(value, place)`."""
     [body] = asked.bodies
+    body = body.at(case.data[0])
     mesh = body.meshed(share=share)
     held = np.unique(np.concatenate([mesh.tris[mesh.on(i, (face,))].ravel() for i, face in asked.held]))
     answer = overloaded(OverloadCase(mesh, held, case.loads, body.e, body.nu, decl.curve or ((body.limit, 0.0),),
@@ -88,7 +89,15 @@ def measure_carries(node, decl, call):
     asked = read_joint(node, decl, call.profile, "overload.carries_ok")
     [body] = asked.bodies
     _bears(decl, body, call.profile)
+    if body.layers:
+        raise ModelError(f"{decl.label}: {body.name} is printed, and how a print yields across its layers is not known: hold it "
+                         f"under its strength with solid.strong_ok", code="bad-check-args", source=decl.source)
     running = cases_of(asked.reader, sims_of(node.part))
+    for case in running.cases:
+        [data] = case.data
+        if data.melted:
+            return check_result(node, decl, FAIL, f"\"{case.name}\": {body.material} has no strength at {body.name}'s "
+                                f"{case.rises[0] + DRAWN_AT:g}°C: its figures hold to {data.heat.gone}", code="over-strained")
     if not any(case.loads or any(case.rises) for case in running.cases):
         raise ModelError(f"{decl.label}: no sim of {node.part.path} loads {body.name}: say what pushes on it, Sim(\"dropped\", "
                          f"given(self.hook.eye, force=(0 * N, 0 * N, -9000 * N)))", code="bad-check-args", source=decl.source)

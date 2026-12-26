@@ -26,7 +26,9 @@ from aicad.kits.solid.kernel.joint import read_bodies
 from aicad.kits.solid.kernel.pressed import pressed
 from aicad.kits.solid.kernel.study import SolidCase
 from aicad.kits.solid.solid_loads import ForceLoad, Moving, PinLoad, PressureLoad
+from aicad.process import stated_of
 from aicad.run_context import active_case
+from aicad.strength.data import ROOM_TEMP
 
 ACROSS = 2  # elements from the middle of where a screw presses two parts together to its edge, on the first mesh
 ON_PLANE = 1e-3  # mm: a face this near a mirror lies on it
@@ -150,17 +152,19 @@ class LoadReader:
                 said.append(f"{np.linalg.norm(force):.0f}N on {g.subject}")
         if self.lk is not None:
             loads += self._running(elsewhere, said)
-        rises = [self._rise(p, said) for p in self.parts]
-        return SolidCase(name, tuple(loads), tuple(rises), sim), said
+        temps = [self._temperature(p, said) for p in self.parts]
+        rises = [0.0 if t is None else t - DRAWN_AT for t in temps]
+        data = tuple(stated_of(p, self.profile)[1].at(ROOM_TEMP if t is None else t) for p, t in zip(self.parts, temps))
+        return SolidCase(name, tuple(loads), tuple(rises), sim, data), said
 
-    def _rise(self, part, said: list) -> float:
-        """How much hotter `part` is than it is drawn: as it is given, solved or declared; none where nothing says."""
+    def _temperature(self, part, said: list) -> float | None:
+        """`part`'s, °C: as it is given, solved or declared; None where nothing says."""
         got = reading(PartKey(part.path), "temperature", part, self.profile)
         if got.origins.get(PartKey(part.path)) == "project":
-            return 0.0
+            return None
         at = got.values[PartKey(part.path)]
         said.append(f"{part.path} at {at:g}°C")
-        return at - DRAWN_AT
+        return at
 
     def _of_linkage(self, facet: str, otherwise: float) -> float:
         """What this case gives of the linkage, else `otherwise`."""
@@ -299,9 +303,12 @@ def _facing(reader: LoadReader, bodies: list, ports, where: str, name: str) -> l
 
 
 def cases_of(reader: LoadReader, sims) -> Running:
-    """Every settled phase of `sims`, as cases; the design at rest, where there is none."""
+    """Every phase of `sims`, as cases, settled: of a sim in time what it starts from and each of its stages; the design at
+    rest, where there is none."""
     out = Running([], {})
-    for sim, case in [(sim.name, case) for sim in sims for case in sim.cases()] or [("at rest", None)]:
+    states = {c.label: (sim.name, c) for sim in sims for case in sim.cases()
+              for c in ((*((case.start,) if case.start else ()), *(c for _, c in case.stages)) if case.stages else (case,))}
+    for sim, case in states.values() or [("at rest", None)]:
         solid, said = reader.case(sim, case)
         out.cases.append(solid)
         out.said[solid.name] = said

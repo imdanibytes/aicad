@@ -57,11 +57,12 @@ def _buckles(asked, model, state, start, ways: list) -> Buckle:
 def _on_a_mesh(asked, share: float, count: int, case, before: list | None) -> list:
     """The figures on a mesh whose elements are `share` of the first's: the `count` lowest `Mode`s, or for no count the
     `Buckle` on `case`'s loads; with their `reach` on the first mesh, where there are none `before`."""
-    mesh = side_by_side(in_parallel([partial(b.meshed, share=share, gridded=0.0 if count else GRID) for b in asked.bodies]))
-    joint = joined(mesh, asked.bodies, asked.bolted, asked.friction, asked.held, asked.as_one, asked.stops())
+    bodies = asked.bodies if count else [b.at(data) for b, data in zip(asked.bodies, case.data)]
+    mesh = side_by_side(in_parallel([partial(b.meshed, share=share, gridded=0.0 if count else GRID) for b in bodies]))
+    joint = joined(mesh, bodies, asked.bolted, asked.friction, asked.held, asked.as_one, asked.stops())
     # a joint that slips or opens settles in many steps, each a matrix of its own: too many to factor
     joint.model.direct = not count and all(m.bonded for m in joint.model.contacts)
-    start = tighten(joint, asked.bodies, asked.bolted, asked.pulls) if asked.bolted else None
+    start = tighten(joint, bodies, asked.bolted, asked.pulls) if asked.bolted else None
     if count:
         if asked.held:
             start = loaded(joint, [WeightLoad(tuple(local_way(asked.reader.frame, (0.0, 0.0, -1000 * gravity_here()))))], start)
@@ -69,7 +70,7 @@ def _on_a_mesh(asked, share: float, count: int, case, before: list | None) -> li
         def read(model):
             return read_shapes(model, *model.modes(count, start))
     else:
-        state = loaded(joint, case.loads, start, _heat(mesh, asked.bodies, case.rises))
+        state = loaded(joint, case.loads, start, _heat(mesh, bodies, case.rises))
 
         planes = range(len(asked.mirrors))
         # every way on the first mesh, then the lowest alone: finer elements take as much off each, and each costs a factor
@@ -83,7 +84,7 @@ def _on_a_mesh(asked, share: float, count: int, case, before: list | None) -> li
         shares = [[1.0] * len(got)]
         for end in (0, 1):
             as_one = {two: rings and tuple(r.at_ends()[end] for r in rings) for two, rings in asked.as_one.items()}
-            other = joined(mesh, asked.bodies, asked.bolted, asked.friction, asked.held, as_one, asked.stops())
+            other = joined(mesh, bodies, asked.bolted, asked.friction, asked.held, as_one, asked.stops())
             shares.append([a.figure / b.figure for a, b in matched(read(joint.regripped(other).model), got)])
         for mode, *each in zip(got, *shares):
             mode.reach = min(each), max(each)
@@ -97,6 +98,10 @@ def _figures(node, decl, asked, case, said) -> tuple:
     count = decl.count if isinstance(decl, SolidModes) else 0
     if not count and not case.loads and not any(case.rises):
         return ((), "nothing loads the parts here", ""), ""
+    gone = [] if count else [f"{b.name}: {d.name} has no strength there, {d.heat.gone} is the most it is read at"
+                             for b, d in zip(asked.bodies, case.data) if d.melted]
+    if gone:
+        return ((), f"not solved: {'; '.join(gone)}", ""), ""
     first, was, pairs, why = None, None, (), ""
     for coarser, share in zip((np.inf, *SHARES), SHARES):
         try:

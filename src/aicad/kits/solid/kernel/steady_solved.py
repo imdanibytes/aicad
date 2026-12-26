@@ -1,6 +1,7 @@
 """`solid.modes` and `solid.buckling` solved: the parts meshed, their screws tightened, each case's loads put on them (for
 a frequency, their own weight), and the lowest natural frequencies or the buckling factor read, on finer and finer meshes
-until two in a row agree."""
+until two in a row agree. How far the figure moves with what the screws of `gripped=` parts really hold is solved on the
+first mesh, each ring at its ends (`PressRing.at_ends`)."""
 from functools import partial
 
 import numpy as np
@@ -30,33 +31,49 @@ SPARE = 2  # modes solved past those asked for: two near each other may change p
 DOWN = (0.0, 0.0, -9806.65)  # mm/s²: standard gravity, the way down in the world
 
 
-def _on_a_mesh(asked, share: float, count: int, case) -> list:
+def _on_a_mesh(asked, share: float, count: int, case, ends: bool) -> list:
     """The figures on a mesh whose elements are `share` of the first's: the `count` lowest `Mode`s, or for no count the
-    buckling factor on `case`'s loads, as one with no shape."""
+    buckling factor on `case`'s loads, as one with no shape; with their `reach` where `ends` asks for it."""
     mesh = side_by_side(in_parallel([partial(b.meshed, share=share) for b in asked.bodies]))
     joint = joined(mesh, asked.bodies, asked.bolted, asked.friction, asked.held, asked.as_one)
     start = tighten(joint, asked.bodies, asked.bolted, asked.pulls) if asked.bolted else None
     if count:
         if asked.held:
             start = loaded(joint, [WeightLoad(tuple(local_way(asked.reader.frame, DOWN)))], start)
-        return read_shapes(joint.model, *joint.model.modes(count, start))
-    state = loaded(joint, case.loads, start, _heat(mesh, asked.bodies, case.rises))
-    return [Mode(float(min(joint.model.buckling(state, start)[0][0], FAR)))]
+
+        def read(model):
+            return read_shapes(model, *model.modes(count, start))
+    else:
+        state = loaded(joint, case.loads, start, _heat(mesh, asked.bodies, case.rises))
+
+        def read(model):
+            return [Mode(float(min(model.buckling(state, start)[0][0], FAR)))]
+    got = read(joint.model)
+    if ends and any(asked.as_one.values()):
+        shares = [[1.0] * len(got)]
+        for end in (0, 1):
+            as_one = {two: rings and tuple(r.at_ends()[end] for r in rings) for two, rings in asked.as_one.items()}
+            other = joined(mesh, asked.bodies, asked.bolted, asked.friction, asked.held, as_one)
+            shares.append([a.figure / b.figure for a, b in matched(read(joint.regripped(other).model), got)])
+        for mode, *each in zip(got, *shares):
+            mode.reach = min(each), max(each)
+    return got
 
 
 def _figures(node, decl, asked, case, said) -> tuple:
-    """`((rows, words), origin)`: `(coarse, fine, shape in words)` of each figure on the last two meshes solved, or no
-    rows and why."""
+    """`((rows, words), origin)`: `(coarse, fine, reach, shape in words)` of each figure on the last two meshes solved, or
+    no rows and why."""
     count = decl.count if isinstance(decl, SolidModes) else 0
     if not count and not case.loads and not any(case.rises):
         return ((), "nothing loads the parts here"), ""
-    was, pairs, why = None, (), ""
+    first, was, pairs, why = None, None, (), ""
     for share in SHARES:
         try:
-            now = _on_a_mesh(asked, share, count + SPARE if count > 1 else count, case)
+            now = _on_a_mesh(asked, share, count + SPARE if count > 1 else count, case, first is None)
         except (MeshRefused, NotSolved) as err:
             was, pairs, why = None, (), f"not solved: {err}"  # one too coarse to stand is no answer, nor a neighbour of the next
             continue
+        first = first or now
         pairs = () if was is None else matched(was, now)[:max(count, 1)]
         was = now
         if pairs and all(abs(a.figure - b.figure) <= SETTLED * b.figure for a, b in pairs):
@@ -67,7 +84,8 @@ def _figures(node, decl, asked, case, said) -> tuple:
     if count:
         said = ["the parts as built" + (", tightened" if asked.bolted else ""),
                 "their own weight on them" if asked.held else "their own weight left out: which way is down turns with them"]
-    return (tuple((a.figure, b.figure, together(b, names)) for a, b in pairs), "; ".join(said)), decl.label
+    return (tuple((a.figure, b.figure, one.reach, together(b, names)) for (a, b), (one, _) in zip(pairs, matched(first, now))),
+            "; ".join(said)), decl.label
 
 
 def steady_plugin(node, decl, profile, backbone) -> ModeSolve | BucklingSolve:

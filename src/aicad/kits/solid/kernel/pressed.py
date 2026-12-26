@@ -1,6 +1,10 @@
 """Where the screws through a group of parts press them together (`pressed`), read from their holes: the screws need not
 be drawn. A head's press widens by 30 degrees through what it clamps, a nut's from the other side (Shigley's
-frusta, VDI 2230), and beyond it the parts only lie on each other: bolted sheet opens there under the least pull."""
+frusta, VDI 2230), and beyond it the parts only lie on each other: bolted sheet opens there under the least pull.
+
+How far it widens is not well known: presses measured by ultrasound widen by 41 degrees between ground faces, 68 where one
+is turned and 70 in Ito's tests (Marshall, Lewis and Dwyer-Joyce, Strain 42, 2006, table 2). So each ring has its
+`ends`: no wider than the head, where the parts are pressed whatever else is so, and as wide as was ever measured."""
 import math
 
 import numpy as np
@@ -11,7 +15,7 @@ from aicad.hole.kernel.hole_checks import Rays
 from aicad.kernel.connections import graph
 from aicad.kits.solid.bolted import REACH, PressRing
 
-SPREAD = math.tan(math.radians(30))
+SPREADS = tuple(math.tan(math.radians(a)) for a in (30, 0, 70))  # as taken, the least and the most
 FAR = 1e4  # mm: how far before a screw its rays start
 RAYS, UNDER = 8, 0.9  # round each screw, this share of its head out: under its rim, clear of its hole
 
@@ -63,14 +67,15 @@ def pressed(node, frame, parts) -> dict:
             stack = _stack(rays, np.asarray(s.point) + UNDER * head * (np.cos(turn) * u + np.sin(turn) * v), axis)
             for (_, at, a), (_, _, b) in zip(stack, stack[1:]):
                 if a in ours and b in ours and a != b:
-                    wide = head + SPREAD * (at - stack[0][0])
-                    wide = min(wide, nut + SPREAD * (stack[-1][1] - at)) if nut else wide
+                    wide = [min(head + spread * (at - stack[0][0]), nut + spread * (stack[-1][1] - at) if nut else math.inf)
+                            for spread in SPREADS]
                     meets.setdefault((frozenset((ours[a], ours[b])), round(at, 2)), []).append(wide)
         for (two, at), wide in meets.items():
             middle = np.asarray(s.point) + at * axis
             local = np.asarray(frame.to_local(tuple(middle)))
             way = np.asarray(frame.to_local(tuple(middle + axis))) - local
-            out[two] = (*out.get(two, ()), PressRing(tuple(map(float, local)), tuple(map(float, way)), float(np.median(wide))))
+            taken, *ends = map(float, np.median(wide, axis=0))
+            out[two] = (*out.get(two, ()), PressRing(tuple(map(float, local)), tuple(map(float, way)), taken, tuple(ends)))
     return out
 
 

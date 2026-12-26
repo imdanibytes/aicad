@@ -1,5 +1,6 @@
 """Bodies that meet, on one mesh: which of their surfaces touch, which screws hold them (`joined`), and the screws
 tightened (`tighten`) before any load comes. What the bodies are is `kernel.joint`'s; here they are numbers on a mesh."""
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from types import MappingProxyType
@@ -13,23 +14,34 @@ from aicad.kits.solid.solid_statics import SolidModel, SolidState, per_tet
 
 REACH = 0.02  # mm: surfaces as near as this as drawn touch
 FRICTION = 0.15  # dry or lightly oiled steel on steel (VDI 2230's 0.1 to 0.2)
+# N/mm³: the softest two machined metal surfaces pressed together were measured, 8 to 450 thousand at 70MPa (Mulvihill et
+# al., Experimental Mechanics 53, 2013, and the tests it lists)
+SOFTEST = 8e3
 CLAMPED = 0.01  # a screw is tightened to within this share of its clamp
 
 
 @dataclass(frozen=True)
 class PressRing:
     """Where a screw presses two bodies together: within `out` mm of its unit `axis`, round the point `middle` of it
-    where the two meet."""
+    where the two meet; `ends`, the least and the most `out` can be; `stiff`, the most their surfaces take there to move
+    apart (N/mm³)."""
 
     middle: tuple
     axis: tuple
     out: float
+    ends: tuple = ()
+    stiff: float = math.inf
+
+    def at_ends(self) -> tuple:
+        """The softest and the stiffest it can be: the least of it, on surfaces as soft as any measured, and the most."""
+        least, most = self.ends
+        return replace(self, out=least, stiff=SOFTEST), replace(self, out=most)
 
     def holds(self, points: np.ndarray) -> np.ndarray:
         """Which of `points` (n, 3), where the two touch, it presses together."""
         off = points - np.asarray(self.middle)
         along = off @ np.asarray(self.axis)
-        return (np.abs(along) <= self.out) & (np.linalg.norm(off, axis=1) ** 2 - along ** 2 <= self.out ** 2)
+        return (np.abs(along) <= min(self.ends, default=self.out)) & (np.linalg.norm(off, axis=1) ** 2 - along ** 2 <= self.out ** 2)
 
     def edge(self) -> np.ndarray:
         """Points round its edge (8, 3)."""
@@ -56,6 +68,13 @@ class BoltedJoint:
         model.__dict__["k"] = self.model.k  # the same bodies' stiffness, worked out once
         return BoltedJoint(model, [new[id(m)] for m in self.clamps], self.strains,
                            tuple(new[id(m)] for m in self.threads))
+
+    def regripped(self, other: "BoltedJoint") -> "BoltedJoint":
+        """This settled joint, its bonded meetings those of `other`, the same bodies on the same mesh."""
+        ours = {m.name: m for m in self.model.contacts}
+        model = replace(self.model, contacts=[m if m.bonded else ours[m.name] for m in other.model.contacts])
+        model.__dict__["k"] = self.model.k
+        return BoltedJoint(model, self.clamps, self.strains, self.threads)
 
     def scaled(self, state: SolidState, by: float) -> SolidState:
         """`state` at `by` times the screws' pull: surfaces that touch as drawn push in proportion to it."""
@@ -100,6 +119,7 @@ def joined(mesh, bodies: list, bolted: list, mu: float = FRICTION, held: tuple =
                         bonded=(first, then) in threaded or both in as_one, where=as_one.get(both, ()),
                         name=f"{bodies[first].name} on {bodies[then].name}")
             if made is not None:
+                made.stiff = min(made.stiff, *(r.stiff for r in as_one.get(both, ())), math.inf)
                 at[both] = made
                 contacts.append(made)
     alone = {i for one in as_one for i in one} - {i for one in as_one if one in at for i in one}

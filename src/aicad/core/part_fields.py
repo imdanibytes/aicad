@@ -53,6 +53,8 @@ OPTIONAL: dict[str, OptionalField] = {
     "mounting": OptionalField(None, "how it sits on its host and what its mount cuts there (`aicad.mounting.Mounting`): a "
                               "cable's clip"),
     "ends": OptionalField(None, "the ports a line in tension is clamped at (an open belt's two); None for a loop"),
+    "in_air": OptionalField(None, "a method giving what of it is in the air, a list of `aero.Vane` and `aero.RoundBody` in its own "
+                            "axes (`aicad help aero`)"),
     "loading": OptionalField(None, "how it loads the frame it stands on (`aicad.strength.loading.Loading`): a belt, "
                              "its tension; a check declares it too (a drive, its peak force)"),
 }

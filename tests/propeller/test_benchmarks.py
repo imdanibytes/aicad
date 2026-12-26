@@ -14,12 +14,13 @@ import pytest
 
 from aicad import A, V, rpm
 from aicad.kits import propeller
-from aicad.kits.propeller.blade_air import AIR_ROUGH, AIR_SMOOTH, ON_A_DRONE, POWER_RATIO, THRUST_RATIO, BladeAir, Blown, blow
+from aicad.kits.aero.air_state import AirState
+from aicad.kits.aero.wing_sections import AIR_ROUGH, AIR_SMOOTH
+from aicad.kits.propeller.blade_air import ON_A_DRONE, POWER_RATIO, THRUST_RATIO, Blown, blow
 from aicad.kits.propeller.blade_bend import BladeBeam, Matter, bent, twisted
 from aicad.kits.propeller.blade_width import works
-from aicad.kits.propeller.wing_surface import Wing
 
-AIR = BladeAir(1.225, 1.79e-5, 340.0)
+AIR = AirState(1.225, 1.79e-5, 340.0)
 OUT = np.arange(3, 21) / 20  # of the radius: where every shape below is given
 # diameter mm; chords over the radius; pitches deg; then (rpm, thrust coefficient, power coefficient) standing still
 MEASURED = {
@@ -96,7 +97,7 @@ def test_a_drone_and_its_propeller_alone_are_inside_the_range_a_check_allows(nam
     drone = DRONES[name]
     shape = propeller.BladeShape(drone["diameter"], drone["hub"], 2, *(tuple(drone[k]) for k in ("radii", "chords", "pitches", "thicks")),
                                  cambers=tuple(drone["cambers"]))
-    air = BladeAir(drone["density"], 1.79e-5, 340.0)
+    air = AirState(drone["density"], 1.79e-5, 340.0)
 
     def gives(turns):
         both = [blow(shape, turns, air, state) for state in (AIR_ROUGH, AIR_SMOOTH)]
@@ -106,18 +107,6 @@ def test_a_drone_and_its_propeller_alone_are_inside_the_range_a_check_allows(nam
     assert POWER_RATIO[0] <= out[:, 1].min() and out[:, 1].max() <= POWER_RATIO[1], out
     whole = [lifts / drone["rotors"] / gives(turns)[0] for turns, lifts in drone["drone"] if turns >= SLOWEST[name]]
     assert ON_A_DRONE <= min(whole) and max(whole) <= THRUST_RATIO[1], whole
-
-
-def test_a_flat_wing_lifts_what_its_width_leaves_it():
-    """A flat plate flying straight, against Helmbold's slope for a wing of any width."""
-    leans = 0.05
-    for ratio in (2, 4, 8):
-        edges = -ratio / 2 * np.cos(np.linspace(0, np.pi, 25))
-        wing = Wing(lambda s, share: np.stack([s, 0 * s - (share - 0.25) * np.cos(leans), 0 * s - (share - 0.25) * np.sin(leans)], axis=-1),
-                    edges, lambda at: np.tile([0.0, -1.0, 0.0], (len(at), 1)),
-                    lambda tail: np.stack([tail, tail + [0.0, -500.0, 0.0]], axis=1))
-        slope = 2 * (wing.strengths(4) * np.diff(edges)).sum() / ratio / leans
-        assert slope == pytest.approx(2 * math.pi * ratio / (2 + math.sqrt(ratio**2 + 4)), rel=0.06), ratio
 
 
 def test_a_blade_loses_by_being_wide_and_a_narrow_one_does_not():

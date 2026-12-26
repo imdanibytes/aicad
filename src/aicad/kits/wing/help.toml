@@ -1,0 +1,9 @@
+# aicad kit help (aicad.help.kit_files): what aicad help, aicad help <name>, --find and the MCP resources read of this kit
+format = 1
+prefix = "wing"
+
+[[topic]]
+name = "wing"
+page = "aicad.kits.wing.wing_help:wing_text"
+summary = "a wing or a fin as a solid part, which the aero kit reads: wing.Wing"
+resource = "a wing or a fin as a solid part, which the aero kit reads: its widths, sweep, thickness and camber (the text of aicad help wing)"

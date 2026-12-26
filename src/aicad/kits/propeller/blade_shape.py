@@ -14,9 +14,10 @@ import numpy as np
 from scipy.optimize import brentq
 
 from aicad.core.graph import ModelError
-from aicad.kits.propeller.blade_air import AIR_ROUGH, AIR_SMOOTH, BladeAir, blow, rings_of
+from aicad.kits.aero.air_state import AirState
+from aicad.kits.aero.wing_sections import AIR_ROUGH, AIR_SMOOTH, CAMBER, ZERO_LIFT, angle_for, mean_line, outline, polygon
+from aicad.kits.propeller.blade_air import blow, rings_of
 from aicad.kits.propeller.blade_width import works
-from aicad.kits.propeller.wing_sections import CAMBER, ZERO_LIFT, angle_for, mean_line, outline, polygon
 
 STATIONS = 14
 FULL_AT = 0.35  # of the radius: inside it the chord narrows to the hub
@@ -104,7 +105,7 @@ class BladeShape:
         return 2 * math.pi * r * math.tan(float(self.at(r)[1]))
 
 
-def _drawn(w: float, wide, *, thrust, diameter, hub, blades, rpm, climb, air: BladeAir, lift, thicks, edge, clockwise) -> BladeShape:
+def _drawn(w: float, wide, *, thrust, diameter, hub, blades, rpm, climb, air: AirState, lift, thicks, edge, clockwise) -> BladeShape:
     r = np.linspace(hub / 2, diameter / 2, STATIONS)
     share = r / (diameter / 2)
     turning = rpm * math.pi / 30 * r / 1000

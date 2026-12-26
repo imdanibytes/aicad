@@ -1,0 +1,9 @@
+# aicad kit help (aicad.help.kit_files): what aicad help, aicad help <name>, --find and the MCP resources read of this kit
+format = 1
+prefix = "aero"
+
+[[topic]]
+name = "aero"
+page = "aicad.kits.aero.aero_help:aero_text"
+summary = "the air's push on wings, fins and round bodies: does a rocket fly straight (aero.flies_straight, in_air, Round, Vane)"
+resource = "the air's push on wings, fins and round bodies, read off the finished design: does it fly straight (the text of aicad help aero)"

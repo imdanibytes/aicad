@@ -16,9 +16,10 @@ from dataclasses import dataclass
 import numpy as np
 
 from aicad.core.graph import ModelError
+from aicad.kits.aero.air_state import AirState
+from aicad.kits.aero.wing_sections import coefficients
+from aicad.kits.aero.wing_surface import mean_lift
 from aicad.kits.propeller.blade_width import works
-from aicad.kits.propeller.wing_sections import AIR_ROUGH, AIR_SMOOTH, coefficients
-from aicad.kits.propeller.wing_surface import mean_lift
 
 RINGS = 30
 INFLOW = np.radians(np.linspace(0.05, 89.0, 180))[:, None]  # the angles between which the equation's root is looked for
@@ -28,23 +29,6 @@ THRUST_RATIO = (0.89, 1.21)
 POWER_RATIO = (0.92, 1.42)
 ON_A_DRONE = 0.80
 FASTEST_TIP = 0.7  # of the speed of sound: past it the sections' figures, for slow air, no longer hold
-
-
-@dataclass(frozen=True)
-class BladeAir:
-    """`density` (kg/m³), `viscosity` (Pa·s) and `sound`, its speed (m/s)."""
-
-    density: float
-    viscosity: float
-    sound: float
-
-
-def air_at(altitude: float = 0.0, celsius: float | None = None) -> BladeAir:
-    """The standard atmosphere at `altitude` (m), or as warm as `celsius` at that height's pressure."""
-    standard = 288.15 - 0.0065 * altitude
-    kelvin = standard if celsius is None else celsius + 273.15
-    pressure = 101325 * (standard / 288.15) ** 5.2559
-    return BladeAir(pressure / (287.05 * kelvin), 1.458e-6 * kelvin**1.5 / (kelvin + 110.4), math.sqrt(1.4 * 287.05 * kelvin))
 
 
 @dataclass(eq=False)
@@ -70,7 +54,7 @@ def rings_of(blade) -> tuple:
     return (edges[1:] + edges[:-1]) / 2000, np.diff(edges) / 1000
 
 
-def blow(blade, rpm: float, air: BladeAir, state: int, *, climb: float = 0.0, twist=None, wide=None) -> Blown:
+def blow(blade, rpm: float, air: AirState, state: int, *, climb: float = 0.0, twist=None, wide=None) -> Blown:
     """`blade` (`BladeShape`) turning at `rpm`, moving at `climb` (m/s) along its axis, in `air` whose turbulence is `state`'s.
     `twist` (rad, at the rings): how far the blade has turned under load, nose up. `wide`: `blade_width.works` at the rings, where
     it is known already."""
@@ -125,5 +109,5 @@ def blow(blade, rpm: float, air: BladeAir, state: int, *, climb: float = 0.0, tw
                  push * against, push * chord * (moment + normal * aft), angle, air.density * met * chord / air.viscosity)
 
 
-__all__ = ["AIR_ROUGH", "AIR_SMOOTH", "FASTEST_TIP", "ON_A_DRONE", "POWER_RATIO", "THRUST_RATIO", "BladeAir", "Blown", "air_at", "blow",
+__all__ = ["FASTEST_TIP", "ON_A_DRONE", "POWER_RATIO", "THRUST_RATIO", "Blown", "blow",
            "rings_of"]

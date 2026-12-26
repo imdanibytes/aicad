@@ -1,4 +1,4 @@
-"""The angles a propeller's sections work at, against those they stand at, because its blades are wide: `wing_surface` solved for a blade
+"""The angles a propeller's sections work at, against those they stand at, because its blades are wide: `aicad.kits.aero.wing_surface` solved for a blade
 that turns, its wake a plain helix that sinks at the speed the momentum theory gives.
 
 SI units. Pure Python: never imports OCP or `aicad.kernel`."""
@@ -7,7 +7,7 @@ from functools import lru_cache, partial
 
 import numpy as np
 
-from aicad.kits.propeller.wing_surface import Wing
+from aicad.kits.aero.wing_surface import Lattice, VortexSheet
 
 ALONG, ACROSS = 18, 3  # panels along the blade, and across it: twice as many move no answer by a hundredth of the lift
 SPIN = 100.0  # rad/s: the answer is the same at any speed
@@ -20,7 +20,7 @@ def _turned(angle: float, points) -> np.ndarray:
     return np.stack([x * c - y * s, x * s + y * c, z], axis=-1)
 
 
-def _wing(blade) -> Wing:
+def _lattice(blade) -> Lattice:
     """`blade` along x, turning counter-clockwise about z with its leading edge ahead."""
     hub, tip = blade.hub / 2000, blade.diameter / 2000
     edges = hub + (tip - hub) * (1 - np.cos(np.linspace(0, math.pi, ALONG + 1))) / 2
@@ -41,18 +41,19 @@ def _wing(blade) -> Wing:
     def wake(tail) -> np.ndarray:
         reach, start = np.hypot(tail[:, 0], tail[:, 1])[:, None], np.arctan2(tail[:, 1], tail[:, 0])[:, None]
         return np.stack([reach * np.cos(start - BACK), reach * np.sin(start - BACK), tail[:, 2:] - sinks * BACK / SPIN], axis=-1)
-    return Wing(surface, edges, met, wake, tuple(partial(_turned, 2 * math.pi * k / blade.blades) for k in range(blade.blades)))
+    return Lattice((VortexSheet(surface, edges),), met, wake,
+                   tuple((partial(_turned, 2 * math.pi * k / blade.blades), 1.0) for k in range(blade.blades)))
 
 
 @lru_cache(maxsize=256)
 def _solved(blade) -> tuple:
-    wing = _wing(blade)
-    r = wing.middles * 1000
-    return r, *wing.works(ACROSS, blade.zero_lift(r))
+    lattice = _lattice(blade)
+    r = lattice.sheets[0].middles * 1000
+    return r, *lattice.works(ACROSS, blade.zero_lift(r))
 
 
 def works(blade, r) -> tuple:
-    """`(kept, raised)` at the radii `r` (mm) of `blade` (`BladeShape`): `Wing.works`."""
+    """`(kept, raised)` at the radii `r` (mm) of `blade` (`BladeShape`): `Lattice.works`."""
     at, kept, raised = _solved(blade)
     return np.interp(r, at, kept), np.interp(r, at, raised)
 

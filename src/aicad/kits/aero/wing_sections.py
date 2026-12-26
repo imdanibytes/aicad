@@ -1,8 +1,8 @@
-"""Wing sections, of a propeller's blade or of any wing: their outline, and what the air does to them.
+"""Wing sections: their outline, and what the air does to them.
 
 The outlines are NACA's x4xx, 0 to 8% of camber at 40% of the chord, the trailing edge left as thick as it can be made. `CAMBER`
-is near what many small propellers are cut to. Lift, drag and moment are read from `sections.json`, worked out once with XFOIL
-(`tools/propeller_sections.py`) at the low Reynolds numbers small propellers run at, in rough air and in smooth. A trailing
+is what they have where none is said. Lift, drag and moment are read from `sections.json`, worked out once with XFOIL
+(`tools/wing_sections.py`) at Reynolds numbers from 10,000 to a million, in rough air and in smooth. A trailing
 edge's thickness is in the outline and not in the drag. Past 18 degrees a section has stalled, and Viterna's flat-plate
 formula carries on from there.
 

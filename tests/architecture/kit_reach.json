@@ -1,4 +1,5 @@
 {
+  "aero": 0,
   "brand": 1,
   "cabinet": 0,
   "cast": 0,
@@ -35,6 +36,7 @@
   "thermal": 0,
   "vibration": 0,
   "weld": 1,
+  "wing": 0,
   "wiring": 4,
   "wood": 1
 }

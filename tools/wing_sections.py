@@ -1,10 +1,10 @@
-"""Works out the wing sections the propeller kit reads (`aicad/kits/propeller/sections.json`) with XFOIL, a separate program
+"""Works out the wing sections the aero kit reads (`aicad/kits/aero/sections.json`) with XFOIL, a separate program
 (Drela, GPL; Ubuntu: apt install xfoil), so that the kit itself needs no program:
 
-    uv run python tools/propeller_sections.py          # about 10 minutes on 4 cores
+    uv run python tools/wing_sections.py          # about 10 minutes on 4 cores
 
 NACA four-digit sections, most curved at 40% of the chord, of five cambers, four thicknesses and eight Reynolds numbers,
-each with the air a little rough (n_crit 5) and smooth (n_crit 9): what a propeller meets lies between. Where XFOIL settles on no answer the value is interpolated between its
+each with the air a little rough (n_crit 5) and smooth (n_crit 9): what a blade or a wing meets lies between. Where XFOIL settles on no answer the value is interpolated between its
 neighbours in angle, and past its last angle between the Reynolds numbers either side.
 
 Ubuntu's build of XFOIL stops at the first division by zero. Where it does, build a library with
@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-OUT = Path(__file__).resolve().parents[1] / "src/aicad/kits/propeller/sections.json"
+OUT = Path(__file__).resolve().parents[1] / "src/aicad/kits/aero/sections.json"
 CAMBER = (0, 2, 4, 6, 8)  # % of the chord
 THICK = (6, 9, 12, 16)  # % of the chord
 REYNOLDS = (10_000, 20_000, 35_000, 60_000, 100_000, 200_000, 500_000, 1_000_000)
@@ -65,7 +65,7 @@ def main():
         column[gone] = np.interp(logs[gone], logs[~gone], column[~gone])
     print(f"{lacking / table.size:.1%} taken from the Reynolds numbers either side")
     digits = {0: 4, 1: 5, 2: 4}
-    data = {"made_by": "tools/propeller_sections.py, XFOIL 6.99", "n_crit": N_CRIT, "camber": CAMBER, "thick": THICK,
+    data = {"made_by": "tools/wing_sections.py, XFOIL 6.99", "n_crit": N_CRIT, "camber": CAMBER, "thick": THICK,
             "reynolds": REYNOLDS, "angles": ANGLES.tolist(),
             **{name: np.round(table[..., k, :], digits[k]).tolist() for k, name in enumerate(("lift", "drag", "moment"))}}
     OUT.write_text(json.dumps(data, separators=(",", ":")) + "\n")

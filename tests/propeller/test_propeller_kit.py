@@ -10,8 +10,9 @@ from aicad.core.graph import ModelError
 from aicad.core.units import UnitError
 from aicad.kernel.faces import exact_volume
 from aicad.kits import propeller
-from aicad.kits.propeller.blade_air import AIR_ROUGH, AIR_SMOOTH, air_at, blow
-from aicad.kits.propeller.wing_sections import polygon
+from aicad.kits.aero.air_state import air_at
+from aicad.kits.aero.wing_sections import AIR_ROUGH, AIR_SMOOTH, polygon
+from aicad.kits.propeller.blade_air import blow
 from aicad.profile import load_profile
 
 BLADES = propeller.shape(thrust=2 * N, diameter=200 * mm, speed=8000 * rpm)

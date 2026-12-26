@@ -14,8 +14,8 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.linalg import eigh
 
+from aicad.kits.aero.wing_sections import fourth, polygon
 from aicad.kits.propeller.blade_air import Blown, rings_of
-from aicad.kits.propeller.wing_sections import fourth, polygon
 
 GAUSS = ((0.5 - math.sqrt(0.15), 5 / 18), (0.5, 8 / 18), (0.5 + math.sqrt(0.15), 5 / 18))  # along an element, and its weight
 

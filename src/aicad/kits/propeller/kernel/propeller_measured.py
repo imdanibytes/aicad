@@ -7,7 +7,8 @@ from aicad.core.foretold import Foretold, granted
 from aicad.core.graph import ModelError
 from aicad.core.units import A, MPa, N, record_text
 from aicad.kernel.measure.base import check_result
-from aicad.kits.propeller.blade_air import FASTEST_TIP, ON_A_DRONE, POWER_RATIO, THRUST_RATIO, air_at
+from aicad.kits.aero.air_state import air_at
+from aicad.kits.propeller.blade_air import FASTEST_TIP, ON_A_DRONE, POWER_RATIO, THRUST_RATIO
 from aicad.kits.propeller.blade_bend import Matter, bent
 from aicad.kits.propeller.flying import TurningBlade, flat_out, hovering
 from aicad.materials import value

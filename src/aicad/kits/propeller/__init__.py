@@ -26,7 +26,7 @@ from aicad.core.graph import ModelError
 from aicad.core.units import Quantity, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.kit import Kit, register
-from aicad.kits.propeller.blade_air import air_at
+from aicad.kits.aero.air_state import air_at
 from aicad.kits.propeller.blade_shape import BladeShape, shaped
 from aicad.kits.propeller.flying import Motor
 from aicad.kits.propeller.propeller_part import Propeller
@@ -160,7 +160,7 @@ def blades_ok(prop, *, motor, volts, margin: float = 3.0, altitude=0 * mm, celsi
 
 
 KIT = register(Kit(
-    name="propeller", module=__name__,
+    name="propeller", module=__name__, requires=("aero",),
     summary="propellers: blades from the thrust, the diameter and the speed, and checks of thrust, motor current and strength",
     codes=(Code("propeller-thrust", "propeller.flies_ok: too little thrust flat out", analysis_only=False),
            Code("propeller-current", "propeller.flies_ok: more current than the motor bears", analysis_only=False),

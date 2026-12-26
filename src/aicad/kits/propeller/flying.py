@@ -12,7 +12,9 @@ import numpy as np
 from aicad.core.graph import ModelError
 from aicad.core.units import require
 from aicad.errors import caller_source
-from aicad.kits.propeller.blade_air import AIR_ROUGH, AIR_SMOOTH, ON_A_DRONE, POWER_RATIO, THRUST_RATIO, BladeAir, blow
+from aicad.kits.aero.air_state import AirState
+from aicad.kits.aero.wing_sections import AIR_ROUGH, AIR_SMOOTH
+from aicad.kits.propeller.blade_air import ON_A_DRONE, POWER_RATIO, THRUST_RATIO, blow
 from aicad.kits.propeller.blade_bend import BladeBeam, Matter, twisted
 
 SETTLED = 1e-4
@@ -80,7 +82,7 @@ class TurningBlade:
 
     blade: object
     matter: Matter
-    air: BladeAir
+    air: AirState
     climb: float = 0.0
 
     def __post_init__(self):

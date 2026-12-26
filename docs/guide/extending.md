@@ -62,11 +62,11 @@ __main_part__ = Lamp
 
 ```
 temperature[part] °C: 2 known
-  led       90.9 (57.4 to 162.1)  thermal.network
-  plate     88.3 (56.1 to 156.0)  thermal.network
+  led       67.8 (56.8 to 88.2)  thermal.network
+  plate     65.3 (55.4 to 82.6)  thermal.network
 ```
 
-The band comes from the figures aicad had to assume (the still air's convection, the bare metal's emissivity), and `--why lamp.led` lists them with their sources. It straddles the 70°C limit, so `temps_ok` warns `temperature-band` instead of passing quietly.
+The band comes from the figures aicad had to assume (how closely still air's formulas hold, the bare metal's emissivity), and `--why lamp.led` lists them with their sources. It straddles the 70°C limit, so `temps_ok` warns `temperature-band` instead of passing quietly.
 
 - **One writer.** Two analyses that write one facet in a run are refused (`facet-two-writers`), so a value has one origin.
 - **A fallback.** Where no analysis writes a facet, some have a declared value to read: a part's temperature is its `service_temp`, 25°C unless it says otherwise. One with no fallback is a `missing-input`, never a guess.

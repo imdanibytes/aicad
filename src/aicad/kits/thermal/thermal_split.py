@@ -253,8 +253,8 @@ def _add(links: dict, a, b, area: float, conductance: tuple, family: str) -> Non
 
 
 def refine(nodes: dict, links: dict, heat: dict, ambient: float, solve, air=lambda k, temps: ()) -> tuple:
-    """`(split, nodes, links)`: the network with every part not at one temperature split (the module docstring), the
-    same ones where none is. `heat` part key -> W; `solve(nodes, links)` their temperatures, °C (and any
+    """`(split, nodes, links, temperatures)`: the network with every part not at one temperature split (the module docstring),
+    the same ones where none is, solved. `heat` part key -> W; `solve(nodes, links)` their temperatures, °C (and any
     air's); `air(part key, temperatures)` the heat into a part from air that warms along its way: `[(the way, from, to,
     W)]`."""
     at = {(key, j, side): tuple(s.near(patch.points) for s in nodes[k].body) for key, link in links.items()
@@ -274,9 +274,9 @@ def refine(nodes: dict, links: dict, heat: dict, ambient: float, solve, air=lamb
             watts[key, j] = watts.get((key, j), 0.0) + g * (solved[a] - solved[b])
         found = _more(split, nodes, links, heat, temps, watts, ambient, air, at)
         if found == split:
-            break
+            return split, *now[:2], solved
         split, now = found, applied(found, nodes, links)
-    return split, now[0], now[1]
+    return split, *now[:2], solve(*now[:2])
 
 
 __all__ = ["BIOT", "STATIONS", "HeatSplit", "applied", "refine", "spreading"]

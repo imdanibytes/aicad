@@ -610,10 +610,9 @@ class ThermalNetwork:
             airs = self._airs(over)
             return tuple(replace(air, h=_held_at(lean[SHEDDING], air.h)) for air in airs) if one else airs
         parts = nodes
-        split, nodes, links = refine(parts, links, q, ambient, lambda nds, lks: solve_network(
+        split, nodes, links, nominal = refine(parts, links, q, ambient, lambda nds, lks: solve_network(
             nds, lks, warmed(nds), ambient, h[0], airs=airs_of(nds), still=self.still), self._warming(parts, ambient))
         q, airs, segs = warmed(nodes), airs_of(nodes), _segments(nodes)
-        nominal = solve_network(nodes, links, q, ambient, h[0], airs=airs, still=self.still)
         corners_solved, ends = ([nominal], {k: (t, t) for k, t in nominal.items()}) if one else extremes(
             nodes, links, q, ambient, self.h, airs, tuple(map(tuple, segs.values())), self.still)
         values, origins, bands = {}, {}, {}

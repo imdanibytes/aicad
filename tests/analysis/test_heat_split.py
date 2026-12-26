@@ -173,7 +173,7 @@ def test_a_part_at_one_temperature_is_left_whole():
     patch = TouchArea(0.01, tuple((x, y, 0.01) for x in (0.02, 0.05, 0.08) for y in (0.02, 0.05, 0.08)), (0.0, 0.0, 1.0),
                   (0.01, 0.01))
     links = {(a, b, "metal"): ThermalLink(0.01, (4560.0,) * 3, "metal", (patch,))}
-    split, after, joined = refine(nodes, links, {a: 5.0}, AMBIENT, _solver({a: 5.0}))
+    split, after, joined, _ = refine(nodes, links, {a: 5.0}, AMBIENT, _solver({a: 5.0}))
     assert not split.slabs and not split.crowded and after == nodes and joined == links
 
 
@@ -183,7 +183,7 @@ def test_a_split_keeps_the_heat_the_skin_and_the_balance():
     links = {(hot, bar, "metal"): ThermalLink(1e-4, (4560.0,) * 3, "metal", (
         TouchArea(1e-4, ((0.0, 0.005, 0.005),), (1.0, 0.0, 0.0), (0.01, 0.5)),))}
     q = {hot: 20.0, bar: 1.0}
-    split, after, joined = refine(nodes, links, q, AMBIENT, _solver(q))
+    split, after, joined, _ = refine(nodes, links, q, AMBIENT, _solver(q))
     assert split.slabs == {bar: (0, STATIONS)}
     own = [n for n in after.values() if n.of == bar]
     assert sum(n.share for n in own) == pytest.approx(1.0)

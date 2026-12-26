@@ -24,6 +24,7 @@ import hashlib
 import heapq
 import itertools
 from collections.abc import Mapping
+from contextlib import nullcontext
 import math
 from dataclasses import dataclass, replace
 
@@ -660,11 +661,11 @@ def _solve_one(p, out: dict, backbone, store, given: Mapping, last: dict | None 
     inputs |= {f: _given_value(given, f) for f in takes(p) - set(inputs)}
     leans = {} if ends is None else ends.leans
     key = None if store is None or leans else store.key(p, inputs, backbone)
-    got = None if key is None else store.get(key, p, inputs)
-    if got is not None:
-        facet_store.counted("replays", p)
-        store.replayed.append(p.name)
-    else:
+
+    def kept() -> dict | None:
+        return None if key is None else store.get(key, p, inputs)
+
+    def solved() -> dict:
         with solving(p.name):
             got = p.solve(FacetView(backbone, out, p, last=None if last is None else last.get(p.name), given=given,
                                     now=now, leans=leans))
@@ -676,6 +677,15 @@ def _solve_one(p, out: dict, backbone, store, given: Mapping, last: dict | None 
             got = {f: replace(v, assumed=(*v.assumed, program.used())) for f, v in got.items()}
         if key is not None:
             store.put(key, p, got, inputs)
+        return got
+
+    got = kept()
+    with nullcontext() if got is not None or key is None else store.alone(key):
+        replay = kept() if got is None else got  # another check's process may have been at it, and have it by now
+        got = solved() if replay is None else replay
+    if replay is not None:
+        facet_store.counted("replays", p)
+        store.replayed.append(p.name)
     if last is not None:
         last[p.name] = got
     return got, "" if now is not None else _digest(p, inputs)  # a step on the way is kept nowhere

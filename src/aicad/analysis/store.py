@@ -44,6 +44,7 @@ from aicad.analysis.program import program_of
 from aicad.checks import Input
 from aicad.errors import AicadError
 from aicad.kit import outside
+from aicad.whole import alone
 
 FORMAT = 3
 SLOTS = 32  # the solves an entry keeps for a coupled plugin, newest last
@@ -393,6 +394,10 @@ class FacetStore:
             return plugin_key(self.base, plugin, inputs, backbone)
         except Exception:  # builtin-ok: a key that cannot be made is a miss: the plugin is solved, as without a store
             return None
+
+    def alone(self, key: str):
+        """Holds `key` for a block, against the other processes of the run that are to solve the same."""
+        return alone(self._path(key).with_suffix(".solving"))
 
     def group_key(self, group, inputs: Mapping, beside: Mapping, backbone, ends: tuple | None = None) -> str | None:
         """The key of a coupling group's settled answer: its members', each by what it reads from outside the group,

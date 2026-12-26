@@ -1,6 +1,8 @@
 """What a part inherits, and what its features' evaluation reads of the profile, are in its keys: the build cache's
 (`aicad.cache.profile_reads`) and the check cache's (`aicad.cache.inherited`)."""
 import contextlib
+import subprocess
+import sys
 
 import pytest
 
@@ -98,3 +100,17 @@ def test_a_body_that_read_more_than_its_key_holds_is_not_stored(monkeypatch):
     assert stats["hits"] == [] and len(stats["misses"]) == 2
     _, reason = stats["uncacheable"][0]
     assert "cnc.cutter" in reason and "part.process" in reason
+
+
+@pytest.mark.parametrize("module", ["aicad.kits.mech", "aicad.kits.overload"])
+def test_a_kit_first_named_by_a_project_file_leaves_its_parts_their_keys(tmp_path, module):
+    """The profile fields a kit's own top level reads are not the file's that names it first: a build and the processes that
+    check beside it, which have the kit already, key a part alike."""
+    (tmp_path / "project.toml").write_text("")
+    (tmp_path / "one.py").write_text(f"from aicad import Box, Part, mm\nimport {module}\n\n\nclass One(Part):\n"
+                                     "    def build(self):\n        self.box = Box(9 * mm, 9 * mm, 9 * mm)\n")
+    ask = ("from aicad.project import _import_reads, load_part_class\n"
+           f"load_part_class({str(tmp_path / 'one.py')!r})\nprint(list(_import_reads.values()))")
+    said = [subprocess.run([sys.executable, "-c", first + ask], capture_output=True, text=True, check=True).stdout
+            for first in ("", f"import {module}\n")]
+    assert said == ["[{}]\n"] * 2

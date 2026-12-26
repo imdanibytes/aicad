@@ -121,6 +121,23 @@ def test_a_second_run_replays_every_plugin(tmp_path, counts):
     assert "5W in all" in _lines(again)[("outer.bay", "thermal.network")].message
 
 
+def test_what_another_process_solved_meanwhile_is_read_not_solved_again(tmp_path, counts, monkeypatch):
+    """Two checks of one analysis, each in a process of its own: the second finds nothing kept, waits for the first, and reads
+    what that found."""
+    _build(_outer(), tmp_path)
+    fs.reset_counts()
+    kept, waited = fs.FacetStore.get, set()
+
+    def get(self, key, *rest):  # nothing kept, the first time each is looked for
+        first = key not in waited
+        waited.add(key)
+        return None if first else kept(self, key, *rest)
+    monkeypatch.setattr(fs.FacetStore, "get", get)
+    _build(_outer(), tmp_path)
+    assert waited and fs.solve_count() == 0, dict(counts["solves"])
+    assert not list((tmp_path / ".aicad" / "facets").glob("*.solving"))
+
+
 def test_an_edit_outside_the_networks_subtree_leaves_its_solve_replayed(tmp_path, counts):
     _build(_outer(), tmp_path)
     fs.reset_counts()

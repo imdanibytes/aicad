@@ -60,7 +60,7 @@ from aicad.profile import (Profile, active_profile, find_profile, find_root, rea
 from aicad.settings import expected_quantity, parse_quantity
 from aicad.timing import span
 from aicad.verdicts import _reads as _verdict_reads
-from aicad.run_context import project_root as _project_root
+from aicad.run_context import profile_reads, project_root as _project_root
 
 
 class ProjectError(AicadError):
@@ -199,6 +199,28 @@ def _fresh_loader(name: str, path: str, root: Path) -> _FreshLoader:
     return loader
 
 
+def _is_library(fullname: str) -> bool:
+    """Whether the module is aicad's or an installed kit's."""
+    return fullname.partition(".")[0] in {"aicad", *(module.partition(".")[0] for module in kit.installed().values())}
+
+
+def _aside(spec):
+    """`spec`, its module run outside the recording of the project file that imports it: the first file of a process to name
+    a kit would else note the profile fields the kit's own top level reads as its own, and its parts would have other keys
+    there than in a process that has the kit already (a check worker), which solves and stores them again."""
+    if spec is not None and spec.loader is not None:
+        run = spec.loader.exec_module
+
+        def exec_module(module):
+            token = profile_reads.set(None)
+            try:
+                run(module)
+            finally:
+                profile_reads.reset(token)
+        spec.loader.exec_module = exec_module
+    return spec
+
+
 class _ProjectFinder(importlib.abc.MetaPathFinder):
     """Finds modules under `root` (with `_FreshLoader`) ahead of the
     standard path finder, so project imports are always fresh, and records
@@ -211,7 +233,7 @@ class _ProjectFinder(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
         search = list(path) if path is not None else [str(self.root)]
         if not any(_under(p, [self.root]) for p in search):
-            return None
+            return _aside(importlib.machinery.PathFinder.find_spec(fullname, path)) if _is_library(fullname) else None
         spec = importlib.machinery.PathFinder.find_spec(fullname, search)
         if spec is None:
             return None

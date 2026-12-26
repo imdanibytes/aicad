@@ -15,14 +15,13 @@ from aicad.kits.solid.bolted import FRICTION, joined, loaded, tighten
 from aicad.kits.solid.bears import Bears, crossing
 from aicad.kits.solid.solid_fatigue import used
 from aicad.analysis.kernel.mesher import in_parallel, side_by_side
-from aicad.kits.solid.peaks import highest, hot, settled, unread
+from aicad.kits.solid.peaks import MORE, highest, hot, settled, unread
 from aicad.kits.solid.solid_statics import one_thread, per_tet, thermal_strain
 from aicad.strength.frame import usable_cores
 
 TIGHT = "tightened"
 SWING = "through "  # a swing's name after it: the share of its endless strength each body uses in it, not a stress
 MESHES = 4
-MORE = 2.0  # a stress no mesh has settled may be this many times what it reads: under its limit by that, it is passed
 
 
 @dataclass(eq=False)

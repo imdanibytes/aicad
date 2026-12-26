@@ -255,6 +255,9 @@ def read_joint(node, decl, profile, where: str, endurance: float | None = None) 
     bodies, bolted = read_bodies(built_of(node, holder if len(parts) > 1 else parts[0]), parts, profile, frame, endurance,
                                 (*decl.as_one, *decl.gripped))
     order = [next(p for p in parts if p.path == b.name) for b in bodies]
+    if bolted and decl.follows:
+        raise ModelError(f"{where}: {len(bolted)} screws join these parts, and what one is tightened to is not followed here: name "
+                         f"those parts one at a time, or ask solid.strong_ok, which reads their screws", code="bad-check-args")
     if bolted and decl.preload is None:
         raise ModelError(f"{where}: {len(bolted)} screws join these parts: say what each is tightened to pull "
                          f"(preload=20000 * N)", code="bad-check-args")

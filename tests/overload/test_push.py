@@ -1,4 +1,4 @@
-"""`overload.push` read from a design: the way a sim moves a face, the three figures it writes, and what a limit makes of them.
+"""`overload.push` read from a design: the way a sim moves a face, the four figures it writes, and what a limit makes of them.
 CalculiX is stood in for by a force written by hand (`by_hand`) but in the last test; `test_benchmarks` holds the real one to
 closed forms."""
 import shutil
@@ -8,9 +8,10 @@ import pytest
 
 from aicad import Assembly, Box, MPa, N, Part, Sim, build, given, limit, m, mm
 from aicad.analysis.program import Answer, Program, ProgramError, Settled
+from aicad.core.graph import ModelError
 from aicad.kits import overload, solid
 from aicad.kits.overload import pushing
-from aicad.kits.overload.ccx_run import Followed
+from aicad.kits.overload.ccx_run import Followed, Stance, way_deck
 
 pytest.importorskip("netgen")
 LONG, WIDE, DEEP, FAR = 40.0, 8.0, 4.0, 4.0
@@ -46,8 +47,8 @@ class Rig(Assembly):
         yield overload.push(self.arm, held=[self.arm.root], name="push", **self.asked)
 
 
-def checks(**how) -> dict:
-    result = build(type("Rig", (Rig,), how)(), level="heavy")
+def checks(cls=Rig, **how) -> dict:
+    result = build(type("Rig", (cls,), how)(), level="heavy")
     assert result.checks, result.diagnostics
     return {c.name: c for c in result.checks}
 
@@ -65,10 +66,11 @@ def by_hand(monkeypatch):
             asked.append((case, closely))
             shares = np.linspace(0, 1, 41)
             coarse = len(case.mesh.tets) == len(asked[0][0].mesh.tets)
-            size = peak * (1 + off * coarse) * (0.5 + case.curve[0][0] / 500) * (1 - np.abs(2 * shares - 1))
+            size = peak * (1 + off * coarse) * (0.5 + case.stuff[0].curve[0][0] / 500) * (1 - np.abs(2 * shares - 1))
             way = np.array(case.loads[0].by)
             still = np.zeros_like(case.mesh.points)
-            shapes = ((0.25, still), (0.75, still), (1.0, shape(case.mesh.points)))
+            none = np.zeros((len(still), 6)), np.zeros(len(still))
+            shapes = tuple(Stance(at, bent, *none) for at, bent in ((0.25, still), (0.75, still), (1.0, shape(case.mesh.points))))
             return Answer(Followed(shares, size[:, None] * way / np.linalg.norm(way), shapes), (Settled("nothing", 0, 1),))
         monkeypatch.setattr(pushing, "followed", followed_)
         return asked
@@ -87,7 +89,7 @@ def test_the_figures_are_read_along_the_way_and_held_to_the_limits(by_hand):
     judged = {name.split()[1]: c.passed for name, c in got.items() if "at" in name.split() and "in 'snapped'" in name}
     assert judged == {"push_peak": True, "push_mean": False, "push_energy": True}
     coarse, fine, weakest, strongest = asked  # solved once for them all
-    assert [c[0].curve[0][0] for c in asked] == pytest.approx([250, 250, 250, 390])
+    assert [c[0].stuff[0].curve[0][0] for c in asked] == pytest.approx([250, 250, 250, 390])
     assert weakest[0].mesh is strongest[0].mesh is coarse[0].mesh
     assert len(fine[0].mesh.tets) > len(coarse[0].mesh.tets)
     assert coarse[1] == 1.0 and fine[1] == pytest.approx(1.0)
@@ -107,10 +109,10 @@ def test_a_curve_is_taken_as_the_middle_of_what_the_metal_does(by_hand):
     asked = by_hand()
     curve = ((300 * MPa, 0), (400 * MPa, 0.2))
     got = checks(checks=lambda self: [overload.push(self.arm, held=[self.arm.root], curve=curve, name="push")])
-    assert [c[0].curve[1][0] for c in asked[2:]] == pytest.approx([400 * 250 / 320, 400 * 390 / 320])
+    assert [c[0].stuff[0].curve[1][0] for c in asked[2:]] == pytest.approx([400 * 250 / 320, 400 * 390 / 320])
     said = {i.name: i for i in got["push in 'snapped'"].inputs}
     assert "78% to 122%" in said["varies"].value and "MTR Survey" in said["varies"].source
-    assert "the part's sizes" in said["range"].value
+    assert "the parts' sizes" in said["range"].value
 
 
 def test_a_metal_that_can_t_be_followed_at_an_end_shows_no_limit_to_hold(monkeypatch, by_hand):
@@ -118,12 +120,12 @@ def test_a_metal_that_can_t_be_followed_at_an_end_shows_no_limit_to_hold(monkeyp
     stand_in = pushing.followed
 
     def followed_(case, closely=1.0, **how):
-        if case.curve[0][0] > 300:
+        if case.stuff[0].curve[0][0] > 300:
             raise ProgramError("CalculiX did not settle on an answer", code="program-unsettled")
         return stand_in(case, closely, **how)
     monkeypatch.setattr(pushing, "followed", followed_)
     judged = next(c for name, c in checks(limits={"push_peak": {"at_most": 500 * N}}).items() if "push_peak" in name and "in 's" in name)
-    assert judged.code == "not-shown" and "of the strongest metal it may be made of" in judged.message
+    assert judged.code == "not-shown" and "of the strongest material it may be made of" in judged.message
 
 
 def test_a_part_that_runs_into_itself_shows_no_limit_to_hold(by_hand):
@@ -161,7 +163,7 @@ def test_a_face_pushed_free_is_pushed_evenly(by_hand):
     case = asked[0][0]
     [(far, pull)] = case.pushes
     assert far == pytest.approx(FAR) and pull.sum(axis=0) == pytest.approx((0, 0, -1)) and np.isnan(case.moves).all()
-    assert case.curve == ((250, 0), (400, 0.2))
+    assert case.stuff[0].curve == ((250, 0), (400, 0.2))
 
 
 def test_a_stress_check_says_it_can_t_follow_a_face_moved():
@@ -177,6 +179,51 @@ def test_a_part_no_sim_moves_is_told_how_to(by_hand):
     asked = by_hand()
     got = checks(sims=lambda self: ())
     assert not asked and "moved=(0 * mm, 0 * mm, -3 * mm)" in got["push"].message
+
+
+class Stop(Strip):
+    """What the strip is pushed against, a little under it."""
+
+    material = "petg"
+    process = "fdm"
+
+
+class Pressed(Rig):
+    held = ("arm", "stop")
+
+    def build(self):
+        super().build()
+        self.stop = Stop().at(0 * mm, 0 * mm, -(DEEP + 1) * mm)
+
+    def checks(self):
+        yield overload.push(self.arm, self.stop, held=[getattr(self, name).root for name in self.held], name="push", friction=0.2,
+                            curve={self.arm: ((250 * MPa, 0), (400 * MPa, 0.2))})
+
+
+def test_two_parts_go_out_each_of_its_own_stuff(by_hand):
+    asked = by_hand()
+    got = checks(cls=Pressed)["push in 'snapped'"]
+    first, _, weakest, strongest = (case for case, _ in asked)
+    assert first.friction == 0.2 and 0 < first.glide < 0.5 and set(first.mesh.body) == {0, 1}
+    metal, print_ = (next(of for of in first.stuff if bool(of.curve) == curved) for curved in (True, False))
+    assert len(metal.curve) == 2 and 500 < print_.modulus < 1500  # PETG's, less at its infill
+    soft, stiff = (min(of.modulus for of in case.stuff) for case in (weakest, strongest))
+    assert stiff / print_.modulus == pytest.approx(print_.modulus / soft) == pytest.approx(3431 / 2300) and "petg may be 67% to 149% as stiff" in " ".join(str(i.value) for i in got.inputs)
+    assert "MEET1_2" in way_deck(first) and "*PLASTIC" in way_deck(first)
+
+
+def test_a_part_that_nothing_holds_is_refused(by_hand):
+    by_hand()
+    got = checks(cls=Pressed, held=("arm",))
+    assert "nothing holds or moves" in got["push in 'snapped'"].message
+
+
+def test_a_curve_says_whose_it_is():
+    arm, stop = Strip(), Stop()
+    with pytest.raises(ModelError, match="says whose each is"):
+        overload.push(arm, stop, held=[arm.root], curve=((250 * MPa, 0),))
+    with pytest.raises(ModelError, match="a part it is not asked about"):
+        overload.push(arm, held=[arm.root], curve={stop: ((250 * MPa, 0),)})
 
 
 @pytest.mark.skipif(shutil.which("ccx") is None, reason="needs CalculiX")

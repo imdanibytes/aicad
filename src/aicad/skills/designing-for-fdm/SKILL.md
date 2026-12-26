@@ -38,7 +38,7 @@ support. A part that builds is not yet a part that prints.
 | a flat roof that must stay flat | a bridge, about 10mm or less | `allow("potential-overhang", on=self.slot, reason="8mm bridge")` |
 | a bin, a holder, a pot | one pocket from the top, the floor solid | `Extrude(..., cut=True)` stopping above the bed |
 | a wall that must be stiffer | ribs 0.8 to 1.2mm and at least `min_wall` (1.2mm at the default), not a thicker wall | `Box(...).on(...)` ribs |
-| a snap or a clip | flexing in the bed's plane, tapered, a root fillet | PETG; its strain stated in a `check()` |
+| a snap or a clip | flexing in the bed's plane, tapered, a root fillet | PETG; `overload.push` with the part it snaps past (`aicad help overload`) |
 
 Rules in `resources/decisions.md`; the numbers in `resources/numbers.md`.
 
@@ -108,7 +108,7 @@ More in `resources/sounds-like.md`.
 ## Known limits
 
 - No bridge-length rule yet (M3a): see Step 3.
-- `load-across-layers` reads a load's direction, not the bending it causes (`holds_ok` does, with `[fdm] walls` and `infill`); a snap's strain is not modelled: state it in the docstring or a `check()`.
+- `load-across-layers` reads a load's direction, not the bending it causes (`holds_ok` does, with `[fdm] walls` and `infill`); a snap is solved with what it snaps past by `overload.push` (it needs CalculiX: `aicad help overload`), its force and the share of its strength it uses; without it, state its strain in a `check()`.
 
 ## Resources
 

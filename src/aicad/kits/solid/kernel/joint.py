@@ -52,7 +52,7 @@ class SolidBody:
     `fine` points `(x, y, z, size)` round which every mesh of it is as fine as `size` times its `share`; `data` its
     material's figures (`aicad.strength.data`), which know its heat; `layers`, of a print, `(the unit way they stack, the
     share of `limit` it bears across them)`; `least_endurance` what stands for `endurance` where it is None
-    (`bears.least_endurance`)."""
+    (`bears.least_endurance`); `process` how it is made."""
 
     name: str
     shape: object
@@ -74,6 +74,7 @@ class SolidBody:
     data: Heated | None = None
     layers: tuple = ()
     least_endurance: float = np.inf
+    process: str = ""
 
     def at(self, data: Heated) -> "SolidBody":
         """It as stiff and as strong as its material's figures are at a temperature (`SolidCase.data`)."""
@@ -194,7 +195,7 @@ def _figures(built, profile, endurance: float | None, turn) -> dict:
                          f"project.toml:\n[materials.{named.value}]\n{lines}", path=part.path, code="unknown-material",
                          source=part._source)
     nu = got["poisson"]
-    return {"material": named.value, "e": got["modulus"], "limit": got["yield_strength"],
+    return {"material": named.value, "process": process, "e": got["modulus"], "limit": got["yield_strength"],
             "nu": POISSON if nu is None else nu, "endurance": endurance, "ultimate": got["ultimate_strength"],
             "density": grams_per_cm3(built, profile) * 1e-9,
             "expansion": None if expansion is None else expansion[0],

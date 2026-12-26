@@ -108,6 +108,16 @@ def printed(name: str, values: dict) -> Printed:
     return Printed(name, bond=bond.band if bond is not None and bond.band is not None else (), **figures)
 
 
+# how far a print's modulus is from one printer and its settings to another: the ends of what was published
+E_VARIES = {"pla": ((2300, 3431), Source("Polymers, PMC11760914", "printed PLA's modulus over 18 settings of layer height, heat "
+                                         "and speed: 2762 to 3431MPa", "public",
+                                         url="https://pmc.ncbi.nlm.nih.gov/articles/PMC11760914/",
+                                         note="the low end is Prusament's sheet")),
+            "abs": ((1807, 2246.6), Source("Tymrak, Kreiger and Pearce, Materials & Design 58 (2014)", "the mean modulus of ABS "
+                                           "printed on several open-source printers, 1807MPa", "public",
+                                           url="https://digitalcommons.mtu.edu/materials_fp/49/",
+                                           note="the high end is Polymaker's sheet"))}
+
 K_ACROSS = (0.5, PROPOSAL)  # across the layers (bond tests 0.3–0.55 of in-plane)
 K_OPEN = (0.3, CNC_HOOKS)  # ABS and ASA printed without an enclosure (CNC Kitchen's ASA hook, 29%)
 
@@ -120,6 +130,9 @@ def _printed(name: str, e, e_ratio, s_xy, z_ratio, bond: tuple, k_across, s_c, h
                "compressive_strength": (s_c, STRESS), "hdt": (hdt, CELSIUS), "glass_transition": (tg, CELSIUS),
                "clamp_left": (creep, RATIO), "friction_steel": (mu, RATIO)}
     values = {(FDM, prop): Value(fig[0], unit, fig[1]) for prop, (fig, unit) in figures.items() if fig is not None}
+    if name in E_VARIES:
+        band, source = E_VARIES[name]
+        values[(FDM, "modulus")] = Value(e[0], STRESS, e[1], band, source)
     if bond:
         values[(FDM, BOND)] = Value(None, RATIO, band=bond)
     return Values(name, process_values=values)

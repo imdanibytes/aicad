@@ -12,6 +12,7 @@ CORNER = 1 / 8  # of a body's mean thickness: how near a sharp corner its stress
 SETTLED = 0.05  # a peak that moves by less than this share from one mesh to the finer one is resolved
 HOT = 0.75  # of a body's peak: the nodes over it are meshed finer
 FINER = 2.0
+MORE = 2.0  # a stress no mesh has settled may be this many times what it reads: under its limit by that, it is passed
 
 
 @dataclass(eq=False)
@@ -134,4 +135,4 @@ def hot(mesh, bodies: list, stresses: list, apart: Unreadable) -> list:
     return out
 
 
-__all__ = ["Peak", "Unreadable", "highest", "hot", "settled", "unread"]
+__all__ = ["MORE", "Peak", "Unreadable", "highest", "hot", "settled", "unread"]

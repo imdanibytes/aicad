@@ -20,8 +20,8 @@ def rolled(mesh, long: float, turn: float) -> np.ndarray:
 @pytest.mark.parametrize("turn, meets", [(0.1, False), (180, False), (345, False), (385, True)])
 def test_a_strip_rolled_past_its_own_start_runs_into_it(turn, meets):
     mesh = meshed(box((0, 0, 0), (100, 6, 2)), size=2.0)
-    inside = through_itself(mesh, rolled(mesh, 100.0, turn))
-    assert bool(len(inside)) == meets
+    within = through_itself(mesh, rolled(mesh, 100.0, turn))
+    assert bool(len(within)) == meets
     if meets:  # the last 25 degrees of it, and what they run into
-        at = mesh.points[inside, 0]
+        at = mesh.points[within, 0]
         assert ((at < 9) | (at > 91)).all()

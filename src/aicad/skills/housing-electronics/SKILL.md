@@ -117,8 +117,8 @@ More in `resources/sounds-like.md`.
 
 ## What aicad does not check
 
-Heat, buttons and LEDs reached through the case, cable strain relief and snap-fit strain are not
-modelled: state them in the docstring or a `check()`. The `Plug`'s numbers are typical; a
+Heat, buttons and LEDs reached through the case and cable strain relief are not modelled: state them
+in the docstring or a `check()`. A lid's snaps are solved by `overload.push` (aicad help overload). The `Plug`'s numbers are typical; a
 datasheet's go in a `Connector(...)`. A box that holds a supply, drivers or a controller: the power
 parts, `power=` on their ports and `electrics_ok(self)` (aicad help electrics); each core on its pins, `wiring_ok(self)` (aicad help wiring).
 

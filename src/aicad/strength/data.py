@@ -339,6 +339,11 @@ VARIES_SOURCE = Source("JCSS Probabilistic Model Code, Part 3.2 Structural steel
                             "aluminium alloys vary by 0.04 to 0.12")
 
 
+STIFFER_SOURCE = Source("Polymers, PMC11760914", "printed PLA's modulus over 18 settings of layer height, heat and speed", "public",
+                        url="https://pmc.ncbi.nlm.nih.gov/articles/PMC11760914/",
+                        note="assumed: any other print varies as much, from one printer's settings to another's")
+
+
 def yield_varies(name: str, project: tuple = (), typical: bool = False) -> tuple | None:
     """`(low, high, Source)`: the shares of a metal's yield that one batch of `name` and another may have, from its
     `yield_strength`'s band, else `VARIES` either way; None for what is no metal. `typical`: the shares of a figure in the
@@ -351,6 +356,19 @@ def yield_varies(name: str, project: tuple = (), typical: bool = False) -> tuple
     low, high = found.band
     middle = (low + high) / 2 if typical else found.number
     return low / middle, high / middle, found.band_source or found.source or UNSAID
+
+
+STIFFER = 3431 / 2300  # the stiffest printed PLA published over the softest: Prusament's sheet, 2300MPa, and tests of 2762 to 3431MPa
+
+
+def stiffness_varies(name: str, process: str, project: tuple = ()) -> tuple:
+    """`(low, high, Source)`: the shares of its modulus that one printer's print of `name` and another's may have, from its
+    `modulus`' band under `process`, else as far either way as PLA's go, since a sheet's figure may be either end's."""
+    found = registry.value(name, "modulus", process, project=project)
+    if found is None or found.band is None or found.number is None:
+        return 1 / STIFFER, STIFFER, STIFFER_SOURCE
+    low, high = found.band
+    return low / found.number, high / found.number, found.band_source or found.source or UNSAID
 
 
 def _is_metal(name: str, project: tuple) -> bool:

@@ -1,0 +1,9 @@
+# A printed snap fit: PETG on a 0.4mm nozzle, both parts laid flat.
+[project]
+process = "fdm"
+material = "petg"
+
+[fdm]
+nozzle = "0.4mm"
+min_wall = "1.2mm"          # three perimeters at 0.4mm
+infill = 1.0                # an arm this thin is all perimeters: it prints solid

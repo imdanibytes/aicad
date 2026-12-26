@@ -39,11 +39,12 @@ def borne(body, temp: float, kind: str, margin: float, profile) -> Bears:
 
 
 def crossing(stress: np.ndarray, up) -> np.ndarray:
-    """The stress (n,) that parts a print's layers, stacked along the unit `up`, or slides them on each other, of `stress`
+    """The stress (n,) that parts a print's layers, stacked along the unit `up` (one, or one a row), or slides them on each other, of `stress`
     (n, 6): its pull on them and its shear along them as von Mises weighs the two. A push on them parts nothing."""
     xx, yy, zz, xy, yz, xz = stress.T
-    pull = np.stack([np.stack([xx, xy, xz]), np.stack([xy, yy, yz]), np.stack([xz, yz, zz])]).transpose(2, 0, 1) @ np.asarray(up)
-    straight = pull @ np.asarray(up)
+    up = np.broadcast_to(up, (len(stress), 3))
+    pull = np.einsum("ijn,nj->ni", np.array([[xx, xy, xz], [xy, yy, yz], [xz, yz, zz]]), up)
+    straight = (pull * up).sum(axis=1)
     shear = np.maximum((pull ** 2).sum(axis=1) - straight ** 2, 0.0)
     return np.sqrt(np.maximum(straight, 0.0) ** 2 + 3 * shear)
 

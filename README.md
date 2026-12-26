@@ -215,6 +215,7 @@ Smaller ones to start from:
 - [examples/monitor_stand.py](examples/monitor_stand.py): a VESA 100 monitor stand written as the steps a person would say, its head following the `vesa` card.
 - [examples/enclosure/](examples/enclosure/): a printed case for a bought-in PCB, with heat-set inserts, countersunk lid screws and a USB-C opening.
 - [examples/bookshelf/](examples/bookshelf/): a 1.6m pine bookshelf whose dados and rebates the wood kit cuts.
+- [examples/snap_clip/](examples/snap_clip/): a printed snap fit, the force to push it home and pull it out, and how much of its strength it uses on the way.
 - [examples/knob/](examples/knob/): a revolved knob with grip ribs, pressed on a 6mm D-shaft.
 - [examples/gearbox/](examples/gearbox/): a printed planetary gearbox, proved to mesh and turn.
 

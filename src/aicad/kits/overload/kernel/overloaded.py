@@ -1,4 +1,4 @@
-"""`overload.carries_ok` measured: the part and its loads read from the build as `solid.strong_ok` reads them, solved by
+"""`overload.carries_ok` measured: the parts and their loads read from the build as `solid.strong_ok` reads them, solved by
 CalculiX on two meshes, and what it yields and moves by held to its limits. What the two meshes differ by is each
 figure's range, and a figure passes only with all of its range."""
 from dataclasses import dataclass
@@ -16,10 +16,9 @@ from aicad.core.units import mm
 from aicad.kernel.measure.base import check_result
 from aicad.kits.overload.ccx_run import OFF, OVER, WORKING, overloaded
 from aicad.kits.overload.hardening import said_of
-from aicad.kits.overload.kernel.pushed import gripped, not_printed, posed, too_hot
+from aicad.kits.overload.kernel.pushed import all_gripped, gripped, not_printed, posed, too_hot
 from aicad.kits.solid.kernel.running import built_of, cases_of, read_joint
-from aicad.kits.solid.kernel.study import MORE
-from aicad.kits.solid.peaks import highest, unread
+from aicad.kits.solid.peaks import MORE, highest, unread
 from aicad.materials import value
 from aicad.process import project_materials
 
@@ -64,7 +63,8 @@ def _on_a_mesh(asked, case, decl, share: float) -> tuple:
     mesh, answer = asks.mesh, overloaded(asks)
     got = answer.value
     strain = np.maximum(el.at_nodes(mesh, got[OVER if OVER in got else WORKING].strain[..., None])[:, 0], 0.0)
-    [peak], corners = highest(mesh, asked.bodies, strain, unread(mesh, asked.bodies, None, gripped(asked, case)), "")
+    peaks, corners = highest(mesh, asked.bodies, strain, unread(mesh, asked.bodies, None, gripped(asked, case)), "")
+    peak = max(peaks, key=lambda p: p.reading.value)
     return ((peak.reading.value, peak.reading.at), _furthest(mesh, got[WORKING].moved), _furthest(mesh, got[OFF].moved),
             tuple(corners), answer.inputs)
 
@@ -85,15 +85,16 @@ def _bears(decl, body, profile) -> None:
 
 def measure_carries(node, decl, call):
     asked = read_joint(node, decl, call.profile, "overload.carries_ok")
-    [body] = asked.bodies
-    _bears(decl, body, call.profile)
-    not_printed(decl, body)
+    for body in asked.bodies:
+        _bears(decl, body, call.profile)
+        not_printed(decl, body)
     running = cases_of(asked.reader, sims_of(node.part))
     for case in running.cases:
-        if why := too_hot(body, case):
+        all_gripped(decl, asked, case)
+        if why := too_hot(asked, case):
             return check_result(node, decl, FAIL, f"\"{case.name}\": {why}", code="over-strained")
     if not any(case.loads or any(case.rises) for case in running.cases):
-        raise ModelError(f"{decl.label}: no sim of {node.part.path} loads {body.name}: say what pushes on it, Sim(\"dropped\", "
+        raise ModelError(f"{decl.label}: no sim of {node.part.path} loads {asked.bodies[0].name}: say what pushes on it, Sim(\"dropped\", "
                          f"given(self.hook.eye, force=(0 * N, 0 * N, -9000 * N)))", code="bad-check-args", source=decl.source)
     found = []
     for case in running.cases:
@@ -102,11 +103,11 @@ def measure_carries(node, decl, call):
         except (MeshRefused, NotSolved) as err:
             return check_result(node, decl, FAIL, f"\"{case.name}\" is not solved: {err}", code="not-solved")
         except ProgramError as err:
-            raise ProgramError(f"\"{case.name}\": {err}", code=err.code, source=decl.source, path=body.name) from None
-    return _verdict(node, decl, call, body, running, found)
+            raise ProgramError(f"\"{case.name}\": {err}", code=err.code, source=decl.source, path=asked.bodies[0].name) from None
+    return _verdict(node, decl, call, asked.bodies, running, found)
 
 
-def _verdict(node, decl, call, body, running, found: list):
+def _verdict(node, decl, call, bodies, running, found: list):
     def worst(of) -> Overloading:
         return max(found, key=lambda o: of(o).most)
 
@@ -116,7 +117,7 @@ def _verdict(node, decl, call, body, running, found: list):
             f"\"{moving.name}\" itself, {round(t.value, 4):.2g}mm of it left after \"{setting.name}\"")
     inputs = (*(Input(f"loads: {k}", "; ".join(v) or "none", "derived", "this assembly's sims() and the build")
                 for k, v in running.said.items()),
-              said_of(decl.curve, body), *(Input("assumed", a, "assumed", "aicad") for a in body.assumed),
+              *(i for b in bodies for i in (said_of(decl.curve, b), *(Input("assumed", a, "assumed", "aicad") for a in b.assumed))),
               Input("range", f"strain {s.moved:.2%}, movement {m.moved:.2g}mm, set {round(t.moved, 4):.2g}mm", "derived",
                     "how far each moved from one mesh to a finer one"),
               *strained.inputs)

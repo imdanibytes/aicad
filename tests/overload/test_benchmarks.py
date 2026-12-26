@@ -9,14 +9,13 @@ from scipy.optimize import brentq
 
 from aicad.analysis.program import ProgramError
 from aicad.kits.overload import ccx_run
-from aicad.kits.overload.ccx_run import OFF, OVER, WORKING, OverloadCase, followed, overloaded
+from aicad.kits.overload.ccx_run import OFF, OVER, WORKING, OverloadCase, Stuff, followed, overloaded
 from aicad.kits.overload.pushing import read_push
 from aicad.kits.solid.solid_loads import ForceLoad, MovedFace, PressureLoad
 from tests.solid.shapes import box, meshed, model, pulled
 
 pytestmark = pytest.mark.skipif(shutil.which("ccx") is None, reason="needs CalculiX")
 E, YIELD = 210000.0, 250.0
-NEVER = ((1e6, 0.0),)  # a yield nothing here reaches
 
 
 def face_at(mesh, axis, end) -> int:
@@ -45,7 +44,7 @@ def test_a_strip_bends_as_the_elastica():
     long, wide, deep, k = 100.0, 5.0, 2.0, 3.0
     mesh, held = bar(2.0, long, wide, deep)
     load = k * E * wide * deep ** 3 / 12 / long ** 2
-    case = OverloadCase(mesh, held, (ForceLoad(0, (face_at(mesh, 0, 1),), (0, 0, -load)),), E, 0.0, NEVER)
+    case = OverloadCase(mesh, held, (ForceLoad(0, (face_at(mesh, 0, 1),), (0, 0, -load)),), (Stuff(E, 0.0),))
     moved = overloaded(case).value[WORKING].moved[np.abs(mesh.points[:, 0] - long) < 1e-6].mean(axis=0)
     inward, down = elastica(k)
     assert down > 0.6 and -moved[2] / long == pytest.approx(down, rel=0.01)
@@ -60,11 +59,11 @@ def test_a_strip_pushed_by_a_distance_takes_the_elastica_s_force():
     ks = np.linspace(0, k, 16)
     down = np.array([0.0, *(elastica(x)[1] for x in ks[1:])]) * long
     way = np.array((0, 0, -down[-1]))
-    case = OverloadCase(mesh, held, (MovedFace(0, (face_at(mesh, 0, 1),), tuple(way), free=True),), E, 0.0, NEVER)
+    case = OverloadCase(mesh, held, (MovedFace(0, (face_at(mesh, 0, 1),), tuple(way), free=True),), (Stuff(E, 0.0),))
     got = read_push(case, way, followed(case).value)
     assert got.peak == pytest.approx(k * unit, rel=0.02) and got.at == pytest.approx(down[-1])
     assert got.energy * 1000 == pytest.approx(np.trapezoid(ks * unit, down), rel=0.02)
-    assert got.clear is None
+    assert got.doubt is None
 
 
 def test_a_bar_pulled_past_its_peak_shows_considere_s():
@@ -76,7 +75,7 @@ def test_a_bar_pulled_past_its_peak_shows_considere_s():
     strains = np.concatenate([(0, 0.0005, 0.002, 0.005, 0.01, 0.02), np.linspace(0.04, 0.4, 19)])
     curve = tuple(zip(np.maximum(strength * strains ** n, 100.0), strains))
     way = np.array((0.3 * long, 0, 0))
-    case = OverloadCase(mesh, held, (MovedFace(0, (face_at(mesh, 0, 1),), tuple(way), free=True),), E, 0.3, curve)
+    case = OverloadCase(mesh, held, (MovedFace(0, (face_at(mesh, 0, 1),), tuple(way), free=True),), (Stuff(E, 0.3, curve),))
     gone = followed(case).value
     got = read_push(case, way, gone)
     assert got.peak == pytest.approx(strength * n ** n * np.exp(-n) * side ** 2, rel=0.01)
@@ -90,7 +89,7 @@ def test_a_face_let_go_springs_back(free):
     """Moved, let go, moved again and further: elastic, so nothing is left of it, and the force is as the distance."""
     mesh, held = bar(5.0, 80.0, 10.0, 12.0)
     by = (0.0, 0.0, -0.2)
-    got = overloaded(OverloadCase(mesh, held, (MovedFace(0, (face_at(mesh, 0, 1),), by, free),), E, 0.3, NEVER, margin=1.5)).value
+    got = overloaded(OverloadCase(mesh, held, (MovedFace(0, (face_at(mesh, 0, 1),), by, free),), (Stuff(E, 0.3),), margin=1.5)).value
     end = np.abs(mesh.points[:, 0] - 80) < 1e-6
     assert np.abs(got[OFF].moved).max() < 1e-5
     assert got[OVER].moved[end, 2].mean() == pytest.approx(1.5 * by[2], rel=0.05 if free else 1e-4)
@@ -101,7 +100,7 @@ def test_small_loads_move_a_part_as_the_solid_kit_s_own_solver_does():
     mesh, held = bar(5.0, 80.0, 10.0, 12.0)
     loads = (PressureLoad(0, (face_at(mesh, 2, 1),), 0.02), ForceLoad(0, (face_at(mesh, 0, 1),), (3.0, 5.0, -4.0)))
     ours = model(mesh, held, e=E).settle(sum(load.forces(mesh, None) for load in loads)).u
-    got = overloaded(OverloadCase(mesh, held, loads, E, 0.3, NEVER, margin=2.0)).value
+    got = overloaded(OverloadCase(mesh, held, loads, (Stuff(E, 0.3),), margin=2.0)).value
     assert np.abs(got[WORKING].moved - ours).max() < 2e-3 * np.abs(ours).max()
     assert np.abs(got[OVER].moved - 2 * ours).max() < 5e-3 * np.abs(ours).max()
 
@@ -125,7 +124,7 @@ def test_a_bar_bent_past_its_yield_stays_bent_by_what_theory_leaves():
     long, deep, over = 100.0, 10.0, 1.3
     mesh, held = bar(3.3, long, 10.0, deep)
     core = (3 - 2 * over) ** 0.5
-    got = overloaded(OverloadCase(mesh, held, (Couple(face_at(mesh, 0, 1), core, deep / 2),), E, 0.0, ((YIELD, 0.0),))).value
+    got = overloaded(OverloadCase(mesh, held, (Couple(face_at(mesh, 0, 1), core, deep / 2),), (Stuff(E, 0.0, ((YIELD, 0.0),)),))).value
     first = 2 * YIELD / E / deep  # the curvature it yields at
     tip = np.abs(mesh.points[:, 0] - long) < 1e-6
     for stage, curvature in ((WORKING, first / core), (OFF, first * (1 / core - over))):
@@ -135,7 +134,7 @@ def test_a_bar_bent_past_its_yield_stays_bent_by_what_theory_leaves():
 def test_a_pulled_bar_gives_way_at_its_yield_and_is_no_answer():
     mesh, held = bar(5.0, 50.0, 10.0, 10.0)
     pull = (ForceLoad(0, (face_at(mesh, 0, 1),), (0.8 * YIELD * 100, 0, 0)),)
-    case = OverloadCase(mesh, held, pull, E, 0.3, ((YIELD, 0.0),), margin=1.5)
+    case = OverloadCase(mesh, held, pull, (Stuff(E, 0.3, ((YIELD, 0.0),)),), margin=1.5)
     with pytest.raises(ProgramError, match="short of 1.5") as err:
         overloaded(case)
     assert err.value.code == "program-unsettled"
@@ -145,7 +144,7 @@ def test_a_pulled_bar_gives_way_at_its_yield_and_is_no_answer():
 def test_a_load_that_went_astray_is_no_answer(monkeypatch):
     """What the holds carry is worked out apart from what CalculiX was told."""
     mesh, held = bar(5.0, 50.0, 10.0, 10.0)
-    case = OverloadCase(mesh, held, (PressureLoad(0, (face_at(mesh, 2, 1),), 1.0),), E, 0.3, NEVER)
+    case = OverloadCase(mesh, held, (PressureLoad(0, (face_at(mesh, 2, 1),), 1.0),), (Stuff(E, 0.3),))
     whole = ccx_run._pressed
     monkeypatch.setattr(ccx_run, "_pressed", lambda c: whole(c)[1:])
     with pytest.raises(ProgramError, match="holds do not carry") as err:
@@ -159,13 +158,13 @@ def test_loads_on_a_face_that_meets_a_mirror_are_all_carried():
     top = (face_at(mesh, 2, 1),)
     held = np.abs(mesh.points) < 1e-6
     for load in (ForceLoad(0, top, (5.0, 0.0, -10.0)), PressureLoad(0, top, 1.0)):
-        got = overloaded(OverloadCase(mesh, held, (load,), E, 0.3, NEVER))
+        got = overloaded(OverloadCase(mesh, held, (load,), (Stuff(E, 0.3),)))
         assert got.settled[0].left < 1e-5
 
 
 def test_a_warm_bar_grows():
     mesh, held = bar(5.0, 50.0, 10.0, 10.0)
-    got = overloaded(OverloadCase(mesh, held, (), E, 0.0, NEVER, rise=100.0, expansion=12e-6)).value
+    got = overloaded(OverloadCase(mesh, held, (), (Stuff(E, 0.0, rise=100.0, expansion=12e-6),))).value
     end = np.abs(mesh.points[:, 0] - 50) < 1e-6
     assert got[WORKING].moved[end, 0].mean() == pytest.approx(50 * 12e-4, rel=0.03)
     assert np.abs(got[OFF].moved).max() < 1e-6

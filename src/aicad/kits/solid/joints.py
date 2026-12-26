@@ -120,7 +120,7 @@ def _weighed(values: np.ndarray, by: np.ndarray) -> float:
     return float(values @ by) / total if total > 0 else 0.0
 
 
-def _nearest(points: np.ndarray, corners: np.ndarray) -> tuple:
+def nearest_on(points: np.ndarray, corners: np.ndarray) -> tuple:
     """`(r, distance)`: the place (r, s) on each curved triangle `corners` (p, 6, 3) nearest its point, kept inside."""
     x = np.full((len(points), 2), 1 / 3)
     for _ in range(12):
@@ -153,7 +153,7 @@ def pair(mesh: TetMesh, ours: np.ndarray, theirs: np.ndarray, *, reach: float, m
     k = min(NEAREST, len(theirs))
     _, near = cKDTree(corners[:, :3].mean(axis=1)).query(points, k=k)
     near = near.reshape(len(points), k)
-    x, far = _nearest(np.repeat(points, k, axis=0), corners[near.ravel()])
+    x, far = nearest_on(np.repeat(points, k, axis=0), corners[near.ravel()])
     best = far.reshape(-1, k).argmin(axis=1)
     pick = np.arange(len(points)) * k + best
     x, far, tri = x[pick], far[pick], near[np.arange(len(points)), best]

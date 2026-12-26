@@ -96,7 +96,7 @@ def test_what_goes_out_is_the_design_s(monkeypatch):
     check = holds(asked={"curve": ((260 * MPa, 0), (400 * MPa, 0.15))})
     coarse, fine = stood_in.asked
     assert len(fine.mesh.tets) > len(coarse.mesh.tets)
-    assert fine.curve == ((260, 0), (400, 0.15)) and fine.margin == 1.1
+    assert fine.stuff[0].curve == ((260, 0), (400, 0.15)) and fine.margin == 1.1
     assert fine.dead.sum(axis=0) == pytest.approx((0, 0, -Rig.load))
     assert np.ptp(fine.mesh.points[fine.fast.any(axis=1), 0]) < 1e-6  # the root's face and nothing else
     assert "curve = " in "\n".join(map(str, check.inputs))

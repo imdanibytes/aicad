@@ -101,7 +101,8 @@ _LINES = (
     "refused)",
     "  power lost, spur gears fed by a jet or a mist: L = mech.MeshLoss(STAGE, torque=271*N*m, speed=2000*rpm, "
     "width=40*mm, oil=\"ISO VG 68\", oil_temp=66)   NASA TP-1622: L.sliding, L.rolling, L.windage, L.power, L.least to "
-    "L.most (0.32 to 1.29 of power: the spread of the tests it was compared with), L.efficiency, L.efficiency_range; "
+    "L.most (0.32 to 1.29 of power: the spread of the tests it was compared with; wider in an "
+    "ester, mech.Oil(..., base=\"ester\"), a turbine oil whose teeth slide several times easier), L.efficiency, L.efficiency_range; "
     "a ring pair too; helical refused; mech.Rating(..., oil=, oil_temp=) takes it in place of the typical 0.98",
     "  mech.BearingLoss(\"cylindrical roller\", pitch_d=, load=, speed=, oil=, oil_temp=)   one bearing's (or \"deep "
     "groove ball\", \"spherical roller\" with static_rating=); mech.PlanetaryLoss(GB.sun_planet, GB.planet_ring, "

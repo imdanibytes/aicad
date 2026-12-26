@@ -8,7 +8,7 @@ import pytest
 from aicad import N, deg, m, mm, rpm
 from aicad.errors import AicadError
 from aicad.kits import mech
-from aicad.kits.mech.gear_loss import SPREAD, contact_loss, windage
+from aicad.kits.mech.gear_loss import SPREAD, contact_loss, ester_friction, mineral_friction, windage
 
 SPUR = mech.Mesh(mech.GearSpec(48, 3.175 * mm), mech.GearSpec(80, 3.175 * mm))
 # 50cP at 66C, TP-1622's estimate of the teeth's oil
@@ -82,7 +82,8 @@ def _oh58() -> tuple[mech.Mesh, mech.Mesh]:
                                                                    shift=planet.shift))
 
 
-OIL_E, OIL_K = mech.Oil("E", 33.91, 5.87, 0.93), mech.Oil("K", 26.39, 5.09, 0.98)
+# NASA's "formulated gear lubricant", a dibasic acid ester, and a turbine oil of pentaerythritol ester
+OIL_E, OIL_K = mech.Oil("E", 33.91, 5.87, 0.93, "ester"), mech.Oil("K", 26.39, 5.09, 0.98, "ester")
 # taken, not published: the face width and the bearing's static rating (ISO 76 for rollers 10mm long)
 OH58 = {"planets": 3, "width": 25 * mm, "bearing_kind": "spherical roller", "bearing_d": 54 * mm,
         "bearing_rating": 100000 * N}
@@ -94,8 +95,8 @@ OH58 = {"planets": 3, "width": 25 * mm, "bearing_kind": "spherical roller", "bea
     (OIL_K, 60, 100, {25: 99.64, 50: 99.49, 75: 99.40, 100: 99.33}), (OIL_K, 99, 25, {75: 99.15, 100: 99.07}),
     (OIL_K, 99, 100, {10: 99.66, 25: 99.62, 50: 99.52, 75: 99.44, 100: 99.36})])
 def test_the_helicopters_stage_is_within_its_range(oil, temp, speed, measured):
-    """All of table IV's 124 duties were tried on 2026-12-26: 121 are within. Outside are oil K's at 10% torque, 60C
-    (99.83%, twice) and 82C (99.75%), which lose less than `least`."""
+    """All of table IV's 124 duties were tried on 2026-12-26: 122 are within. Outside are oil K's at 10% torque and 60C
+    (99.83%, twice), which lose less than `least`."""
     sun_planet, planet_ring = _oh58()
     for load, efficiency in measured.items():
         loss = mech.PlanetaryLoss(sun_planet, planet_ring, torque=1405 * load / 100 * N * m,
@@ -115,6 +116,29 @@ def test_a_stages_teeth_meet_at_the_speeds_about_its_carrier():
     assert loss.bearing.load.value == pytest.approx(gears.ratio * 1.0 / (gears.centre_distance.value / 1000), rel=0.01)
     each = loss.sun_mesh.power + loss.ring_mesh.power + loss.bearing.power
     assert loss.power.value == pytest.approx(3 * each.value)
+
+
+def test_an_ester_slides_easier_than_a_mineral_oil():
+    """#404: Benedict and Kelley's friction is a mineral oil's; NASA TM-83716's for an ester, at figure 5's kind of
+    contact, is a few times less, and grows with the pressure where the other hardly does."""
+    contact = {"mu": 5.0, "vs": 3.0, "vt": 40.0}
+    ester = [ester_friction(w, req=0.02, temp=71, **contact) for w in (4e5, 8e5)]
+    mineral = [mineral_friction(w, **contact) for w in (4e5, 8e5)]
+    # by hand at 0.8506GPa, slide to roll 0.15: 0.00209 + 0.01443 - 0.00142 + 0.00620 - 0.00133 + 0.00260 - 0.00039
+    assert ester[0] == pytest.approx(0.0222, abs=2e-4)
+    assert ester[0] < mineral[0] and ester[1] / ester[0] > 1.2 > mineral[1] / mineral[0]
+    # one value either side of the slide to roll where the fit ends
+    ends = [ester_friction(4e5, 5.0, slip * 20, 40.0, 0.02, 71) for slip in (0.3499, 0.3501)]
+    assert ends[0] == pytest.approx(ends[1], rel=1e-3)
+
+
+def test_an_esters_range_is_smooth_discs_to_a_mineral_oils_most():
+    mineral, ester = (_spur(271, 2000, oil=mech.Oil("one", 211.0, 17.65, 0.89, base)) for base in ("mineral", "ester"))
+    assert ester.most.value == pytest.approx(mineral.most.value)
+    assert ester.sliding < mineral.sliding and ester.rolling.value == pytest.approx(mineral.rolling.value)
+    assert ester.least < ester.power < ester.most
+    with pytest.raises(AicadError, match="'mineral' or 'ester'"):
+        mech.Oil("glycol", 200.0, 40.0, 1.0, "polyglycol")
 
 
 # --- a bearing, a rating, and what is refused ----------------------------------------------------------------------

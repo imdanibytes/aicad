@@ -88,14 +88,21 @@ class PlainBearingError(AicadError):
 
 @dataclass(frozen=True)
 class Oil:
-    """A lubricating oil by its kinematic viscosity at 40 and 100C (`nu40`, `nu100`, cSt) and its density at 15C
-    (g/cm3): `kinematic(at)` (cSt) by ASTM D341's Walther line, `viscosity(at)` its dynamic viscosity (Pa s) at `at`
-    C. `mech.OILS["SAE 30"]`."""
+    """A lubricating oil by its kinematic viscosity at 40 and 100C (`nu40`, `nu100`, cSt), its density at 15C (g/cm3)
+    and its `base`, "mineral" or "ester" (a synthetic turbine oil), whose teeth slide easier (`MeshLoss`):
+    `kinematic(at)` (cSt) by ASTM D341's Walther line, `viscosity(at)` its dynamic viscosity (Pa s) at `at` C.
+    `mech.OILS["SAE 30"]`."""
 
     name: str
     nu40: float
     nu100: float
     density: float
+    base: str = "mineral"
+
+    def __post_init__(self):
+        if self.base not in ("mineral", "ester"):
+            raise PlainBearingError(f"Oil {self.name!r} base is 'mineral' or 'ester', got {value_text(self.base)}: no "
+                                    f"other oil's friction is known here", source=caller_source())
 
     def kinematic(self, at: float) -> float:
         """The kinematic viscosity (cSt, mm2/s) at `at` C: Walther's line through nu40 and nu100 (`ASTM_D341`)."""

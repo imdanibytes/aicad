@@ -19,6 +19,10 @@ _LINES = (
     "near the ratio and why",
     "    or mech.Planetary(sun=12, planet=15, ring=42, module=1.5*mm, planets=3): validated; a small fault is repaired "
     "and GB.changes says what",
+    "    or mech.Planetary.of(SUN, PLANET, RING, steps=(31, 32, 31, 32)) (planets=4 when even) from three spur GearSpecs, "
+    "nothing repaired: a ring of other teeth than sun + 2·planet, its shift making up the difference (a refusal names "
+    "the shift), or of its own module and angle at one base pitch; steps: the tooth steps of 360deg/(sun + ring) from "
+    "planet to planet, for a set whose planets are not evenly spaced",
     "  GB.sun, GB.planet, GB.ring: GearSpecs, shifts set (ring = sun + 2·planet); GB.sun_planet, GB.planet_ring: "
     "Meshes",
     "  GB.ratio = 1 + ring/sun; GB.mesh_period = 360deg/ring of carrier; GB.centre_distance; GB.rim_d (the ring's "
@@ -387,7 +391,8 @@ _LINES = (
     "  undercut at an explicit shift: shift=\"auto\", or more teeth",
     "  pointed teeth (top land 0 or less): less shift, a smaller addendum, more teeth; pointed only after the "
     "project's backlash: the sketch's refusal names the most backlash that keeps a tip",
-    "  a Mesh of different modules or pressure angles, a ring as a, a ring no larger than its mate",
+    "  a Mesh of different modules or pressure angles (but spur gears of one base pitch, module x cos(angle), mesh), "
+    "a ring as a, a ring no larger than its mate",
     "  counts that are not a planetary set: the ring is repaired to sun + 2·planet, or the sun by a tooth or two for "
     "(sun + ring)/planets; otherwise the nearest valid sets are listed",
     "  options() with no survivor: the nearest rejected sets with their reasons, and the fix for those reasons: a top "

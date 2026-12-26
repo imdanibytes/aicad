@@ -1,0 +1,2 @@
+### Added
+- Planetary sets as real gearboxes have them (#390): `mech.Planetary.of(sun, planet, ring, steps=)` takes three gears of your own, planets at uneven places, and a ring whose shift makes up a tooth difference. `mech.Mesh` takes two spur gears of one base pitch, whatever module and pressure angle each is written at, and `GearSpec.shift_at(angle)` is a gear's shift written at another angle.

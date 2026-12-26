@@ -36,7 +36,7 @@ from aicad.errors import caller_source
 from aicad.kits.mech.mesh import CONTACT_MIN, KHK_DIFFERENCE, KHK_RING_TEETH, Mesh
 from aicad.checks import check_of
 from aicad.kits.mech.rating import PlanetaryRating
-from aicad.kits.mech.spec import MIN_TEETH, GearError, GearSpec, printed
+from aicad.kits.mech.spec import MIN_TEETH, GearError, GearSpec, inv, printed
 from aicad.profile import active_profile
 
 MODULES = tuple(m * mm for m in (1.0, 1.25, 1.5, 1.75, 2.0))  # options() tries each, larger teeth print better
@@ -89,8 +89,12 @@ class Options(list):
         return "\n".join(lines)
 
 
+COAXIAL = 0.01  # mm: `Planetary.of`'s two centre distances agree within it (a tenth of the usual backlash)
+
+
 class Planetary:
-    """A planetary set: sun, N equal planets, a fixed ring, one module.
+    """A planetary set: sun, N equal planets, a fixed ring, one module (`Planetary.of` takes three gears of your own,
+    with the planets at uneven places or a ring of other teeth, module or angle).
 
         gb = mech.Planetary(sun=12, planet=15, ring=42, module=1.2 * mm, planets=3)
         gb.sun, gb.planet, gb.ring                # GearSpecs: sun and planet auto-shifted, x_r = x_s + 2 x_p
@@ -104,6 +108,8 @@ class Planetary:
     (sun + ring)/N is whole; neighbour, refused when the planets clash. Each
     repair is said in `changes`; a refusal (`bad-gear`) names the nearest
     valid sets."""
+
+    _ring_addendum_needed: float | None = None  # a set from counts: the ring addendum its planets clear
 
     def __init__(self, sun, planet, ring, module, planets, *, pressure_angle=20 * deg, backlash=None,
                  ring_wall=2.4 * mm):
@@ -147,6 +153,67 @@ class Planetary:
         self.changes = tuple(changes)
 
     @classmethod
+    def of(cls, sun: GearSpec, planet: GearSpec, ring: GearSpec, *, planets=None, steps=None, ring_wall=2.4 * mm
+           ) -> "Planetary":
+        """A set from three spur gears of your own, nothing repaired: the ring may have more or fewer teeth than
+        sun + 2·planet, its shift (and its own module and angle, at one base pitch) making up the difference. `planets`
+        evenly spaced, or `steps`, the tooth steps of 360deg/(sun + ring) from each planet to the next, all round:
+
+            mech.Planetary.of(sun, planet, ring, steps=(31, 32, 31, 32))
+
+        `bad-gear` where the ring's shift does not put the planets at the sun's centre distance (it names the shift that
+        does), the steps do not go once round, or neighbours clash."""
+        source = caller_source()
+        for name, spec, inside in (("sun", sun, False), ("planet", planet, False), ("ring", ring, True)):
+            if not isinstance(spec, GearSpec) or spec.internal != inside or spec.helical:
+                raise GearError(f"Planetary.of {name} is a spur {'internal' if inside else 'external'} GearSpec, got "
+                                f"{value_text(spec)}", source=source)
+        _check_lengths(sun.module, ring_wall, source)
+        whole = sun.teeth + ring.teeth
+        if (planets is None) == (steps is None):
+            raise GearError("Planetary.of takes planets= (evenly spaced) or steps= (the tooth steps between them), one "
+                            "of them", source=source)
+        if steps is None:
+            if not _whole(planets) or planets < 1:
+                raise GearError(f"Planetary.of planets is a whole number, at least 1, got {value_text(planets)}",
+                                source=source)
+            if whole % planets:
+                at = [i * whole // planets for i in range(planets + 1)]
+                near = tuple(q - p for p, q in zip(at, at[1:]))
+                raise GearError(f"{planets} planets cannot be evenly spaced: (sun + ring)/{planets} = {whole}/{planets} "
+                                f"is not whole. The nearest places that assemble: steps={near}", source=source)
+            steps = (whole // planets,) * planets
+        elif not (isinstance(steps, (tuple, list)) and steps and all(_whole(k) and k > 0 for k in steps)
+                  and sum(steps) == whole):
+            raise GearError(f"Planetary.of steps are whole numbers over 0 that add up to sun + ring = {whole}, got "
+                            f"{value_text(steps)}", source=source)
+        gb = cls.__new__(cls)
+        try:
+            gb._hold(sun, planet, ring, tuple(steps), ring_wall, None)
+        except GearError as exc:
+            raise GearError(exc.message, source=source) from None
+        apart = gb.planet_ring.centre_distance.value - gb.sun_planet.centre_distance.value
+        if abs(apart) > COAXIAL:
+            raise GearError(f"the ring holds the planets {gb.planet_ring.centre_distance} from its centre and the sun "
+                            f"{gb.sun_planet.centre_distance}: {gb._ring_shift_fix()}", source=source)
+        clash = gb._clash()
+        if clash is not None:
+            raise GearError(clash, source=source)
+        gb.changes = ()
+        return gb
+
+    def _ring_shift_fix(self) -> str:
+        """The ring shift that puts its planets at the sun's centre distance."""
+        planet, ring = self.planet, self.ring
+        cos = (ring.radii()[1] - planet.radii()[1]) / self.sun_planet.centre_distance.value
+        if not 0 < cos < 1:
+            return "no shift of this ring meets it: more or fewer ring teeth"
+        a = math.radians(ring.pressure_angle.value)
+        shift = planet.shift_at(ring.pressure_angle) + (inv(math.acos(cos)) - inv(a)) * (
+            ring.teeth - planet.teeth) / (2 * math.tan(a))
+        return f"give the ring shift={shift:.4f}"
+
+    @classmethod
     def _make(cls, z_s: int, z_p: int, z_r: int, module: Quantity, planets: int, pressure_angle, backlash,
               ring_wall: Quantity, target: float | None) -> "Planetary":
         """A set from counts already coaxial and assembled, no repair (`options()`); `GearError` from a spec."""
@@ -156,16 +223,19 @@ class Planetary:
         return gb
 
     def _setup(self, z_s, z_p, z_r, module, planets, pressure_angle, backlash, ring_wall, target) -> None:
-        self.module, self.planets, self.ring_wall, self.target = module, planets, ring_wall, target
-        self.sun = GearSpec(z_s, module, pressure_angle, backlash=backlash)
-        self.planet = GearSpec(z_p, module, pressure_angle, backlash=backlash)
-        self.sun_planet = Mesh(self.sun, self.planet)
-        x_r = self.sun.shift + 2 * self.planet.shift
+        sun = GearSpec(z_s, module, pressure_angle, backlash=backlash)
+        self.module, self.planet = module, GearSpec(z_p, module, pressure_angle, backlash=backlash)
+        x_r = sun.shift + 2 * self.planet.shift
         self._ring_addendum_needed = self._ring_addendum(z_r, x_r, pressure_angle, backlash)
         addendum = min(1.0, max(RING_ADDENDUM_FLOOR, self._ring_addendum_needed))
-        self.ring = GearSpec(z_r, module, pressure_angle, shift=x_r, backlash=backlash, internal=True,
-                             addendum=addendum)
-        self.planet_ring = Mesh(self.planet, self.ring)
+        ring = GearSpec(z_r, module, pressure_angle, shift=x_r, backlash=backlash, internal=True, addendum=addendum)
+        self._hold(sun, self.planet, ring, ((z_s + z_r) // planets,) * planets, ring_wall, target)
+
+    def _hold(self, sun, planet, ring, steps: tuple[int, ...], ring_wall, target) -> None:
+        """The set's own: its three specs, their meshes and the tooth steps between its planets."""
+        self.sun, self.planet, self.ring, self.steps, self.planets = sun, planet, ring, steps, len(steps)
+        self.module, self.ring_wall, self.target = sun.module, ring_wall, target
+        self.sun_planet, self.planet_ring = Mesh(sun, planet), Mesh(planet, ring)
 
     def _ring_addendum(self, z_r: int, x_r: float, pressure_angle, backlash) -> float:
         """The largest ring addendum, in 0.01 steps and at most 1.0, whose tip clears the planet's interference
@@ -184,6 +254,10 @@ class Planetary:
     def ratio(self) -> float:
         """Turns of the sun per turn of the carrier, the ring fixed: 1 + z_r / z_s."""
         return 1 + self.ring.teeth / self.sun.teeth
+
+    @property
+    def _even(self) -> bool:
+        return len(set(self.steps)) == 1
 
     @property
     def mesh_period(self) -> Quantity:
@@ -215,7 +289,9 @@ class Planetary:
         text = (f"sun {self.sun.teeth}, planet {self.planet.teeth} ×{self.planets}, ring {self.ring.teeth}, module "
                 f"{self.module}: {ratio}, rim {_mm(self.rim_d.value)}, contact {self.sun_planet.contact_ratio:.3g} "
                 f"sun-planet / {self.planet_ring.contact_ratio:.3g} planet-ring, smallest top land {_mm(land)}")
-        if self.ring.addendum < 1.0:
+        if not self._even:
+            text += f", tooth steps {'/'.join(map(str, self.steps))}"
+        if self.ring.addendum < 1.0 and self._ring_addendum_needed is not None:
             text += f", ring addendum {self.ring.addendum:.2f} (internal interference)"
         return text
 
@@ -241,12 +317,16 @@ class Planetary:
         return Pose(0 * mm, 0 * mm, n, (math.degrees(turn) % 360) * deg)
 
     def planet_poses(self, crank=0 * deg, n=0 * mm) -> list[Pose]:
-        """Planet i at the centre distance in direction 2 pi i / N + c, turned that direction times (1 - z_r/z_p)."""
+        """Planet i at the centre distance in its direction (`steps` of 2 pi / (z_s + z_r) from planet 0's: 2 pi i / N
+        when even) + c, turned that direction times (1 - z_r/z_p)."""
         c, n = self._crank(crank, n, "planet_poses")
         a, zp, zr = self.centre_distance.value, self.planet.teeth, self.ring.teeth
         out = []
         for i in range(self.planets):
-            theta = 2 * math.pi * i / self.planets + c
+            if self._even:
+                theta = 2 * math.pi * i / self.planets + c
+            else:
+                theta = 2 * math.pi * sum(self.steps[:i]) / sum(self.steps) + c
             out.append(Pose(a * math.cos(theta) * mm, a * math.sin(theta) * mm, n,
                             (math.degrees(theta * (1 - zr / zp)) % 360) * deg))
         return out
@@ -273,8 +353,9 @@ class Planetary:
     # --- checks ---------------------------------------------------------------------------
 
     def _span(self) -> tuple[float, float]:
-        """(a planet's tip diameter, the distance between neighbouring planets' centres) in mm."""
-        gap = math.inf if self.planets == 1 else 2 * self.centre_distance.value * math.sin(math.pi / self.planets)
+        """(a planet's tip diameter, the distance between the nearest two planets' centres) in mm."""
+        share = 1 / self.planets if self._even else min(self.steps) / sum(self.steps)
+        gap = math.inf if self.planets == 1 else 2 * self.centre_distance.value * math.sin(math.pi * share)
         return self.planet.tip_d.value, gap
 
     def _clash(self) -> str | None:
@@ -305,22 +386,31 @@ class Planetary:
     def _checks(self, name: str | None, fdm: tuple[bool, bool, bool]):
         """`checks()` with whether the sun, the planets and the ring are extruded prints (`fdm`) known."""
         base = name or "planetary"
+        cut_ring = self.ring.addendum < 1.0 and self._ring_addendum_needed is not None
         yield from self.sun._checks(f"{base} sun", fdm[0])
         yield from self.planet._checks(f"{base} planet", fdm[1])
         yield from self.ring._checks(f"{base} ring", fdm[2])
         yield from self.sun_planet._pair_checks(f"{base} sun-planet", fdm[:2])
         for check in self.planet_ring._pair_checks(f"{base} planet-ring", fdm[1:]):
-            if self.ring.addendum < 1.0 and "involute interference" in check.label:
+            if cut_ring and "involute interference" in check.label:
                 # an agent reading only the checks learns the ring's tooth was shortened
                 cut = f"ring addendum cut to {self.ring.addendum:.2f} (internal interference)"
                 check = dataclasses.replace(check, note=f"{cut}; {check.note}" if check.note else cut)
             yield check
         zs, zp, zr, k = self.sun.teeth, self.planet.teeth, self.ring.teeth, self.planets
-        yield check_of(f"{base}: coaxial (ring = sun + 2·planet)", zr == zs + 2 * zp, measured=zr,
-                       expected=f"{zs} + 2·{zp} = {zs + 2 * zp}", fix=f"ring={zs + 2 * zp}")
-        yield check_of(f"{base}: assembly ((sun + ring)/{k} whole)", (zs + zr) % k == 0,
-                       measured=f"({zs} + {zr})/{k} = {(zs + zr) / k:g}", expected="a whole number",
-                       fix=f"a sun and ring whose sum divides by {k}")
+        if zr == zs + 2 * zp:
+            yield check_of(f"{base}: coaxial (ring = sun + 2·planet)", True, measured=zr,
+                           expected=f"{zs} + 2·{zp} = {zs + 2 * zp}")
+        else:  # `of()` refused a ring that does not meet it
+            yield check_of(f"{base}: coaxial (one centre distance)", True, measured=self.planet_ring.centre_distance,
+                           expected=f"{self.centre_distance}, the sun's: the ring's shift makes up "
+                                    f"{zr - zs - 2 * zp:+d} teeth")
+        if self._even:
+            yield check_of(f"{base}: assembly ((sun + ring)/{k} whole)", True,
+                           measured=f"({zs} + {zr})/{k} = {(zs + zr) / k:g}", expected="a whole number")
+        else:
+            yield check_of(f"{base}: assembly (whole tooth steps round)", True, measured=str(self.steps),
+                           expected=f"whole steps, {zs + zr} in all")
         tips, gap = self._span()
         yield check_of(f"{base}: neighbour (planets clear each other)", tips < gap, measured=round(tips, 3) * mm,
                        expected="any" if k == 1 else f"< {gap:.3f}mm (neighbouring planets' centres)",

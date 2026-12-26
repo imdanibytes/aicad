@@ -490,6 +490,13 @@ class GearSpec:
         return GearSpec(self.teeth, self.module, self.pressure_angle, x, self.given_backlash, self.internal,
                         self.addendum, self.dedendum, self.root_fillet, self.helix_angle, self.hand, self.herringbone)
 
+    def shift_at(self, pressure_angle) -> float:
+        """The shift that writes this spur gear's teeth at another pressure angle, and the module of the same base pitch
+        (m cos a): the same involutes, as thick. A ring's mate is compared with it at the ring's own angle (`Mesh`)."""
+        a, b = (math.radians(q.value) for q in (self.pressure_angle, require(pressure_angle, "angle", "GearSpec.shift_at",
+                                                                             caller_source())))
+        return (self.shift * math.tan(a) + self.teeth / 2 * (inv(a) - inv(b))) / math.tan(b)
+
     def to_plain(self) -> dict:
         """The spec as the tree shows it: the backlash in force and where it came from (`"given"`, or
         `"project"`: `[fits] gear_backlash` or the process's default), the root fillet in force; a helical gear's

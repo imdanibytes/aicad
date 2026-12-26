@@ -427,12 +427,14 @@ class Rating:
             else:
                 rho = (g.root_fillet if g.root_fillet is not None else 0.38 * g.module).value
                 _, _, ra, _ = g.radii()
-                y_f, y_s = tooth_form(g.teeth, g.shift, alpha_n, beta, g.pitch_d.value, 2 * ra, m_n,
-                                      g.dedendum * m_n, rho, eps_a)
+                y_f, y_s = tooth_form(g.teeth, g.shift, math.radians(g.pressure_angle.value), beta, g.pitch_d.value,
+                                      2 * ra, g.module.value, g.dedendum * g.module.value, rho, eps_a)
             rims.append(None if rim is None else rim_factor(g, rim))
             y_b = 1.0 if rim is None else rims[-1][0]
             ways.append(TWO_WAY.value if end in self.two_way else 1.0)
-            sigma_f = ft / (bw * m_n) * y_f * y_s * y_beta * y_b * load * k_fb
+            # each gear's own reference circle: a pair written at two modules has two, of one push along the teeth
+            own = ft * math.cos(math.radians(g.pressure_angle.value)) / math.cos(alpha_n)
+            sigma_f = own / (bw * g.module.value) * y_f * y_s * y_beta * y_b * load * k_fb
             stresses.append(sigma_f * MPa)
             safeties.append(mat.bending_limit.value * 2 * ways[-1] / sigma_f)
             forms.append((y_f, y_s))
@@ -793,7 +795,7 @@ class ShaftLoads:
             hand = 1.0 if spec.hand == "right" else -1.0
             axial = -hand * f * spec.thrust_ratio
             fr = r.fr.value
-            radius = spec.pitch_d.value / 2
+            radius = r.mesh.a.pitch_d.value / 2 * spec.teeth / r.mesh.a.teeth  # where `ft` acts
             force = (f * tx - fr * ex, f * ty - fr * ey, axial)
             out.append((force, (radius * ex, radius * ey, g.z)))
         return out

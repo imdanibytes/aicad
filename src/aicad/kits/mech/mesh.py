@@ -46,6 +46,9 @@ KHK_DIFFERENCE = 9  # ... and more teeth than its pinion by more than this
 _TOL = 1e-6  # mm: the analytic radii's comparison slack
 
 
+BASE_PITCH_SPREAD = 1e-5  # two base pitches this near are one: a module given to five decimals, as the refusal names it
+
+
 class Mesh:
     """Two meshing gears (spec §2.3): a and b, b a ring for an internal
     pair. It owns the pair's centre distance (shift-aware), working pressure
@@ -57,7 +60,8 @@ class Mesh:
         yield from mesh.checks(parts=(self.a, self.b))  # each gear's checks by its part's process, the pair's
 
     A pair that cannot mesh is refused at its line (`bad-gear`), naming
-    different modules or pressure angles, a ring as a, two rings,
+    different modules or pressure angles (two spur gears of one base pitch,
+    module x cos(angle), do mesh, however each is written), a ring as a, two rings,
     a ring no larger than its mate, shifts that leave no working angle;
     helical gears of different helix angles, of one hand, or a herringbone
     with a plain helical gear."""
@@ -75,12 +79,17 @@ class Mesh:
             if not isinstance(spec, GearSpec):
                 raise GearError(f"Mesh {name} takes a GearSpec, like mech.GearSpec(20, 1.5*mm), got "
                                 f"{value_text(spec)}", source=source)
-        if not same(a.module, b.module):
-            raise GearError(f"{a.label} and {b.label} have different modules ({a.module} and {b.module}); gears "
-                            f"mesh only at one module: give both {a.module}", source=source)
-        if not same(a.pressure_angle, b.pressure_angle):
-            raise GearError(f"{a.label} and {b.label} have different pressure angles ({a.pressure_angle} and "
-                            f"{b.pressure_angle}): give both {a.pressure_angle}", source=source)
+        written_alike = same(a.module, b.module) and same(a.pressure_angle, b.pressure_angle)
+        if not written_alike:
+            pitches = [g.module.value * math.cos(math.radians(g.pressure_angle.value)) for g in (a, b)]
+            if a.helical or b.helical or abs(pitches[0] / pitches[1] - 1) > BASE_PITCH_SPREAD:
+                what = "modules" if not same(a.module, b.module) else "pressure angles"
+                other = ("" if a.helical or b.helical or same(a.pressure_angle, b.pressure_angle) else
+                         f"; or, at one base pitch (module x cos(angle)), {b.label} at module "
+                         f"{b.module.value * pitches[0] / pitches[1]:.5f}mm")
+                raise GearError(f"{a.label} and {b.label} have different {what} ({a.module} at {a.pressure_angle} and "
+                                f"{b.module} at {b.pressure_angle}): give both {a.module} at {a.pressure_angle}{other}",
+                                source=source)
         if not same(a.helix_angle, b.helix_angle):
             raise GearError(f"{a.label} and {b.label} have different helix angles ({a.helix_angle} and "
                             f"{b.helix_angle}): helical gears on parallel shafts share one: give both "
@@ -102,8 +111,8 @@ class Mesh:
                             f"{a.teeth + KHK_DIFFERENCE + 1} (a difference above {KHK_DIFFERENCE}, KHK)",
                             source=source)
         self.a, self.b, self.internal = a, b, b.internal
-        m, alpha, xa, _, _ = a._t()  # the transverse module, pressure angle and shift (a spur gear's own)
-        xb = b._t()[2]
+        m, alpha, xb, _, _ = b._t()  # the transverse module, pressure angle and shift (a spur gear's own)
+        self._xa = xa = a._t()[2] if written_alike else a.shift_at(b.pressure_angle)  # a's shift, written as b is
         z1, z2 = a.teeth, b.teeth
         if self.internal:
             n, inv_w = z2 - z1, 2 * math.tan(alpha) * (xb - xa) / (z2 - z1) + inv(alpha)
@@ -218,9 +227,9 @@ class Mesh:
         tooth by b at the reference circle turns each flank b/(2r), so each flank moves (b/2) cos α_t across the
         transverse plane; a helical flank's normal leans β_b out of it (G2a). Read now from both specs' backlash in
         force."""
-        alpha = self.a._t()[1]  # a rack's flanks are at the pinion's a_t and lean by its b_b: the same formula
         lean = math.radians(self.a.base_helix_angle.value)
-        return (self.a.backlash + self.b.backlash) / 2 * math.cos(alpha) * math.cos(lean)
+        at = self.a if self.rack else self.b  # a rack's flanks are at the pinion's a_t and lean by its b_b
+        return (self.a.backlash * math.cos(self.a._t()[1]) + self.b.backlash * math.cos(at._t()[1])) / 2 * math.cos(lean)
 
     def pose_b(self, angle_a=0 * deg, at=0 * deg) -> Pose:
         """Where b goes, a at the origin turned `angle_a`: its centre at `centre_distance` in direction `at`, turned
@@ -265,7 +274,7 @@ class Mesh:
 
     def _pair_checks(self, name: str | None, fdm: tuple[bool, bool]):
         """The pair's analytic checks, each labelled `"<name or 'mesh a / b'>: ..."`: the same module and pressure
-        angle; for a ring, more teeth than its mate, a shift at least the mate's, KHK's unshifted 20deg rules (above
+        angle, or base pitch; for a ring, more teeth than its mate, a shift at least the mate's, KHK's unshifted 20deg rules (above
         34 teeth, a difference above 9) and its tip clear of the pinion's interference point; each gear's involute
         reaching the mate's contact (its flank start against the start of the active profile); the contact ratio at
         least 1.2 (a warning under 1.3)."""
@@ -274,15 +283,20 @@ class Mesh:
         if self.rack:
             yield from self._rack_checks(label, fdm)
             return
-        yield check_of(f"{label}: same module and pressure angle", True, measured=f"m{a.module}, {a.pressure_angle}",
-                       expected="one module and one pressure angle")
+        if same(a.module, b.module):
+            yield check_of(f"{label}: same module and pressure angle", True, measured=f"m{a.module}, {a.pressure_angle}",
+                           expected="one module and one pressure angle")
+        else:
+            yield check_of(f"{label}: same base pitch", True, expected="one module x cos(pressure angle)",
+                           measured=f"m{a.module} at {a.pressure_angle}, m{b.module} at {b.pressure_angle}")
         if self.internal:
             yield check_of(f"{label}: ring has more teeth than its mate", True, measured=f"{b.teeth} and {a.teeth}",
                            expected=f"ring > {a.teeth}")
-            low = b.shift < a.shift - 1e-9
-            yield check_of(f"{label}: ring shift at least the mate's", not low, measured=b.shift,
-                           expected=f">= {a.shift:.3f}",
-                           fix=f"give the ring shift >= {math.ceil(a.shift * 1000 - 1e-6) / 1000:.3f}" if low else None)
+            if same(a.pressure_angle, b.pressure_angle):  # shifts compare only at one reference angle; written at two,
+                low = b.shift < a.shift - 1e-9  # the tip and involute checks below judge the pair
+                yield check_of(f"{label}: ring shift at least the mate's", not low, measured=b.shift,
+                               expected=f">= {a.shift:.3f}",
+                               fix=f"give the ring shift >= {math.ceil(a.shift * 1000 - 1e-6) / 1000:.3f}" if low else None)
             if a.shift == 0 and b.shift == 0 and a.pressure_angle.value == 20:
                 yield check_of(f"{label}: ring above {KHK_RING_TEETH} teeth (KHK, 20deg unshifted)",
                                b.teeth > KHK_RING_TEETH, measured=b.teeth, expected=f"> {KHK_RING_TEETH}",
@@ -349,12 +363,12 @@ class Mesh:
         """The least ring shift whose tip reaches the pinion's interference point (the centre distance and working
         angle follow the shift), by bisection; None when none within 2 modules more."""
         a, b = self.a, self.b
-        alpha = math.radians(a.pressure_angle.value)
-        m, n = a.module.value, b.teeth - a.teeth
+        alpha = math.radians(b.pressure_angle.value)
+        m, n = b.module.value, b.teeth - a.teeth
         r2, rb2 = b.radii()[0], b.radii()[1]
 
         def margin(x: float) -> float:
-            inv_w = 2 * math.tan(alpha) * (x - a.shift) / n + inv(alpha)
+            inv_w = 2 * math.tan(alpha) * (x - self._xa) / n + inv(alpha)
             if not 0 < inv_w <= INV_MAX:
                 return -1.0
             aw = inv_inverse(inv_w)

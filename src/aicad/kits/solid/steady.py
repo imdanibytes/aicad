@@ -30,9 +30,9 @@ _KERNEL = "aicad.kits.solid.kernel.steady_solved"
 
 class _Figure:
     """The plugin of both: the one facet it `writes` of the assembly at `scope`, from the view `figures` (its kernel's:
-    each figure on the last two meshes and its shape in words, and what they rest on, or why there are none)."""
+    each figure on the last two meshes, how its bolts' grip may move it and its shape in words, and what they rest on, or why there are none)."""
 
-    version = 2
+    version = 3
     reads = ()
 
     @property
@@ -45,11 +45,14 @@ class _Figure:
         if not rows:
             return {facet: FacetValue({}, self.name, missing={key: f"{facet}[{self.scope}]: {words}"})}
         # a finer mesh is softer: what is left to fall is under what the last one took off
-        bands = [(fine - abs(coarse - fine), fine) for coarse, fine, _ in rows]
-        each = [Input(f"mode {i}", f"{high:.4g}Hz ({low:.4g} to {high:.4g}), {shape}", "derived", "the solve")
-                for i, ((low, high), (*_, shape)) in enumerate(zip(bands, rows), 1) if shape]
+        bands = [((fine - abs(coarse - fine)) * least, fine * most) for coarse, fine, (least, most), _ in rows]
+        coarse, fine, reach, _ = rows[0]
+        grip = [Input("grip", f"how widely the screws press the parts together moves it {reach[0] - 1:+.1%} to {reach[1] - 1:+.1%}, "
+                      f"the mesh {-abs(coarse / fine - 1):+.1%}", "derived", "the solve")] if reach != (1.0, 1.0) else []
+        each = [Input(f"mode {i}", f"{fine:.4g}Hz ({low:.4g} to {high:.4g}), {shape}", "derived", "the solve")
+                for i, ((low, high), (_, fine, _, shape)) in enumerate(zip(bands, rows), 1) if shape]
         return {facet: FacetValue({key: rows[0][1]}, self.name, {key: origin},
-                                  (Input(facet, words, "derived", "the solve"), *each), bands={key: bands[0]})}
+                                  (Input(facet, words, "derived", "the solve"), *grip, *each), bands={key: bands[0]})}
 
 
 @dataclass(frozen=True)

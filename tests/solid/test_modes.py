@@ -1,12 +1,13 @@
 """`solid.modes` read from a design: several modes with their shapes, the parts' own weight, what bolts hold together, and one
 solve a build."""
 import math
+import re
 
 import numpy as np
 import pytest
 import scipy.sparse as sp
 
-from aicad import Assembly, Box, Datum, Holes, Part, build, deg, g, hole, mm
+from aicad import Assembly, Box, Datum, Holes, Hz, N, Part, build, deg, g, hole, limit, mm
 from aicad.cache import BuildCache
 from aicad.catalog import M5
 from aicad.kits import solid
@@ -14,6 +15,7 @@ from aicad.kits.solid.kernel import steady_solved
 from aicad.kits.solid.kernel.pressed import pressed
 from aicad.kits.solid.mode_shapes import Mode, matched
 from aicad.kits.solid.solving import System
+from aicad.parts import Screw
 from tests.solid.shapes import box, meshed, model, on
 
 E, RHO = 210000.0, 7.85e-9
@@ -186,3 +188,59 @@ def test_the_smoother_knows_the_stiffest_thing_in_the_mesh_however_alone_it_stan
     force = np.where(held, 0.0, 1.0).ravel()
     moved = system.solve(force)
     assert system.iterations < 60 and np.abs(system.k @ moved - force)[~held.ravel()].max() < 1e-5
+
+
+def test_how_widely_a_bolt_may_grip_is_in_the_range_of_every_mode():
+    """The least is no more than the head's own press, the most less than one body; what is not known is told."""
+    gripped, whole = (rings(type("Lap", (Lap,), {"how": how})()) for how in ("gripped", "as_one"))
+    ranges = [tuple(map(float, re.search(r"Hz \((\S+) to (\S+)\)", line).groups())) for _, line in said(gripped)]
+    for (low, high), (hz, _) in zip(ranges, said(gripped)):
+        assert low < 0.96 * hz and high > 1.01 * hz
+    assert ranges[0][1] <= said(whole)[0][0] * 1.005  # no bolt holds more than one body does
+    assert "grip" in {i.name for i in gripped.inputs} and "grip" not in {i.name for i in whole.inputs}
+
+
+def test_a_limit_a_bolted_joint_meets_only_as_taken_is_warned_of():
+    class Judged(Lap):
+        def build(self):
+            super().build()
+            limit(self, "first_mode", at_least=235 * Hz)
+
+    result = build(Judged(), level="heavy")
+    assert next(c for c in result.checks if c.name == "rings").measured > 235
+    assert "limit-band" in {d.code for d in result.diagnostics}
+
+
+class Tapped(Part):
+    material, process = "steel", "cnc"
+
+    def build(self):
+        self.bar = Box(60 * mm, 20 * mm, 8 * mm)
+        self.top = Datum.frame(at=(20 * mm, 0 * mm, 8 * mm), normal="+z")
+        self.tap = Holes(hole.tapped(M5, thread_length=8 * mm)).through(self.top)
+        self.port("root", self.bar.left)
+
+
+class Screwed(Assembly):
+    """A strip on a block by one screw: drawn, tightened, and all that touches in contact with friction; or gripped."""
+
+    drawn = False
+
+    def build(self):
+        self.near = Tapped()
+        self.far = Strip().at(40 * mm, 0 * mm, 8 * mm, turn=180 * deg)
+        if self.drawn:
+            self.screw = Screw("ISO 4017 M5", length=10 * mm).at(20 * mm, 0 * mm, 11 * mm, axis="-z")
+
+    def checks(self):
+        parts = (self.near, self.far, *([self.screw] if self.drawn else []))
+        joins = {"preload": 5000 * N} if self.drawn else {"gripped": [(self.near, self.far)]}
+        yield solid.modes(*parts, held=[self.near.root], name="rings", **joins)
+
+
+@pytest.mark.slow
+def test_a_joint_solved_with_its_screw_and_friction_is_in_the_range_of_its_grip():
+    drawn, gripped = (rings(type("Screwed", (Screwed,), {"drawn": d})()) for d in (True, False))
+    [low, high] = map(float, re.search(r"Hz \((\S+) to (\S+)\)", said(gripped)[0][1]).groups())
+    assert low < drawn.measured < high
+    assert gripped.measured == pytest.approx(drawn.measured, rel=0.03)

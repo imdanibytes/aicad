@@ -16,13 +16,15 @@ WAYS = ("along x", "along y", "along z", "turning about x", "turning about y", "
 @dataclass(eq=False)
 class Mode:
     """One `figure` (Hz) and its shape: `moves` (n, 3) at the `points` (n, 3) of the bodies `body` (n,), and `parts`
-    (b, 7), each body's share of its energy by `WAYS`, those of a body that moves without straining signed by which way."""
+    (b, 7), each body's share of its energy by `WAYS`, those of a body that moves without straining signed by which way;
+    `reach`, the least and the most times `figure` it is as its bolts may grip."""
 
     figure: float
     points: np.ndarray = None
     body: np.ndarray = None
     moves: np.ndarray = None
     parts: np.ndarray = field(default=None)
+    reach: tuple = (1.0, 1.0)
 
 
 def read_shapes(model, figures, shapes) -> list:

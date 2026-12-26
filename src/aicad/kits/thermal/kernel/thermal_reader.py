@@ -75,7 +75,7 @@ def _material(part, profile):
         made = replace(made, conductivity=ThermalFigure(given[0], given[0], given[0],
                                                         Source(given[1], "declared in the project", "typical")))
     declared = type(part).emissivity if hasattr(type(part), "emissivity") else None
-    if isinstance(declared, (int, float)) and not isinstance(declared, bool) and 0 < declared <= 1:
+    if isinstance(declared, (int, float)) and not isinstance(declared, bool) and 0 <= declared <= 1:
         fig = ThermalFigure(float(declared), float(declared), float(declared),
                             Source(f"{type(part).__name__}.emissivity", "declared on the part's class", "typical"))
         made = replace(made, emissivity=fig)

@@ -10,7 +10,7 @@
 - `source(part, watts)`: a record (as `buy` is), never a check: the heat a part gives off, beside what the circuits
   give (a cable's I²R, a supply's (1 − η)/η × its output). `aicad analyse FILE --facet heat` lists every part's.
 - `network(ambient=, convection=FREE_AIR)`: the steady-state lumped network of the checking assembly's leaf parts
-  (`aicad.kits.thermal.thermal_network`): contacts by h_c·A, convection and linearised radiation to the ambient, the band
+  (`aicad.kits.thermal.thermal_network`): contacts by h_c·A, convection and radiation to the ambient, the band
   over each assumed figure's range. Heavy alone, as `build_order` is: a fast build declares it, `aicad analyse`,
   `aicad build --level heavy` and `aicad build --only thermal` run it (and print its tables), solved once and kept in
   `.aicad/facets` (P4). Its line is the report: nodes, the hottest, what it assumed. A run that solves it rates each cable in `cables_ok`'s current

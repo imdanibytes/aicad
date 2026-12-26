@@ -87,9 +87,6 @@ What is refused, not guessed (bad-surroundings): no air, or next to none, round 
 its figures do not hold; a height the planet's air is not known at; the Moon's warmth where nobody says it. Air too thin for a
 check's sums fails that check by its own code (aero-thin-air, propeller-thin-air).
 
-In a vacuum or thin air the thermal kit reads hot parts too hot: it takes radiation as at the ambient's temperature, which is
-less than a hot part gives off, and where little else cools it the rise can come out over half too large.
-
 What stays as on Earth: making the parts; ratings of cables and supplies, whose makers rate them in ordinary air up to about 2km, so
 check theirs for thin air; timber frames; a part's own service_temp; and the weight of a design read when it is declared
 (mech.LinkageStand, weld frames), which follows the run and the project but not one sim. Gravity does not weaken with height."""

@@ -199,20 +199,21 @@ def test_one_network_listed_any_way_solves_to_the_same_bits():
 def test_the_band_holds_a_familys_conductance_between_its_grid_points():
     """A cold part fed by a heated one through two joint families: its temperature peaks with the metal joints'
     conductance between two of the grid's `STEPS` points (a better metal joint cools the hot part, and warms the cold
-    one until the polymer path takes over). The grid alone missed the peak by 0.12K; the band climbs to it."""
+    one until the polymer path takes over). The grid alone missed the peak by 0.12K; the band climbs to it. Nothing radiates (it is in h, as it was
+    when this was found): that would flatten the peak."""
     a, b, c = (PartKey(f"m.{x}") for x in "abc")
-    nodes = {a: ThermalNode(0.016, 0.016, (0.9, 0.85, 0.95), None, 0.005),
-             b: ThermalNode(0.04, 0.04, (0.9, 0.85, 0.95), None, 0.005),
-             c: ThermalNode(0.003, 0.0, (0.9, 0.85, 0.95), None, 0.005)}
+    nodes = {a: ThermalNode(0.016, 0.016, (0.0,) * 3, None, 0.005),
+             b: ThermalNode(0.04, 0.04, (0.0,) * 3, None, 0.005),
+             c: ThermalNode(0.003, 0.0, (0.0,) * 3, None, 0.005)}
     links = {(a, b, "metal"): ThermalLink(6.77e-05, FAMILIES["metal"], "metal"),
              (b, c, "polymer"): ThermalLink(1.269e-04, FAMILIES["polymer"], "polymer"),
              (a, c, "metal"): ThermalLink(6e-06, FAMILIES["metal"], "metal")}
-    heat, h = {a: 10.0, b: 0.0, c: 0.0}, (10.0, 5.0, 20.0)
+    heat, h = {a: 10.0, b: 0.0, c: 0.0}, (15.142, 9.856, 25.428)
     temps = _plugin_temperature(nodes, links, heat, 20.0, h)
     lo, hi = temps.bands[c]
     grid = max(solve_network(nodes, links, heat, 20.0, h[i], e, f)[c] for i, e, f in corners(links))
     steps = 400
-    swept = [solve_network(nodes, links, heat, 20.0, 5.0, "low", {"metal": 1894.0 * (11000.0 / 1894.0) ** (s / steps),
+    swept = [solve_network(nodes, links, heat, 20.0, 9.856, "low", {"metal": 1894.0 * (11000.0 / 1894.0) ** (s / steps),
                                                                    "polymer": 100.0})[c] for s in range(steps + 1)]
     assert max(swept) > grid + 0.1  # the peak is between the grid's points
     assert max(swept) <= hi + 1e-9 and hi - max(swept) < 1e-3, (max(swept), hi)

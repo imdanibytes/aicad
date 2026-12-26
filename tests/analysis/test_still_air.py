@@ -14,12 +14,12 @@ from aicad.kits.thermal.thermal_still import (
     CONDUCTIVITY,
     DRIVE,
     PRANDTL,
-    StillAir,
     StillSkin,
     air_round,
     coefficient,
     emitted,
     passing,
+    still_air,
 )
 
 ROOM = 20.0
@@ -79,7 +79,7 @@ def test_a_gap_reads_as_the_two_limits_of_elenbaas():
     assert passing(0.01) * 0.59 * 0.01 ** 0.25 == pytest.approx(0.01 / 24, rel=1e-2)
     assert passing(1e6) == pytest.approx(1.0, abs=1e-6) and passing(0.0) == 0.0
     open_ = StillSkin(0.5, 0, 0.1)
-    assert coefficient((open_, open_._replace(gap=0.0)), 20.0) == pytest.approx(coefficient((open_,), 20.0))  # half shut in
+    assert coefficient((open_, open_._replace(gap=0.0)), 20.0, ROOM, still_air()) == pytest.approx(coefficient((open_,), 20.0, ROOM, still_air()))  # half shut in
 
 
 def test_a_hollow_gives_the_room_what_its_mouth_does():
@@ -143,7 +143,8 @@ def test_dark_fins_radiate_as_the_box_round_them_less_what_passes_through():
     # radiation alone: a stated convection that is next to nothing
     got = _rises({"sink": Black()}, watts=2.0, convection=thermal.convection(1e-6))
     box = 2 * (0.123 * 0.1 + 0.036 * 0.1 + 0.123 * 0.036)
-    per = 4 * 5.670374419e-8 * (ROOM + 273.15) ** 3
+    cold, warm = ROOM + 273.15, ROOM + 273.15 + got["sink"][0]
+    per = 5.670374419e-8 * (warm ** 4 - cold ** 4) / (warm - cold)
     # a line that goes in at the foot of a gap and out at its head meets no fin: the box's by a few hundredths less
     assert 0.94 * per * box < 2.0 / got["sink"][0] < per * box
 
@@ -232,7 +233,8 @@ MEASURED = {  # (fin height, gap, mm): fins, W the air took, K over the room
 
 def test_fifteen_measured_sinks_are_in_their_ranges():
     """Yazicioglu's sinks (METU, 2005), fins 250mm tall on a 180mm base: the rises are measured, the watts Tari and Mehrtash's
-    (2012, table 4), who solved for what the back lost. The misses over a tenth stay shown here, never fitted: ours are cool."""
+    (2012, table 4), who solved for what the back lost. The misses over a tenth stay shown here, never fitted: all read cool
+    but the widest gap of the lowest fins."""
     off = {}
     for (high, gap), (fins, watts, measured) in MEASURED.items():
         sink = Yazicioglu(fins=fins, width=(3 * fins + (fins - 1) * gap) * mm, high=high * mm, tall=250 * mm, base=1 * mm)
@@ -240,7 +242,7 @@ def test_fifteen_measured_sinks_are_in_their_ranges():
         assert low < measured < most, (high, gap)
         if abs(rise / measured - 1) > 0.1:
             off[high, gap] = round(rise / measured, 2)
-    assert off == {(5, 5.85): 0.88, (5, 8.8): 0.87, (15, 8.8): 0.79, (15, 14.7): 0.85, (25, 8.8): 0.84, (25, 14.7): 0.85}
+    assert off == {(5, 85.5): 1.11, (15, 8.8): 0.82, (25, 8.8): 0.86, (25, 14.7): 0.9}
 
 
 def test_a_low_wall_leaves_the_skin_beside_it_open():
@@ -275,7 +277,7 @@ def test_a_lying_cylinder_reads_as_the_formula_for_one(across):
     for rise in (5.0, 40.0):
         ra = DRIVE * rise * (across / 1e3) ** 3
         nu = (0.6 + 0.387 * ra ** (1 / 6) / (1 + (0.559 / PRANDTL) ** (9 / 16)) ** (8 / 27)) ** 2
-        assert coefficient(skin, rise) == pytest.approx(nu * CONDUCTIVITY / (across / 1e3), rel=0.08)
+        assert coefficient(skin, rise, 40 - rise / 2, still_air()) == pytest.approx(nu * CONDUCTIVITY / (across / 1e3), rel=0.08)
 
 
 def test_a_ball_reads_as_the_formula_for_one():
@@ -286,12 +288,13 @@ def test_a_ball_reads_as_the_formula_for_one():
         for rise in (5.0, 40.0):
             ra = DRIVE * rise * (across / 1e3) ** 3
             nu = 2 + 0.589 * ra ** 0.25 / (1 + (0.469 / PRANDTL) ** (9 / 16)) ** (4 / 9)
-            assert low < coefficient(skin, rise) / (nu * CONDUCTIVITY / (across / 1e3)) < high
+            assert low < coefficient(skin, rise, 40 - rise / 2, still_air()) / (nu * CONDUCTIVITY / (across / 1e3)) < high
 
 
 def test_cold_skin_facing_down_sheds_as_warm_skin_facing_up():
     up, down = ((StillSkin(1.0, faces, 0.05),) for faces in (1, -1))
-    assert coefficient(up, 20.0) == coefficient(down, -20.0) == pytest.approx(2 * coefficient(down, 20.0))
+    assert coefficient(up, 20.0, 30.0, still_air()) == coefficient(down, -20.0, 50.0, still_air()) == pytest.approx(  # one film
+        2 * coefficient(down, 20.0, 30.0, still_air()))
 
 
 def test_what_a_contact_covers_is_the_skin_on_that_side():
@@ -307,12 +310,12 @@ def test_the_coefficient_agrees_with_the_rise_it_leads_to(watts):
     plate, wall, air = PartKey("m.plate"), PartKey("m.wall"), EntityKey("air", "m#air0")
     skin = (StillSkin(0.5, 1, 0.02), StillSkin(0.3, -1, 0.02), StillSkin(0.2, 0, 0.1, 1.0, 5.0))
     nodes = {k: ThermalNode(0.02, 0.02, (0.0,) * 3, 100.0, 0.01, skin=skin) for k in (plate, wall)}
-    box = ThermalAir(air, (plate,), (wall,), 0.0, (1.0, 0.67, 1.33), still=StillAir())
-    t = solve_network(nodes, {}, {plate: watts}, ROOM, 1.0, airs=(box,), still=StillAir())
-    for over, area in ((t[plate] - t[air], 0.02), (t[wall] - ROOM, 0.01)):
-        assert coefficient(skin, over) * over * area == pytest.approx(watts, rel=1e-6)
-    assert -coefficient(skin, t[wall] - t[air]) * (t[wall] - t[air]) * 0.01 == pytest.approx(watts, rel=1e-6)
-    assert flows(nodes, t, ROOM, 1.0, airs=(box,), still=StillAir()) == pytest.approx(watts, rel=1e-6)
+    box = ThermalAir(air, (plate,), (wall,), 0.0, (1.0, 0.67, 1.33), still=still_air())
+    t = solve_network(nodes, {}, {plate: watts}, ROOM, 1.0, airs=(box,), still=still_air())
+    for over, area, around in ((t[plate] - t[air], 0.02, t[air]), (t[wall] - ROOM, 0.01, ROOM)):
+        assert coefficient(skin, over, around, still_air()) * over * area == pytest.approx(watts, rel=1e-6)
+    assert -coefficient(skin, t[wall] - t[air], t[air], still_air()) * (t[wall] - t[air]) * 0.01 == pytest.approx(watts, rel=1e-6)
+    assert flows(nodes, t, ROOM, 1.0, airs=(box,), still=still_air()) == pytest.approx(watts, rel=1e-6)
 
 
 @pytest.mark.parametrize("said, gravity, conductivity, kinematic, spreads", [  # W/(m·K), m²/s and m²/s at 300K and one atmosphere
@@ -324,10 +327,16 @@ def test_an_upright_plate_in_another_gas_or_gravity(said, gravity, conductivity,
     """Churchill and Chu's formula written out with the gas's published figures, a 1m plate 20K over it."""
     rayleigh = gravity / 300 * 20 / kinematic / spreads
     by_hand = conductivity * (0.825 + 0.387 * rayleigh ** (1 / 6) / (1 + (0.492 * spreads / kinematic) ** (9 / 16)) ** (8 / 27)) ** 2
-    still = air_round(Surroundings(temperature=26.85 - 15, **said)).still
-    assert coefficient((StillSkin(1.0, 0, 1.0),), 20.0, still) == pytest.approx(by_hand, rel=0.06)
+    assert coefficient((StillSkin(1.0, 0, 1.0),), 20.0, 16.85, still_air(Surroundings(**said))) == pytest.approx(by_hand, rel=0.06)
+
+
+def test_air_is_read_at_the_film_between_the_skin_and_what_it_meets():
+    """Air's figures at 100°C in White's Viscous Fluid Flow, table A-2: a plate at 180°C in air at 20°C."""
+    conductivity, drive, prandtl = still_air().at(100.0)
+    assert conductivity == pytest.approx(0.0314, rel=0.02) and prandtl == pytest.approx(0.70, rel=0.03)
+    assert drive == pytest.approx(9.80665 / 373.15 / 2.31e-5 / 3.29e-5, rel=0.05)
 
 
 def test_no_air_takes_no_heat_but_what_shines():
     empty = air_round(Surroundings(pressure=0 * kPa))
-    assert coefficient((StillSkin(1.0, 0, 1.0),), 20.0, empty.still) == 0 and empty.draught == (0, 0, 0)
+    assert coefficient((StillSkin(1.0, 0, 1.0),), 20.0, ROOM, empty.still) == 0 and empty.draught == (0, 0, 0)

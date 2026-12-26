@@ -19,14 +19,13 @@ from aicad.analysis.plugin import FacetValue
 from aicad.errors import AicadError
 from aicad.kits.thermal.thermal_network import (
     AIR_RHO_CP,
-    SIGMA,
     ThermalNetwork,
     flows,
     solve_network,
 )
 from aicad.kits.thermal.thermal_nodes import ThermalAir, ThermalLink, ThermalNode
 
-KELVIN = 273.15
+KELVIN, SIGMA = 273.15, 5.670374419e-8
 WIRE = (1.0, 1.0, 1.0)
 
 
@@ -40,10 +39,10 @@ def test_a_block_in_a_ventilated_box_matches_the_hand_computation():
     nodes = {block: _node(area, e=e)}
     airs = (ThermalAir(air, (block,), (), flow, (h_in, h_in, h_in)),)
     temps = solve_network(nodes, {}, {block: q}, t_amb, 5.0, airs=airs)
-    g_block = (h_in + 4 * e * SIGMA * (t_amb + KELVIN) ** 3) * area
     t_air = t_amb + q / (AIR_RHO_CP * flow)
     assert temps[air] == pytest.approx(t_air, rel=1e-12)
-    assert temps[block] == pytest.approx(t_air + q / g_block, rel=1e-12)
+    warm, cold = temps[block] + KELVIN, t_air + KELVIN
+    assert (h_in * (warm - cold) + e * SIGMA * (warm ** 4 - cold ** 4)) * area == pytest.approx(q, rel=1e-9)
 
 
 def test_a_sealed_box_sheds_through_its_walls_half_inside():

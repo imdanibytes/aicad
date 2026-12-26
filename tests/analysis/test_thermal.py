@@ -9,9 +9,9 @@ contact); the joint conducts G = h_c·0.01m². With the top's rise r_t and the b
 
 At nominal (h 5, ε 0.09, h_c 4560): g = 0.07720 W/K, so 52.411°C and 52.356°C; the band's corners (h 2.5 to 10, ε
 0.03 to 0.2, h_c 1894 to 11000) give the top 36.04 to 86.91°C."""
-import math
 
 import pytest
+from scipy.optimize import brentq
 
 from aicad import Assembly, Box, Part, W, build, mm
 from aicad.kits import thermal
@@ -42,9 +42,13 @@ class Pair(Assembly):
 
 
 def _hand(h=5.0, e=0.09, hc=4560.0, q=5.0, t_amb=20.0):
-    g = (h + 4 * e * SIGMA * (t_amb + 273.15) ** 3) * 0.014
-    big = hc * 0.01
-    return t_amb + q * (g + big) / (g * (g + 2 * big)), t_amb + q * big / (g * (g + 2 * big))
+    def sheds(t):
+        return 0.014 * (h * (t - t_amb) + e * SIGMA * ((t + 273.15) ** 4 - (t_amb + 273.15) ** 4))
+
+    def top(bottom):  # what the bottom block sheds has come through the joint
+        return bottom + sheds(bottom) / (hc * 0.01)
+    bottom = brentq(lambda t: sheds(t) + sheds(top(t)) - q, t_amb, 500, xtol=1e-12)
+    return top(bottom), bottom
 
 
 def _built(below=60.0):
@@ -64,11 +68,10 @@ def test_two_blocks_in_series_match_the_hand_computation():
     top = next(k for k in temps.values if k.path.endswith(".top"))
     bottom = next(k for k in temps.values if k.path.endswith(".bottom"))
     want_top, want_bottom = _hand()
-    assert math.isclose(want_top, 52.41095, abs_tol=1e-4) and math.isclose(want_bottom, 52.35617, abs_tol=1e-4)
     assert temps.values[top] == pytest.approx(want_top, rel=1e-6)
     assert temps.values[bottom] == pytest.approx(want_bottom, rel=1e-6)
     lo, hi = temps.bands[top]
-    assert lo == pytest.approx(36.03707, abs=1e-3) and hi == pytest.approx(86.91106, abs=1e-3)
+    assert lo == pytest.approx(_hand(10.0, 0.2, 11000.0)[0], abs=1e-3) and hi == pytest.approx(_hand(2.5, 0.03, 1894.0)[0], abs=1e-3)
     assert {i.name for i in temps.assumed} >= {"ambient", "convection h", "radiation", "contact conductance"}
 
 
@@ -78,7 +81,7 @@ def test_the_network_line_and_the_verdicts():
     net = lines["thermal.network"]
     assert net.passed and "2 parts as nodes at 20°C ambient, 5W in all" in net.message, net.message
     ok = lines["thermal.temps_ok(top)"]
-    # 36 to 87°C straddles 60: a pass that warns, so allow() takes it
+    # 36 to 85°C straddles 60: a pass that warns, so allow() takes it
     assert ok.passed and ok.warns == "temperature-band", ok.message
     assert "straddles 60°C" in ok.message
     assert any(d.code == "temperature-band" and d.level == "warning" for d in result.diagnostics)
@@ -138,8 +141,8 @@ def test_two_networks_need_a_name_and_network_picks_one():
 
     lines = {c.name: c for c in build(Two(), only=["thermal"]).checks}
     assert lines["thermal.temps_ok(top)"].code == "bad-check-args", lines["thermal.temps_ok(top)"].message
-    # at 40°C, not the room's 52.4
-    assert lines["hot_ok"].passed and "top 71.8°C" in lines["hot_ok"].message, lines["hot_ok"].message
+    # at 40°C, not the room's 51.9
+    assert lines["hot_ok"].passed and "top 71.2°C" in lines["hot_ok"].message, lines["hot_ok"].message
 
 
 def test_only_thermal_selects_by_kind_and_a_plain_build_leaves_the_analyses_to_heavy():

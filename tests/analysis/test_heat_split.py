@@ -13,29 +13,25 @@ from aicad.analysis.entity_keys import EntityKey, PartKey
 from aicad.analysis.plugin import FacetValue, TimeStep
 from aicad.kits import growth, thermal
 from aicad.kits.growth.growth_data import STEEL_A
-from aicad.kits.thermal.thermal_network import AIR_RHO_CP, SIGMA, ThermalNetwork, flows, in_a_row, solve_network
+from aicad.kits.thermal.thermal_network import AIR_RHO_CP, ThermalNetwork, flows, in_a_row, solve_network
 from aicad.kits.thermal.thermal_nodes import CONDUCTOR, WIRE, TouchArea, Slabs, ThermalAir, ThermalLink, ThermalNode
 from aicad.kits.thermal.thermal_split import STATIONS, refine, spreading
 from tests.analysis.test_growth_kit import _grown
 
 H = 10.0
-AIR = thermal.convection(H, H, H)
+AIR = thermal.convection(H, H, H)  # and nothing radiates: a fin has a formula of its own only where it sheds evenly
 AMBIENT = 25.0
 
 
-def _shed(e):
-    return H + 4 * e * SIGMA * (AMBIENT + 273.15) ** 3
-
-
 class Heater(Part):
-    process, material, emissivity = "none", "copper", 0.05
+    process, material, emissivity = "none", "copper", 0.0
 
     def build(self):
         self.body = Box(10 * mm, 10 * mm, 10 * mm)
 
 
 class Bar(Part):
-    process, material, emissivity = "none", "steel", 0.5
+    process, material, emissivity = "none", "steel", 0.0
     size = (500, 10, 10)
 
     def build(self):
@@ -61,8 +57,8 @@ def test_a_long_bar_heated_at_its_end_reads_as_a_fin():
     """T = q / sqrt(h P k A) at the hot end, q the heater's 20W less what its own five free faces shed."""
     found = _line(build(Rod(), only=["thermal"]), "thermal.temps_ok(bar)")
     k, area, round_it = 50.0, 1e-4, 0.04
-    fin = math.sqrt(_shed(0.5) * round_it * k * area) * math.tanh(math.sqrt(_shed(0.5) * round_it / (k * area)) * 0.5)
-    own = _shed(0.05) * 5e-4
+    fin = math.sqrt(H * round_it * k * area) * math.tanh(math.sqrt(H * round_it / (k * area)) * 0.5)
+    own = H * 5e-4
     joint = 1 / (4560.0 * area)
     # the heater at T + q_bar * joint sheds own * (T + q_bar * joint)
     rise = 20 / (fin + own * (1 + fin * joint))
@@ -127,9 +123,9 @@ def test_a_small_hot_block_on_a_plate_reads_near_a_finite_difference_sheet(size,
     Plate.material, Plate.size = material, (*size, t)
     result = build(Board(), only=["thermal"])
     rise = float(_line(result, "thermal.temps_ok(plate)").measured) - AMBIENT
-    sheet = _sheet([s * 1e-3 for s in size], t * 1e-3, k, _shed(0.5), 1.0, chip * 1e-3, [x * 1e-3 for x in at])
+    sheet = _sheet([s * 1e-3 for s in size], t * 1e-3, k, H, 1.0, chip * 1e-3, [x * 1e-3 for x in at])
     # the chip, over the sheet by the joint's own fall, sheds some of the heat itself
-    under, own = (chip * 1e-3) ** 2, _shed(0.01) * ((chip * 1e-3) ** 2 + 4 * chip * 1e-6)
+    under, own = (chip * 1e-3) ** 2, H * ((chip * 1e-3) ** 2 + 4 * chip * 1e-6)
     joint = 1 / ((300.0 if material == "petg" else 4560.0) * under)
     assert rise == pytest.approx(q * sheet / (1 + own * (sheet + joint)), rel=0.15)
     said = next(i for i in _line(result, "thermal.network").inputs if i.name == "not at one temperature")
@@ -253,14 +249,14 @@ def test_a_fan_behind_the_heater_is_too_hot_and_one_ahead_of_it_is_not():
 
 
 class Pad(Part):
-    process, material, emissivity = "none", "copper", 0.05
+    process, material, emissivity = "none", "copper", 0.0
 
     def build(self):
         self.body = Box(98 * mm, 98 * mm, 2 * mm)
 
 
 class Plate(Part):
-    process, material, emissivity = "none", "steel", 0.5
+    process, material, emissivity = "none", "steel", 0.0
 
     def build(self):
         self.body = Box(100 * mm, 100 * mm, 3 * mm)
@@ -307,8 +303,8 @@ def test_a_part_grows_by_its_mean_temperature_not_its_hottest():
     solved = _grown(GrownRod())[1]
     hot, mean, strain = (solved[f] for f in ("temperature", "mean_temperature", "strain"))
     heater, bar = (PartKey(f"grown_rod.{part}") for part in ("heater", "bar"))
-    shed = 20 - _shed(0.05) * 5e-4 * (hot.values[heater] - AMBIENT)
-    assert mean.values[bar] - AMBIENT == pytest.approx(shed / (_shed(0.5) * 0.0202), rel=0.03)
+    shed = 20 - H * 5e-4 * (hot.values[heater] - AMBIENT)
+    assert mean.values[bar] - AMBIENT == pytest.approx(shed / (H * 0.0202), rel=0.03)
     assert hot.values[bar] - AMBIENT > 2 * (mean.values[bar] - AMBIENT)
     assert mean.bands[bar][0] <= mean.values[bar] <= mean.bands[bar][1] < hot.bands[bar][1]
     assert strain.values[bar] == pytest.approx(STEEL_A.number * (mean.values[bar] - 20), rel=1e-6)
@@ -355,13 +351,22 @@ def test_an_insulated_split_part_warms_by_what_it_is_given():
 ROOM_AIR = thermal.convection(5.0, 2.5, 10.0)
 
 
+class PaintedHeater(Heater):
+    emissivity = 0.05
+
+
+class PaintedBar(Bar):
+    emissivity = 0.5
+
+
 class WarmingRod(Rod):
-    """The bar of `Rod`, cold, and left on."""
+    """The bar of `Rod`, cold, and left on; it radiates."""
 
     lasting = 60
 
     def build(self):
-        super().build()
+        self.heater = PaintedHeater()
+        self.bar = PaintedBar().at(255 * mm, 0 * mm, 0 * mm)
         limit(self.bar, "temperature", at_most=1000 * degC)
 
     def checks(self):
@@ -389,7 +394,11 @@ def _hot(rod) -> tuple:
 
 def test_a_bar_left_on_ends_as_hot_and_as_unsure_as_the_settled_one():
     """What is not known (the air's convection, the joints) is one figure from start to finish, so the band at the end is
-    the settled network's, and is found in a few steps for each of its ends."""
+    the settled network's, and is found in a few steps for each of its ends. At the moment it goes furthest it is wider by
+    what is allowed for between the places of a band that were tried (`scheduler._between`): never narrower, and by no more
+    than one of the four steps from the value to its end."""
     (hot, band), (end, reach) = _hot(Settled()), _hot(WarmingRod())
-    assert end == pytest.approx(hot, abs=0.1) and reach == pytest.approx(band, abs=0.2)
+    assert end == pytest.approx(hot, abs=0.1)
+    for here, there in zip(reach, band):
+        assert -0.2 <= abs(here - hot) - abs(there - hot) <= abs(there - hot) / 4 + 0.2
     assert _hot(type("Briefly", (WarmingRod,), {"lasting": 1 / 60})())[0] < AMBIENT + 0.5 * (hot - AMBIENT)

@@ -1,6 +1,5 @@
 """Sims and limits as a build checks them: every check that rests on what a sim gives runs again in it, and a limit nothing
 can show is a failure."""
-import math
 
 import pytest
 
@@ -347,8 +346,10 @@ def test_a_sim_in_time_is_read_at_its_worst():
     name = "{}.block temperature at most 35 °C in 'a hot spell'"
     got = short[name.format("warming")]
     assert got.status == "pass" and "1h10m into a hot spell, its worst" in got.message, got.message
-    holds, sheds = 0.24 * 2.7 * 880, 0.0248 * (5.0 + 4 * 0.09 * 5.670374419e-8 * 333.15 ** 3)  # J/K; W/K, h and radiation
-    assert got.measured == pytest.approx(60 - 39 * math.exp(-600 * sheds / holds), abs=0.02)
+    holds, warm = 0.24 * 2.7 * 880, 21.0  # J/K; °C
+    for _ in range(6000):  # a tenth of a second at a time, by h and by radiation
+        warm += 0.1 * 0.0248 * (5.0 * (60 - warm) + 0.09 * 5.670374419e-8 * (333.15 ** 4 - (warm + 273.15) ** 4)) / holds
+    assert got.measured == pytest.approx(warm, abs=0.02)
     late = long[name.format("long")]
     assert late.status == "fail" and "4h00m into" in late.message
     assert [r.status for n, r in long.items() if "temps_ok" in n] == ["pass", "fail"]

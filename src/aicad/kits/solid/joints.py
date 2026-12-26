@@ -135,9 +135,9 @@ def _inside(x):
 
 
 def pair(mesh: TetMesh, ours: np.ndarray, theirs: np.ndarray, *, reach: float, modulus: float, mu: float = 0.0,
-         bonded: bool = False, name: str = "") -> ContactPair | None:
+         bonded: bool = False, where: tuple = (), name: str = "") -> ContactPair | None:
     """The meeting of the triangles `ours` and `theirs` (numbers in `mesh.tris`), of the points within `reach` mm of
-    each other and facing; None where there are none."""
+    each other and facing, and, given `where` (`bolted.PressRing`s), in one of them; None where there are none."""
     points, normals, areas = surface(mesh, mesh.tris[ours])
     on = np.repeat(ours, len(TRI6[1]))
     points, normals, areas = points.reshape(-1, 3), normals.reshape(-1, 3), areas.ravel()
@@ -158,6 +158,8 @@ def pair(mesh: TetMesh, ours: np.ndarray, theirs: np.ndarray, *, reach: float, m
     size = np.sqrt(np.linalg.norm(np.cross(corners[tri][:, 1] - corners[tri][:, 0],
                                            corners[tri][:, 2] - corners[tri][:, 0]), axis=1))
     keep = (far <= reach) & (np.einsum("pi,pi->p", normals, n) < FACING) & (aside <= 0.02 * size)
+    if where:
+        keep &= np.any([ring.holds(points) for ring in where], axis=0)
     if not keep.any():
         return None
     p = int(keep.sum())

@@ -10,6 +10,7 @@ from aicad.catalog import M8
 from aicad.kits import mech, solid
 from aicad.analysis.kernel.mesher import MeshRefused
 from aicad.kits.solid.kernel import steady_solved, study
+from aicad.kits.solid.mode_shapes import Mode
 from aicad.kits.solid.steady import SolidModes
 from aicad.parts import Screw
 from aicad.strength import fatigue
@@ -331,11 +332,11 @@ def test_a_first_mode_is_solved_on_finer_meshes_until_two_agree(monkeypatch, fig
         got = next(left)
         if isinstance(got, Exception):
             raise got
-        return got
+        return [Mode(got)]
 
     monkeypatch.setattr(steady_solved, "_on_a_mesh", on_a_mesh)
-    monkeypatch.setattr(steady_solved, "read_joint", lambda *_: SimpleNamespace(bolted=()))
     decl = object.__new__(SolidModes)
     object.__setattr__(decl, "name", "rings")
-    (coarse, fine, _), _ = steady_solved._figures(None, decl, None)
+    asked = SimpleNamespace(bolted=(), bodies=(), held=())
+    (((coarse, fine, _),), _), _ = steady_solved._figures(SimpleNamespace(part=SimpleNamespace(path="rig")), decl, asked, None, [])
     assert (coarse, fine) == read and len(list(left)) == len(figures) - solved

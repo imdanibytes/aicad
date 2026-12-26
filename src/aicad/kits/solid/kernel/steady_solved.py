@@ -1,17 +1,23 @@
-"""`solid.modes` and `solid.buckling` solved: the parts meshed, their screws tightened, each case's loads put on them,
-and the lowest natural frequency or buckling factor read, on finer and finer meshes until two in a row agree."""
+"""`solid.modes` and `solid.buckling` solved: the parts meshed, their screws tightened, each case's loads put on them (for
+a frequency, their own weight), and the lowest natural frequencies or the buckling factor read, on finer and finer meshes
+until two in a row agree."""
 from functools import partial
 
 import numpy as np
 
+from aicad.analysis.elements import NotSolved
 from aicad.analysis.kernel.compose import solved
+from aicad.analysis.kernel.mesher import MeshRefused, in_parallel, side_by_side
+from aicad.analysis.kernel.part_mesh import view as mesh_view
+from aicad.analysis.kernel.stored import identity
 from aicad.checks import PASS
 from aicad.kernel.measure.base import check_result
+from aicad.kits.solid.asked import FIRST
 from aicad.kits.solid.bolted import joined, loaded, tighten
-from aicad.analysis.elements import NotSolved
-from aicad.analysis.kernel.mesher import MeshRefused, in_parallel, side_by_side
-from aicad.kits.solid.kernel.running import read_joint
+from aicad.kits.solid.kernel.running import built_of, local_way, read_joint
 from aicad.kits.solid.kernel.study import _heat
+from aicad.kits.solid.mode_shapes import Mode, matched, read_shapes, together
+from aicad.kits.solid.solid_loads import WeightLoad
 from aicad.kits.solid.solving import FAR
 from aicad.kits.solid.steady import BUCKLING, MODE, BucklingSolve, SolidModes, ModeSolve
 from aicad.kits.vibration import structure_key
@@ -20,47 +26,73 @@ from aicad.run_context import active_case
 # the elements of each mesh, as shares of the first mesh of a stress: a whole body's bend needs none as fine as its walls
 SHARES = (2.0, 1.4, 1.0, 0.7)
 SETTLED = 0.02  # two meshes' figures this near each other are enough: their difference is the answer's band
+SPARE = 2  # modes solved past those asked for: two near each other may change places from one mesh to the next
+DOWN = (0.0, 0.0, -9806.65)  # mm/s²: standard gravity, the way down in the world
 
 
-def _on_a_mesh(asked, share: float, of_mode: bool, case) -> float:
-    """The figure on a mesh whose elements are `share` of the first's: the lowest frequency (Hz), or the factor on `case`'s loads."""
+def _on_a_mesh(asked, share: float, count: int, case) -> list:
+    """The figures on a mesh whose elements are `share` of the first's: the `count` lowest `Mode`s, or for no count the
+    buckling factor on `case`'s loads, as one with no shape."""
     mesh = side_by_side(in_parallel([partial(b.meshed, share=share) for b in asked.bodies]))
     joint = joined(mesh, asked.bodies, asked.bolted, asked.friction, asked.held, asked.as_one)
     start = tighten(joint, asked.bodies, asked.bolted, asked.pulls) if asked.bolted else None
-    if of_mode:
-        return float(joint.model.modes(1, start)[0][0])
+    if count:
+        if asked.held:
+            start = loaded(joint, [WeightLoad(tuple(local_way(asked.reader.frame, DOWN)))], start)
+        return read_shapes(joint.model, *joint.model.modes(count, start))
     state = loaded(joint, case.loads, start, _heat(mesh, asked.bodies, case.rises))
-    return float(min(joint.model.buckling(state, start)[0][0], FAR))
+    return [Mode(float(min(joint.model.buckling(state, start)[0][0], FAR)))]
 
 
-def _figures(node, decl, profile) -> tuple:
-    """`((coarse, fine, words), origin)`: the figure on the last two meshes solved, or None twice and why."""
-    of_mode = isinstance(decl, SolidModes)
-    asked = read_joint(node, decl, profile, decl.label)
-    case, said = (None, []) if of_mode else asked.reader.case("", active_case.get())
-    if not of_mode and not case.loads and not any(case.rises):
-        return (None, None, "nothing loads the parts here"), ""
-    got, why = [], ""
+def _figures(node, decl, asked, case, said) -> tuple:
+    """`((rows, words), origin)`: `(coarse, fine, shape in words)` of each figure on the last two meshes solved, or no
+    rows and why."""
+    count = decl.count if isinstance(decl, SolidModes) else 0
+    if not count and not case.loads and not any(case.rises):
+        return ((), "nothing loads the parts here"), ""
+    was, pairs, why = None, (), ""
     for share in SHARES:
         try:
-            got.append(_on_a_mesh(asked, share, of_mode, case))
+            now = _on_a_mesh(asked, share, count + SPARE if count > 1 else count, case)
         except (MeshRefused, NotSolved) as err:
-            got, why = [], f"not solved: {err}"  # one too coarse to stand is no answer, nor a neighbour of the next
-        if len(got) > 1 and abs(got[-2] - got[-1]) <= SETTLED * got[-1]:
+            was, pairs, why = None, (), f"not solved: {err}"  # one too coarse to stand is no answer, nor a neighbour of the next
+            continue
+        pairs = () if was is None else matched(was, now)[:max(count, 1)]
+        was = now
+        if pairs and all(abs(a.figure - b.figure) <= SETTLED * b.figure for a, b in pairs):
             break
-    if len(got) < 2:
-        return (None, None, why), ""
-    coarse, fine = got[-2:]
-    words = "; ".join(said) or "the parts as built" + (", tightened" if asked.bolted else "")
-    return (coarse, fine, words), decl.label
+    if not pairs:
+        return ((), why), ""
+    names = [b.name.removeprefix(f"{node.part.path}.") for b in asked.bodies]
+    if count:
+        said = ["the parts as built" + (", tightened" if asked.bolted else ""),
+                "their own weight on them" if asked.held else "their own weight left out: which way is down turns with them"]
+    return (tuple((a.figure, b.figure, together(b, names)) for a, b in pairs), "; ".join(said)), decl.label
 
 
 def steady_plugin(node, decl, profile, backbone) -> ModeSolve | BucklingSolve:
-    """`decl`'s plugin, the view it reads added to `backbone`, one for each case."""
-    facet, scope, case = MODE if isinstance(decl, SolidModes) else BUCKLING, node.part.path, active_case.get()
-    view = f"solid_{facet}:{scope}:{decl.label}" + ("" if case is None or facet == MODE else f":{case.label}")
-    backbone.provide(view, lambda: ({structure_key(scope): _figures(node, decl, profile)}, {}))
-    return (ModeSolve if facet == MODE else BucklingSolve)(scope, view, decl.source)
+    """`decl`'s plugin, the view it reads added to `backbone`, one for each case, keyed by what it is made from: the
+    assembly, the meshes, how `decl` holds and joins the parts, and the case's loads."""
+    of_mode, scope = isinstance(decl, SolidModes), node.part.path
+    case = None if of_mode else active_case.get()
+    view = f"solid_{MODE if of_mode else BUCKLING}:{scope}:{decl.label}" + ("" if case is None else f":{case.label}")
+    kept = {}
+
+    def asked() -> tuple:
+        if not kept:
+            joint = read_joint(node, decl, profile, decl.label)
+            kept["asked"] = joint, *((None, []) if of_mode else joint.reader.case("", case))
+        return kept["asked"]
+
+    def digest():
+        who = identity(node)
+        if who is None:
+            return None
+        meshes = [backbone.digest(mesh_view(backbone, built_of(node, p), (FIRST,))) for p in decl.parts]
+        return repr((view, who, meshes, decl.said(), () if of_mode else asked()[1:]))
+
+    backbone.provide(view, lambda: ({structure_key(scope): _figures(node, decl, *asked())}, {}), digest)
+    return (ModeSolve if of_mode else BucklingSolve)(scope, view, decl.source)
 
 
 def measure_steady(node, decl, call):
@@ -69,10 +101,12 @@ def measure_steady(node, decl, call):
     key = structure_key(node.part.path)
     if key in got.missing:
         return check_result(node, decl, PASS, got.missing[key])
-    value, unit = got.values[key], "Hz" if facet == MODE else " times the load"
-    more = "over " if facet == BUCKLING and value >= FAR else ""
-    return check_result(node, decl, PASS, f"{facet} {more}{value:.4g}{unit}: {got.assumed[0].value}", np.round(value, 4).item(),
-                   inputs=got.assumed)
+    value, words = got.values[key], got.assumed[0].value
+    if facet == MODE:
+        said = "; ".join(f"{i.name} {i.value}" for i in got.assumed[1:]) + f" ({words})"
+    else:
+        said = f"{facet} {'over ' if value >= FAR else ''}{value:.4g} times the load: {words}"
+    return check_result(node, decl, PASS, said, np.round(value, 4).item(), inputs=got.assumed)
 
 
 __all__ = ["measure_steady", "steady_plugin"]

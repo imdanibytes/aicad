@@ -18,8 +18,8 @@ FIRST = Sizing(walls=1.0, curvature=1.0)
 @dataclass(frozen=True, eq=False, kw_only=True)
 class Joined:
     """`parts`, which move with the linkage `moves_with` or are `held` by faces; `preload`, each screw's pull;
-    `friction` between them; `as_one`, groups of them that hold each other wherever they touch. Heavy, and solved again
-    whenever it is asked."""
+    `friction` between them; `as_one`, groups of them that hold each other wherever they touch; `gripped`, groups that do
+    only where their screws press them together. Heavy, and solved again whenever it is asked."""
 
     parts: tuple = ()
     moves_with: object = None
@@ -27,8 +27,17 @@ class Joined:
     preload: Quantity | None = None
     friction: float = 0.15
     as_one: tuple = ()
+    gripped: tuple = ()
     levels = ("heavy",)
     keyed = False
+
+    def said(self) -> tuple:
+        """How it holds and joins the parts, by value: with the assembly as built, all an analysis of it is made from."""
+        def paths(groups):
+            return tuple(tuple(p.path for p in group) for group in groups)
+        return (tuple(p.path for p in self.parts), tuple(map(str, self.held)),
+                None if self.moves_with is None else self.moves_with.entity,
+                None if self.preload is None else self.preload.value, self.friction, paths(self.as_one), paths(self.gripped))
 
     def meshes(self) -> tuple:
         return tuple((p, FIRST) for p in self.parts)
@@ -44,7 +53,15 @@ def number(where: str, value, what: str, least: float, line) -> float:
     return float(value)
 
 
-def joined_parts(where: str, parts: tuple, moves_with, held, preload, friction, as_one, line) -> dict:
+def _groups(where: str, name: str, groups, parts: tuple, how: str, line) -> tuple:
+    groups = tuple(tuple(group) if isinstance(group, (list, tuple)) else (group,) for group in groups)
+    if not all(len(group) > 1 and all(any(p is q for q in parts) for p in group) for group in groups):
+        raise ModelError(f"{where}({name}=) is groups of its own parts, two or more in each, that hold each other {how}: "
+                         f"{name}=[(self.tube, self.lug)]", code="bad-check-args", source=line)
+    return groups
+
+
+def joined_parts(where: str, parts: tuple, moves_with, held, preload, friction, as_one, gripped, line) -> dict:
     """`Joined`'s fields as `where` (`solid.strong_ok`) was given them, refused as `bad-check-args` at `line`."""
     if not parts:
         raise ModelError(f"{where} takes the parts it is asked about: {where}(self.arm, held=[self.arm.foot])",
@@ -60,10 +77,8 @@ def joined_parts(where: str, parts: tuple, moves_with, held, preload, friction, 
     if (moves_with is None) != bool(held):
         raise ModelError(f"{where} says how the parts are held: moves_with= the linkage they move with, or held= the "
                          f"faces that stand still, one of them", code="bad-check-args", source=line)
-    as_one = tuple(tuple(group) if isinstance(group, (list, tuple)) else (group,) for group in as_one)
-    if not all(len(group) > 1 and all(any(p is q for q in parts) for p in group) for group in as_one):
-        raise ModelError(f"{where}(as_one=) is groups of its own parts, two or more in each, that hold each other wherever "
-                         f"they touch: as_one=[(self.tube, self.lug)]", code="bad-check-args", source=line)
+    as_one = _groups(where, "as_one", as_one, parts, "wherever they touch", line)
+    gripped = _groups(where, "gripped", gripped, parts, "where their screws press them together", line)
     return {"parts": parts, "moves_with": moves_with, "held": held,
             "preload": None if preload is None else require(preload, "force", f"{where} preload", line),
-            "friction": number(where, friction, "friction", 0.0, line), "as_one": as_one}
+            "friction": number(where, friction, "friction", 0.0, line), "as_one": as_one, "gripped": gripped}

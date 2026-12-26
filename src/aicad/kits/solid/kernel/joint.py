@@ -45,7 +45,7 @@ class SolidBody:
     inside corners `(points (k, 3), (face, face))`, `wall` its mean thickness (mm); `assumed` what was not given;
     `endurance` and `ultimate` (MPa, or None) what its stress may swing by without end, and its strength;
     `made` its part's mesh (`PartMesh`; None: a body that is no part's own) and `into` the `(turn, shift)` from that
-    part's axes to this frame."""
+    part's axes to this frame; `fine` points `(x, y, z, size)` round which every mesh of it is as fine as `size` times its `share`."""
 
     name: str
     shape: object
@@ -63,10 +63,12 @@ class SolidBody:
     ultimate: float | None = None
     made: object = None
     into: tuple = ()
+    fine: tuple = ()
 
     def meshed(self, points: tuple = (), share: float = 1.0) -> TetMesh:
         """Its mesh in the frame of `shape`, finer at `points`, its elements at most `share` of the first mesh's: the part's own (`made`), put there by `into`, or, of a
         body no part is (a screw cut where its thread sits), one of its own."""
+        points = (*points, *((*p[:3], p[3] * share) for p in self.fine))
         if self.made is None:
             return one_body(self.shape, FIRST.finer(points, share))
         turn, shift = self.into
@@ -165,11 +167,11 @@ def _figures(built, profile, endurance: float | None) -> dict:
 
 
 def read_bodies(node, parts, profile, frame=None, endurance: float | None = None,
-                as_one: tuple = ()) -> tuple:
+                undrawn: tuple = ()) -> tuple:
     """`(bodies, bolted)`: `parts` (parts of the evaluated assembly `node`; or `node`'s own part alone) as `SolidBody`s in
     the frame of `frame` (an evaluated part: `node` itself unless given), and the screws among them that clamp two
     others. `endurance` (MPa): what those that are no screws bear reversed without end.
-    The screws between two parts of one of the groups `as_one` are left out: they are one without them."""
+    The screws between two parts of one of the groups `undrawn` are left out: they hold each other without them."""
     frame = node if frame is None else frame
     if parts == [node.part]:
         kids, screws = {node.part.name: node}, []
@@ -179,7 +181,7 @@ def read_bodies(node, parts, profile, frame=None, endurance: float | None = None
         missing = [p.path for p in parts if not any(k.part is p for k in kids.values())]
         if missing:
             raise ModelError(f"{missing[0]} is not a part of {node.part.path} with a body", code="bad-check-args")
-        whole = [{n for n, k in kids.items() if any(k.part is p for p in group)} for group in as_one]
+        whole = [{n for n, k in kids.items() if any(k.part is p for p in group)} for group in undrawn]
         screws = [s for s in g.all_screws if s.a in kids and s.b in kids and not any({s.a, s.b} <= w for w in whole)]
     names = list(kids)
     shapes = {n: solids_of(k.shape)[0] for n, k in kids.items()}

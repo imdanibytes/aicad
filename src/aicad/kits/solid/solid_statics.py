@@ -88,10 +88,10 @@ class SolidModel:
                 if np.linalg.norm(left) <= BALANCED * size and solves:
                     break
                 now = [m.state(u) for m in self.contacts]
-                trace = max(TRACE * 0.1 ** solves, TRACE_LEFT)
+                trace = max(TRACE * 0.1 ** solves, TRACE_LEFT) if any(not m.bonded for m in self.contacts) else 0.0
                 if not self.contacts:
                     system = self.alone
-                elif trace > TRACE_LEFT or any((a != b).any() or (a == 1).any() for a, b in zip(now, was)):
+                elif was is None or trace > TRACE_LEFT or any((a != b).any() or (a == 1).any() for a, b in zip(now, was)):
                     system, was = self._system(self._joined(u, trace)), now
                 u = u + self._as_far_as_helps(u, system.solve(left, ROUGH if self.contacts else None), asked, left, free)
                 solves += 1

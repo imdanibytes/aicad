@@ -16,19 +16,22 @@ from typing import ClassVar
 
 from aicad.analysis.plugin import FacetValue
 from aicad.checks import Declaration, Input, Measured, moved
+from aicad.core.graph import ModelError
+from aicad.core.units import value_text
 from aicad.errors import caller_source
 from aicad.kits.solid.asked import Joined, joined_parts
 from aicad.kits.vibration import structure_key
 
 MODE, BUCKLING = "first_mode", "buckling_factor"
+MOST = 50  # modes one solve gives: each more costs time and memory
 _KERNEL = "aicad.kits.solid.kernel.steady_solved"
 
 
 class _Figure:
     """The plugin of both: the one facet it `writes` of the assembly at `scope`, from the view `figures` (its kernel's:
-    the figure on the last two meshes and what it rests on in words, or why there is none)."""
+    each figure on the last two meshes and its shape in words, and what they rest on, or why there are none)."""
 
-    version = 1
+    version = 2
     reads = ()
 
     @property
@@ -37,12 +40,15 @@ class _Figure:
 
     def solve(self, view) -> dict:
         [facet], key = self.writes, structure_key(self.scope)
-        (coarse, fine, words), origin = view.attribute(self.figures)[key]
-        if fine is None:
+        (rows, words), origin = view.attribute(self.figures)[key]
+        if not rows:
             return {facet: FacetValue({}, self.name, missing={key: f"{facet}[{self.scope}]: {words}"})}
-        off = abs(coarse - fine)  # a finer mesh is softer: what is left to fall is under what the last one took off
-        return {facet: FacetValue({key: fine}, self.name, {key: origin}, (Input(facet, words, "derived", "the solve"),),
-                                       bands={key: (fine - off, fine)})}
+        # a finer mesh is softer: what is left to fall is under what the last one took off
+        bands = [(fine - abs(coarse - fine), fine) for coarse, fine, _ in rows]
+        each = [Input(f"mode {i}", f"{high:.4g}Hz ({low:.4g} to {high:.4g}), {shape}", "derived", "the solve")
+                for i, ((low, high), (*_, shape)) in enumerate(zip(bands, rows), 1) if shape]
+        return {facet: FacetValue({key: rows[0][1]}, self.name, {key: origin},
+                                  (Input(facet, words, "derived", "the solve"), *each), bands={key: bands[0]})}
 
 
 @dataclass(frozen=True)
@@ -65,14 +71,19 @@ class BucklingSolve(_Figure):
 
 @dataclass(frozen=True, eq=False)
 class SolidModes(Joined, Declaration):
-    """`solid.modes(...)`'s declaration (`asked.Joined`): `first_mode` of the checking assembly."""
+    """`solid.modes(...)`'s declaration (`asked.Joined`): `first_mode` of the checking assembly, and the `count` lowest
+    modes in its words."""
 
     measured_by = Measured(f"{_KERNEL}:measure_steady")
+    count: int = 1
     analysis = True
     typical_seconds = 30.0
 
     def facet_reads(self) -> tuple:
         return ()  # as built and tightened, whatever a case loads it with
+
+    def said(self) -> tuple:
+        return (*super().said(), self.count)
 
     def default_name(self) -> str:
         return f"solid.modes({', '.join(p.name for p in self.parts)})"
@@ -90,19 +101,23 @@ class SolidBuckling(Joined, Declaration):
         return f"solid.buckling({', '.join(p.name for p in self.parts)})"
 
 
-def modes(*parts, moves_with=None, held=(), preload=None, friction=0.15, as_one=(), name: str | None = None,
-          runs_at: str | None = None) -> SolidModes:
+def modes(*parts, count: int = 1, moves_with=None, held=(), preload=None, friction=0.15, as_one=(), gripped=(),
+          name: str | None = None, runs_at: str | None = None) -> SolidModes:
     """The lowest natural frequency of `parts`, solid parts that touch or are screwed together, as the `first_mode` of
-    this assembly; the arguments are `solid.strong_ok`'s."""
+    this assembly, their own weight on them where they are `held`; `count`: how many of the lowest to say, each with how
+    the parts move in it. The other arguments are `solid.strong_ok`'s."""
     line = caller_source()
-    return moved(SolidModes(**joined_parts("solid.modes", parts, moves_with, held, preload, friction, as_one, line), name=name,
-                       source=line, function="solid.modes"), runs_at)
+    if isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= MOST:
+        raise ModelError(f"solid.modes(count=) is how many of the lowest frequencies to solve, 1 to {MOST}, got "
+                         f"{value_text(count)}", code="bad-check-args", source=line)
+    return moved(SolidModes(**joined_parts("solid.modes", parts, moves_with, held, preload, friction, as_one, gripped, line),
+                            count=count, name=name, source=line, function="solid.modes"), runs_at)
 
 
-def buckling(*parts, moves_with=None, held=(), preload=None, friction=0.15, as_one=(), name: str | None = None,
-             runs_at: str | None = None) -> SolidBuckling:
+def buckling(*parts, moves_with=None, held=(), preload=None, friction=0.15, as_one=(), gripped=(),
+             name: str | None = None, runs_at: str | None = None) -> SolidBuckling:
     """How many times each case's loads `parts` carry before they buckle, elastic and as drawn, as the
     `buckling_factor` of this assembly; the arguments are `solid.strong_ok`'s."""
     line = caller_source()
-    return moved(SolidBuckling(**joined_parts("solid.buckling", parts, moves_with, held, preload, friction, as_one, line), name=name,
-                          source=line, function="solid.buckling"), runs_at)
+    return moved(SolidBuckling(**joined_parts("solid.buckling", parts, moves_with, held, preload, friction, as_one, gripped,
+                                              line), name=name, source=line, function="solid.buckling"), runs_at)

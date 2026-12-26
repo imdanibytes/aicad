@@ -9,7 +9,7 @@ import warnings
 import numpy as np
 import scipy.sparse as sp
 from scipy.linalg import cho_factor, cho_solve
-from scipy.sparse.linalg import LinearOperator, lobpcg
+from scipy.sparse.linalg import LinearOperator, eigsh, lobpcg
 
 from aicad.analysis.elements import NotSolved
 
@@ -47,12 +47,12 @@ class _TwoGrids:
         blocks = _diagonal_blocks(k)
         self.inverse = np.linalg.inv(blocks)
         self.k, self.degree = k, degree
-        rng = np.random.default_rng(0)
-        v = rng.standard_normal(3 * n)
-        for _ in range(12):
-            v = self._jacobi(k @ v)
-            top = float(np.linalg.norm(v))
-            v /= top
+        # the largest value the smoother meets: one a poor tet alone raises over the rest takes Lanczos' steps to see, and
+        # a smoother told too little of it grows there what it should take away
+        half = np.linalg.inv(np.linalg.cholesky(blocks))
+        product = LinearOperator(k.shape, matvec=lambda v: _by_node(half, k @ _by_node(half.swapaxes(1, 2), v)))
+        top = float(eigsh(product, 1, which="LA", tol=1e-2, v0=np.random.default_rng(0).standard_normal(3 * n),
+                          return_eigenvectors=False)[0])
         self.high, self.low = 1.1 * top, 1.1 * top / 12
         freed = free.reshape(-1, 3)
         p = sp.kron(carry, sp.eye_array(3), format="csr")
@@ -69,7 +69,7 @@ class _TwoGrids:
         self.coarse = ml.aspreconditioner(cycle="V")
 
     def _jacobi(self, r):
-        return np.einsum("nij,nj...->ni...", self.inverse, r.reshape(-1, 3, *r.shape[1:])).reshape(r.shape)
+        return _by_node(self.inverse, r)
 
     def _smooth(self, r):
         """The Chebyshev polynomial's correction for `r`, from nothing."""
@@ -89,6 +89,11 @@ class _TwoGrids:
         x = self._smooth(r)
         x = x + self.p @ (self.coarse @ (self.r @ (r - self.k @ x)))
         return x + self._smooth(r - self.k @ x)
+
+
+def _by_node(blocks: np.ndarray, r: np.ndarray) -> np.ndarray:
+    """Each node's block (n, 3, 3) by its own three of `r` (3n, ...)."""
+    return np.einsum("nij,nj...->ni...", blocks, r.reshape(-1, 3, *r.shape[1:])).reshape(r.shape)
 
 
 def _diagonal_blocks(k) -> np.ndarray:
@@ -113,8 +118,8 @@ class System:
         self.k = (d @ k @ d + sp.diags_array(np.where(held, k.diagonal(), 0.0))).tobsr((3, 3)) if held.any() else k
         self.k.sort_indices()
         # the rigid movements nothing held stops (all six of a body held by nothing): the solve is kept off them
-        left = np.linalg.svd(near[held], full_matrices=True)
-        still = left[2][int((left[1] > 1e-9 * max(left[1].max(initial=0.0), 1e-300)).sum()):] if held.any() else np.eye(6)
+        _, size, ways = np.linalg.svd(np.linalg.qr(near[held], mode="r"))  # of six columns, however many rows are held
+        still = ways[int((size > 1e-9 * max(size.max(initial=0.0), 1e-300)).sum()):]
         self.null = np.linalg.qr(near @ still.T)[0] if len(still) else None
         self.precondition = _TwoGrids(self.k, near, corners, self.free)
         self.tol = tol

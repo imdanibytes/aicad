@@ -5,7 +5,7 @@ and place, its pins' forces and its own inertia; everything the linkage carries 
 Read in each case: a linkage's `turn` and `speed` (`travel` and `travel_speed`, driven by a slide); a face port's
 `pressure` and `force`, on these parts or on what the linkage carries; and each part's `temperature`, whether the sim
 gives it, an analysis solves it or the part declares it."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import combinations
 
 import numpy as np
@@ -22,10 +22,12 @@ from aicad.kernel.mass import mass_inertia, nodes
 from aicad.kits.mech.forces import LinkWeight, linkage_forces
 from aicad.kits.mech.linkage import Drawn, Linkage
 from aicad.kits.solid.kernel.joint import read_bodies
+from aicad.kits.solid.kernel.pressed import pressed
 from aicad.kits.solid.kernel.study import SolidCase
 from aicad.kits.solid.solid_loads import ForceLoad, Moving, PinLoad, PressureLoad
 from aicad.run_context import active_case
 
+ACROSS = 2  # elements from the middle of where a screw presses two parts together to its edge, on the first mesh
 DRAWN_AT = 20.0  # °C: the temperature the model is drawn at (ISO 1)
 
 
@@ -65,7 +67,7 @@ class Running:
     said: dict
 
 
-def _in(node, vector) -> np.ndarray:
+def local_way(node, vector) -> np.ndarray:
     """A direction in the model's axes, in `node`'s own."""
     return np.array(node.to_local(vector)) - np.array(node.to_local((0.0, 0.0, 0.0)))
 
@@ -118,7 +120,7 @@ class LoadReader:
         own = built_of(self.node, link)
         size = sum(area(f) for f in faces)
         middle = sum(np.array(centroid(f)) * area(f) for f in faces) / size
-        force = _in(own, value) if facet == "force" else sum(-value * area(f) * _in(own, plane_normal(f)) for f in faces)
+        force = local_way(own, value) if facet == "force" else sum(-value * area(f) * local_way(own, plane_normal(f)) for f in faces)
         return link, np.array(own.to_local(middle))[:2], force[:2]
 
     def case(self, sim: str, case: Case | None) -> tuple:
@@ -140,7 +142,7 @@ class LoadReader:
                 loads.append(PressureLoad(*on, value))
                 said.append(f"{value:g}MPa on {g.subject}")
             else:
-                force = tuple(_in(self.frame, value))
+                force = tuple(local_way(self.frame, value))
                 loads.append(ForceLoad(*on, force))
                 said.append(f"{np.linalg.norm(force):.0f}N on {g.subject}")
         if self.lk is not None:
@@ -208,7 +210,7 @@ class AskedJoint:
     pulls: list
     held: tuple
     friction: float
-    as_one: frozenset
+    as_one: dict
     reader: LoadReader
 
 
@@ -225,13 +227,19 @@ def read_joint(node, decl, profile, where: str, endurance: float | None = None) 
         raise ModelError(f"{where}'s parts are not all in one link of {lk.name}", code="bad-check-args")
     frame = built_of(node, holder if link is None else link)
     bodies, bolted = read_bodies(built_of(node, holder if len(parts) > 1 else parts[0]), parts, profile, frame, endurance,
-                                decl.as_one)
+                                (*decl.as_one, *decl.gripped))
     order = [next(p for p in parts if p.path == b.name) for b in bodies]
     if bolted and decl.preload is None:
         raise ModelError(f"{where}: {len(bolted)} screws join these parts: say what each is tightened to pull "
                          f"(preload=20000 * N)", code="bad-check-args")
     number = {id(p): i for i, p in enumerate(order)}
-    as_one = frozenset(frozenset((number[id(p)], number[id(q)])) for group in decl.as_one for p, q in combinations(group, 2))
+    as_one = {}
+    for group in decl.gripped:
+        rings = pressed(built_of(node, holder), frame, group)
+        as_one |= {frozenset(number[id(p)] for p in two): rings.get(frozenset(map(id, two))) for two in combinations(group, 2)}
+    as_one |= {frozenset(number[id(p)] for p in two): () for group in decl.as_one for two in combinations(group, 2)}
+    bodies = [replace(b, fine=tuple((*map(float, p), r.out / ACROSS) for two, rings in as_one.items() if i in two
+                                    for r in rings or () for p in r.edge())) for i, b in enumerate(bodies)]
     reader = LoadReader(node, frame, order, profile, lk, link)
     held = tuple((i, f) for p in decl.held for i, faces in [_held(reader, p, where)] for f in faces)
     return AskedJoint(bodies, bolted, [decl.preload.value for _ in bolted], held, decl.friction, as_one, reader)
@@ -254,4 +262,4 @@ def cases_of(reader: LoadReader, sims) -> Running:
     return out
 
 
-__all__ = ["AskedJoint", "LoadReader", "Running", "built_of", "cases_of", "linkages", "read_joint", "under"]
+__all__ = ["AskedJoint", "LoadReader", "Running", "built_of", "cases_of", "linkages", "local_way", "read_joint", "under"]

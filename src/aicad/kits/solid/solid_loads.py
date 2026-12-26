@@ -91,4 +91,14 @@ class Moving:
         return el.body_forces(mesh, density, lambda x: -(a + np.cross(up, x) + np.cross(w, np.cross(w, x))))
 
 
-__all__ = ["PinLoad", "Moving", "PressureLoad", "ForceLoad"]
+@dataclass(frozen=True)
+class WeightLoad:
+    """The bodies' own weight, `pull` the gravity on them (mm/s², a vector)."""
+
+    pull: tuple
+
+    def forces(self, mesh, density) -> np.ndarray:
+        return el.body_forces(mesh, density, lambda x: np.broadcast_to(np.asarray(self.pull, float), x.shape))
+
+
+__all__ = ["PinLoad", "Moving", "WeightLoad", "PressureLoad", "ForceLoad"]

@@ -1,6 +1,8 @@
 """Bodies that meet, on one mesh: which of their surfaces touch, which screws hold them (`joined`), and the screws
 tightened (`tighten`) before any load comes. What the bodies are is `kernel.joint`'s; here they are numbers on a mesh."""
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
+from types import MappingProxyType
 
 import numpy as np
 
@@ -12,6 +14,28 @@ from aicad.kits.solid.solid_statics import SolidModel, SolidState, per_tet
 REACH = 0.02  # mm: surfaces as near as this as drawn touch
 FRICTION = 0.15  # dry or lightly oiled steel on steel (VDI 2230's 0.1 to 0.2)
 CLAMPED = 0.01  # a screw is tightened to within this share of its clamp
+
+
+@dataclass(frozen=True)
+class PressRing:
+    """Where a screw presses two bodies together: within `out` mm of its unit `axis`, round the point `middle` of it
+    where the two meet."""
+
+    middle: tuple
+    axis: tuple
+    out: float
+
+    def holds(self, points: np.ndarray) -> np.ndarray:
+        """Which of `points` (n, 3), where the two touch, it presses together."""
+        off = points - np.asarray(self.middle)
+        along = off @ np.asarray(self.axis)
+        return (np.abs(along) <= self.out) & (np.linalg.norm(off, axis=1) ** 2 - along ** 2 <= self.out ** 2)
+
+    def edge(self) -> np.ndarray:
+        """Points round its edge (8, 3)."""
+        u, v = np.linalg.svd(np.asarray(self.axis)[None])[2][1:]
+        turn = np.arange(8)[:, None] * np.pi / 4
+        return np.asarray(self.middle) + self.out * (np.cos(turn) * u + np.sin(turn) * v)
 
 
 @dataclass(eq=False)
@@ -49,10 +73,11 @@ def _boxes_meet(a: np.ndarray, b: np.ndarray) -> bool:
 
 
 def joined(mesh, bodies: list, bolted: list, mu: float = FRICTION, held: tuple = (),
-           as_one: frozenset = frozenset()) -> BoltedJoint:
+           as_one: Mapping = MappingProxyType({})) -> BoltedJoint:
     """The model of `bodies` (`kernel.joint.SolidBody`s, in the mesh's order), its faces `held` (each `(body, face)`) fast:
-    every two that touch meet with friction `mu`, but a screw in its thread and the pairs `as_one` (each a frozenset of two
-    bodies' numbers), which are one."""
+    every two that touch meet with friction `mu`, but a screw in its thread and the pairs `as_one`, which are one (a frozenset of two
+    bodies' numbers -> the `PressRing`s in which they are; none: wherever they touch; None: nowhere, and they pass each other
+    freely)."""
     n = len(bodies)
     elastic = per_tet(mesh, [el.isotropic(b.e, b.nu) for b in bodies])
     density = per_tet(mesh, [b.density for b in bodies])
@@ -62,7 +87,8 @@ def joined(mesh, bodies: list, bolted: list, mu: float = FRICTION, held: tuple =
     contacts, at = [], {}
     for a in range(n):
         for b in range(a + 1, n):
-            if not _boxes_meet(skins[a], skins[b]):
+            both = frozenset((a, b))
+            if as_one.get(both, ()) is None or not _boxes_meet(skins[a], skins[b]):
                 continue
             first, then = (b, a) if (b, a) in threaded or len(of[a]) < len(of[b]) and (a, b) not in threaded else (a, b)
             lo, hi = skins[then].min(axis=0) - REACH, skins[then].max(axis=0) + REACH
@@ -71,14 +97,15 @@ def joined(mesh, bodies: list, bolted: list, mu: float = FRICTION, held: tuple =
             if not len(near):
                 continue
             made = pair(mesh, near, of[then], reach=REACH, modulus=min(bodies[a].e, bodies[b].e), mu=mu,
-                        bonded=(first, then) in threaded or frozenset((a, b)) in as_one, name=f"{bodies[first].name} on {bodies[then].name}")
+                        bonded=(first, then) in threaded or both in as_one, where=as_one.get(both, ()),
+                        name=f"{bodies[first].name} on {bodies[then].name}")
             if made is not None:
-                at[frozenset((a, b))] = made
+                at[both] = made
                 contacts.append(made)
     alone = {i for one in as_one for i in one} - {i for one in as_one if one in at for i in one}
     if alone:
         raise NotSolved(f"{', '.join(bodies[i].name for i in sorted(alone))} touches none of the parts it is said to be one "
-                        f"with, as drawn")
+                        f"with, as drawn, or no screw through both presses them together")
     fast = np.zeros((len(mesh.points), 3), bool)
     for body, face in held:
         fast[mesh.tris[mesh.on(body, (face,))]] = True
@@ -129,4 +156,4 @@ def loaded(joint: BoltedJoint, loads: list, start: SolidState | None = None, str
     return model.settle(force, sum(parts) if parts else None, start)
 
 
-__all__ = ["BoltedJoint", "joined", "loaded", "tighten"]
+__all__ = ["BoltedJoint", "PressRing", "joined", "loaded", "tighten"]

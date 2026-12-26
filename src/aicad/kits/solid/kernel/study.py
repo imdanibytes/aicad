@@ -1,9 +1,11 @@
 """A stress analysis of one part, or several bolted together, in several states (`study`): meshed, its screws
 tightened, each state's loads put on it, its peaks read, then meshed finer where the stress is highest and read again,
 until the peaks stand still."""
+from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from functools import partial
+from types import MappingProxyType
 
 import numpy as np
 
@@ -102,7 +104,7 @@ def matters(body, name: str, value: float, margin: float) -> bool:
 
 @one_thread
 def study(bodies: list, bolted: list, pulls: list, cases: list, *, mu: float = FRICTION, held: tuple = (),
-          as_one: frozenset = frozenset(), margin: float = 1.0) -> Study:
+          as_one: Mapping = MappingProxyType({}), margin: float = 1.0) -> Study:
     """`bodies` and `bolted` (`kernel.joint.read_bodies`), each screw tightened to its `pulls` (N), in each of `cases`,
     the faces `held` (each `(body, face)`) fast and the pairs `as_one` one (`joined`): on finer and finer meshes until every body's peak that could come
     near its limit less `margin` (`matters`) stands still, `MESHES` of them at most."""

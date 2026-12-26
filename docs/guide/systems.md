@@ -77,6 +77,6 @@ def sims(self):
     yield Sim("vacuum", surroundings=Surroundings(pressure=0 * kPa))
 ```
 
-The checks that read the air or gravity run again in each: cooling, wings, propellers, air flow and everything that weighs something. To move a whole run, use `-o surroundings.altitude=3km`; to move the project, use `[surroundings]` in `project.toml`. A place whose air a check's sums do not cover is refused, not guessed. `uv run aicad help surroundings` lists the planets, the gases and what stays as on Earth.
+The checks that read the air or gravity run again in each: cooling, wings, propellers, air flow and everything that weighs something. To move a whole run, use `-o surroundings.altitude=3km`; to move the project, use `[surroundings]` in `project.toml`. A place whose air a check's sums do not cover is refused, not guessed. Where little but radiation cools a part, in a vacuum or on Mars, its rise can read over half too large. `uv run aicad help surroundings` lists the planets, the gases and what stays as on Earth.
 
 **What joins the analyses.** Each analysis reads and writes named values, its facets (`aicad help analyses`), and knows no other analysis. The ones that need each other are solved together until they agree, or refused with `analysis-unconverged` where they never do. [Kits, facets and cards](extending.md) shows how to add one.

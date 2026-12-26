@@ -44,7 +44,7 @@ It is a heavy check: `aicad build parts/hook.py --level heavy`. It passes with t
 | `print-supports` | a support touches a face in `clean=`, or stands where no straight tool gets to take it off |
 | `print-slow` | it takes longer than `within=` |
 
-PrusaSlicer writes a file without a word when a part is wider than the bed or has a wall too thin to print, so aicad takes none of this from it. A failure slices up to three other ways up and names a `print_direction` that is free of it, where one is. A part turned has its layers turned too, so check its strength again (`aicad help structure`).
+PrusaSlicer writes a file without a word when a wall is too thin to print, and some versions do for a part wider than the bed, so aicad takes none of this from it. A failure slices up to three other ways up and names a `print_direction` that is free of it, where one is. A part turned has its layers turned too, so check its strength again (`aicad help structure`).
 
 `supports="tree"` asks for branches, which touch less. `supports="none"` prints without, and fails where the part needs them.
 

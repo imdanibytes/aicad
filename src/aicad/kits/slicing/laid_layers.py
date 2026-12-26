@@ -221,7 +221,8 @@ def read_pictures(data: bytes) -> PictureRead:
 
 
 def picture_layers(read: PictureRead, grid: CellGrid, shift: tuple, tally: list):
-    """The `LaidLayer` layers of a resin file, moved by `shift` onto the grid. `tally` gets each picture's cured area (mm²)."""
+    """The `LaidLayer` layers of a resin file, moved by `shift` onto the grid. `tally` gets each picture's `(cured area (mm²), whether it
+    runs to the screen's edge)`."""
     x, y = grid.centres(np.arange(grid.ny), np.arange(grid.nx))
     (wide, high), (flip_x, flip_y) = read.size, read.mirrored
     x, y = x - shift[0], y - shift[1]
@@ -232,9 +233,9 @@ def picture_layers(read: PictureRead, grid: CellGrid, shift: tuple, tally: list)
     pitch = read.pixel[::-1] if read.upright else read.pixel
     i, j = np.floor(x / pitch[0]).astype(int), np.floor(y / pitch[1]).astype(int)
     dot = read.pixel[0] * read.pixel[1] / 255
-    for k, (box, cured) in enumerate(_pictures(read)):
+    for k, (box, cured, at_edge) in enumerate(_pictures(read)):
         left, upper, tall, long = *box, *cured.shape
-        tally.append(float(cured.sum(dtype=np.int64)) * dot)
+        tally.append((float(cured.sum(dtype=np.int64)) * dot, at_edge))
         column, row = i - left, j - upper
         seen = cured[np.ix_(np.clip(row, 0, tall - 1), np.clip(column, 0, long - 1))] > 127
         seen &= ((row >= 0) & (row < tall))[:, None] & ((column >= 0) & (column < long))[None, :]
@@ -242,12 +243,14 @@ def picture_layers(read: PictureRead, grid: CellGrid, shift: tuple, tally: list)
 
 
 def _pictures(read: PictureRead):
-    """Each picture's lit part, `((its left, its top), its dots)`: a screen has millions, and a part lights few."""
+    """Each picture's lit part, `((its left, its top), its dots, whether it runs to the screen's edge)`: a screen has millions, and a part lights few."""
     def lit(data: bytes) -> tuple:
         picture = Image.open(io.BytesIO(data))
         picture = picture if picture.mode == "L" else picture.convert("L")
-        box = picture.getbbox() or (0, 0, 1, 1)
-        return box[:2], np.asarray(picture.crop(box))
+        found = picture.getbbox()
+        box = found or (0, 0, 1, 1)
+        at_edge = found is not None and (0 in found[:2] or found[2] == picture.width or found[3] == picture.height)
+        return box[:2], np.asarray(picture.crop(box)), at_edge
     with zipfile.ZipFile(io.BytesIO(read.archive)) as archive, ThreadPoolExecutor(max_workers=4) as pool:
         for some in batched(read.names, 32):
             yield from pool.map(lit, [archive.read(n) for n in some])

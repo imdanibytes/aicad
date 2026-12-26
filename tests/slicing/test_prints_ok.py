@@ -5,7 +5,7 @@ import pytest
 import shapely
 
 from aicad import Box, Part, build, mm
-from aicad.analysis.program import Program
+from aicad.analysis.program import Program, ProgramRun
 from aicad.core.graph import ModelError
 from aicad.core.units import hour, minute
 from aicad.kernel.export import export
@@ -127,6 +127,20 @@ def test_a_part_off_the_bed_is_a_failure_whatever_the_slicer_says(slicer):
     small = Profile(sections={"fdm": {"build_volume": [30 * mm, 30 * mm, 30 * mm]}})
     check = prints(profile=small)
     assert check.code == "print-off-bed" and "runs 5mm past" in check.message
+
+
+def test_a_part_that_fits_no_way_up_is_never_sliced(slicer):
+    check = prints(profile=Profile(sections={"fdm": {"build_volume": [9 * mm, 60 * mm, 11 * mm]}}))
+    assert check.code == "print-off-bed" and "runs 15.5mm past" in check.message
+    assert check.measured is None and not slicer.asks
+
+
+def test_a_slicer_that_writes_no_file_is_a_failed_check_in_its_words(monkeypatch):
+    monkeypatch.setattr(Program, "found", lambda self, command=None: "by hand")
+    monkeypatch.setattr(Program, "version", property(lambda self: "2.9.4"))
+    monkeypatch.setattr(ProgramRun, "do", lambda self, command, *args: "Nothing to print.\n")
+    check = prints(profile=Profile())
+    assert check.code == "program-failed" and "wrote no file: Nothing to print." in check.message
 
 
 def test_a_print_over_its_time_is_a_failure(slicer):

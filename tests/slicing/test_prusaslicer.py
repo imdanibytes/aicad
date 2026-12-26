@@ -1,4 +1,5 @@
 """PrusaSlicer itself, on shapes whose volume and faults are known by hand, by filament and by resin."""
+import re
 import shutil
 
 import pytest
@@ -68,10 +69,27 @@ def test_a_wall_too_thin_is_left_out_and_the_slicer_does_not_say():
     assert printing.part.found.missing.much == pytest.approx(15 * 0.08 * 10, rel=0.1)
 
 
-def test_a_part_wider_than_the_bed_is_found_where_the_slicer_says_nothing():
-    small = Profile(sections={"fdm": {"build_volume": [30 * mm, 30 * mm, 30 * mm]}})
-    printing, _ = printed(Tee, "none", small)
-    assert printing.part.off_bed == pytest.approx(5, abs=0.01)
+@pytest.mark.parametrize("kind", [{}, {"process": "sla", "material": "resin_tough"}])
+@pytest.mark.parametrize("size, past", [((30, 30, 30), 5), ((60, 60, 8), 4)])
+def test_a_part_larger_than_the_printer_is_told_by_how_much(kind, size, past):
+    room = [v * mm for v in size]
+    printing, _ = printed(Tee, "none", Profile(sections={"fdm": {"build_volume": room}, "sla": {"build_volume": room}}), **kind)
+    assert printing.part.off_bed == pytest.approx(past, abs=0.01)
+
+
+def test_a_part_that_fits_whose_resin_supports_do_not_is_no_pass():
+    """One version cuts them off at the screen's edge without a word, another writes no file."""
+    room = [40.5 * mm, 10.5 * mm, 60 * mm]
+    part = type("Tee", (Tee,), {"process": "sla", "material": "resin_tough", "checks": lambda self: [slicing.prints_ok(self)]})
+    [check] = build(part(), profile=Profile(sections={"sla": {"build_volume": room}}), level="heavy", only=["slicing.prints_ok(tee)"]).checks
+    assert check.code in ("print-off-bed", "program-failed"), check.message
+
+
+def test_a_part_too_long_for_the_bed_is_told_to_stand_on_its_end():
+    part = type("Tee", (Tee,), {"checks": lambda self: [slicing.prints_ok(self)]})
+    room = Profile(sections={"fdm": {"build_volume": [30 * mm, 30 * mm, 60 * mm]}})
+    [check] = build(part(), profile=room, level="heavy", only=["slicing.prints_ok(tee)"]).checks
+    assert check.code == "print-off-bed" and re.search(r"print_direction = \(-?1, 0, 0\)", check.message), check.message
 
 
 def test_a_real_printer_s_own_profile():

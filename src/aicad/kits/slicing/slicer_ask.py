@@ -1,6 +1,7 @@
 """PrusaSlicer asked to slice one part (`PRUSASLICER`, an outside program: `aicad.analysis.program`), and its file read back and held
 against the part (`sliced`). The program says that all is well when a part runs off the bed, spans thin air or is left out where it
-is too thin, so none of that is taken from it: the file itself is read (`laid_layers`, `laid_reading`).
+is too thin, so none of that is taken from it: the file itself is read (`laid_layers`, `laid_reading`). A part that doesn't fit the
+printer is told by its size, and never sliced: one version writes a file of it, the next none.
 
 Pure Python and numpy: never imports OCP or `aicad.kernel`."""
 import dataclasses
@@ -9,15 +10,16 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from aicad.analysis.program import Answer, Program, ProgramRun, Settled
+from aicad.analysis.program import Answer, Program, ProgramError, ProgramRun, Settled
 from aicad.kits.slicing.laid_layers import CellGrid, bead_layers, picture_layers, read_gcode, read_pictures
 from aicad.kits.slicing.laid_reading import LaidFound, PrintRules, read_laid
 from aicad.kits.slicing.printer_profiles import PrinterConfig
 
 PRUSASLICER = Program(
-    "PrusaSlicer", "prusa-slicer", asks=("--help",), says=r"PrusaSlicer-(\d+(?:\.\d+)+)", tried=("2.7.2",),
+    "PrusaSlicer", "prusa-slicer", asks=("--help",), says=r"PrusaSlicer-(\d+(?:\.\d+)+)", tried=("2.7.2", "2.9.4"),
     install="Ubuntu: apt install prusa-slicer; others: https://www.prusa3d.com/prusaslicer, with prusa-slicer on the PATH",
     failed=r"[^\n]*(?:is not valid|exceeds the maximum build volume|[Ee]rror:)[^\n]*")
+PLAY = 0.01  # mm: a part this much over its bed still fits it
 MARGIN = 15.0  # mm round the part that its supports may stand in
 STANDS = {"support_object_elevation": "5", "pad_wall_thickness": "2", "pad_wall_height": "0"}  # mm: what lifts a supported resin
 # part off the bed, by the program's own keys and its defaults
@@ -48,11 +50,24 @@ class SliceAsk:
         """How far off the bed (mm) the part stands: a supported resin part, on its pad and its supports' feet."""
         return sum(float(self.config.keys.get(k, usual)) for k, usual in STANDS.items()) if self.resin and self.supports != "none" else 0.0
 
+    @property
+    def over(self) -> float:
+        """How far (mm) the part itself, in the middle of the bed, runs past what the printer reaches; 0 where it fits."""
+        room = []
+        for low, high, middle, screen in zip(*self.config.bed, self.config.middle, ("display_width", "display_height")):
+            ends = [middle - low, high - middle]
+            if self.resin and screen in self.config.keys:  # a bed's corner need not be its screen's
+                ends += [middle, float(self.config.keys[screen]) - middle]
+            room.append(min(ends))
+        x, y, z = self.size
+        return float(max(x / 2 - room[0], y / 2 - room[1], self.lift + z - self.config.height, 0.0))
+
 
 @dataclass(frozen=True, eq=False)
 class SlicedPart:
-    """A part sliced: the file's `data` and `suffix`; what was `found` in it; the `seconds` and `filament` or resin it takes (mm³), and
-    how much of that is its supports; `off_bed` (mm), how far it runs past what the printer reaches; `bridged`, whether the
+    """A part sliced: the file's `data` and `suffix` (empty for a part that doesn't fit, which is not sliced); what was `found` in it; the `seconds` and `filament` or resin it takes (mm³), and
+    how much of that is its supports; `off_bed` (mm), how far it and its supports run past what the printer reaches; `cut_off`, whether a
+    resin print is cut off at its screen's edge; `bridged`, whether the
     supports leave the gaps the slicer trusts filament to span; the program's `inputs`."""
 
     data: bytes
@@ -62,6 +77,7 @@ class SlicedPart:
     solid: float
     support: float
     off_bed: float
+    cut_off: bool
     bridged: bool
     inputs: tuple = ()
 
@@ -89,9 +105,12 @@ def _run(run: ProgramRun, ask: SliceAsk, config: PrinterConfig, suffix: str) -> 
     (run.folder / "part.stl").write_bytes(stl_of(ask.mesh))
     (run.folder / "with.ini").write_text(config.text())
     x, y = config.middle
-    run.do("prusa-slicer", "--datadir", str(run.folder), "--load", "with.ini", "--dont-arrange", "--center", f"{x:g},{y:g}",
+    said = run.do("prusa-slicer", "--datadir", str(run.folder), "--load", "with.ini", "--dont-arrange", "--center", f"{x:g},{y:g}",
            "--export-sla" if ask.resin else "--export-gcode", "part.stl", "--output", f"sliced.{suffix}")
-    return (run.folder / f"sliced.{suffix}").read_bytes()
+    file = run.folder / f"sliced.{suffix}"
+    if not file.is_file():  # it may end well and write nothing
+        raise ProgramError(f"PrusaSlicer wrote no file: {said.strip().splitlines()[-1] if said.strip() else 'it does not say why'}")
+    return file.read_bytes()
 
 
 def _grid(ask: SliceAsk) -> CellGrid:
@@ -122,7 +141,7 @@ def _filament(ask: SliceAsk, data: bytes, bridged: bool) -> tuple:
     spent = abs(read.filament - read.said) / max(read.said, 1e-9)
     signs = (Settled("the share of the filament its moves don't account for:", spent, SPENT),
              Settled("the share laid as the part outside of it:", found.past.much / max(read.part, 1e-9), OUTSIDE))
-    return SlicedPart(data, "gcode", found, read.seconds, read.part + read.support, read.support, float(off), bridged), signs
+    return SlicedPart(data, "gcode", found, read.seconds, read.part + read.support, read.support, float(off), False, bridged), signs
 
 
 def _resin(ask: SliceAsk, data: bytes) -> tuple:
@@ -130,19 +149,22 @@ def _resin(ask: SliceAsk, data: bytes) -> tuple:
     tops = [(k + 0.5) * read.layer for k in range(len(read.names))]
     x, y = ask.config.middle  # a bed's corner need not be its screen's
     found = _read(ask, picture_layers(read, _grid(ask), (-x, -y), tally), tops, read.layer, lift)
-    cured = sum(tally) * read.layer
-    (x0, y0), (x1, y1) = ask.config.bed
-    room = min(x - x0, x, read.size[0] - x), min(y - y0, y, read.size[1] - y)
-    off = max(ask.size[0] / 2 - room[0], ask.size[1] / 2 - room[1], len(read.names) * read.layer - ask.config.height, 0.0)
-    signs = (Settled("the share of the resin its pictures don't account for:", abs(cured - read.said) / max(read.said, 1e-9), SPENT),
+    cured, cut = sum(area for area, _ in tally) * read.layer, any(at_edge for _, at_edge in tally)
+    off = max(len(read.names) * read.layer - ask.config.height, 0.0)
+    # what is cut off at the edge is counted by the program and in no picture
+    lost = 0.0 if cut else abs(cured - read.said) / max(read.said, 1e-9)
+    signs = (Settled("the share of the resin its pictures don't account for:", lost, SPENT),
              Settled("mm of the part above its last layer:",
                     max(lift + float(ask.size[2]) - len(read.names) * read.layer, 0.0), read.layer))
     return SlicedPart(data, "sl1", found, read.seconds, cured, max(cured - found.part, 0.0) if ask.supports != "none" else 0.0,
-                      float(off), False), signs
+                      float(off), cut, False), signs
 
 
 def sliced(ask: SliceAsk, timeout: float = 1800.0) -> SlicedPart:
     """`ask`'s part sliced and read back. A gap the slicer trusts filament to span, and `rules.reach` does not, gets supports."""
+    if ask.over > PLAY:
+        return SlicedPart(b"", "", LaidFound(), 0.0, 0.0, 0.0, ask.over, False, False)
+
     def work(run: ProgramRun) -> Answer:
         if ask.resin:  # read in PrusaSlicer's own form, whatever its printer takes
             got = _resin(ask, _run(run, ask, ask.config.but(**_keys(ask, False), sla_archive_format="SL1"), "sl1"))
@@ -168,4 +190,4 @@ def printer_file(ask: SliceAsk, part: SlicedPart, timeout: float = 1800.0) -> tu
     return PRUSASLICER.ask(work, timeout=timeout).value
 
 
-__all__ = ["PRUSASLICER", "SliceAsk", "SlicedPart", "printer_file", "sliced", "stl_of"]
+__all__ = ["PLAY", "PRUSASLICER", "SliceAsk", "SlicedPart", "printer_file", "sliced", "stl_of"]

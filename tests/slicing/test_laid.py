@@ -137,7 +137,16 @@ def test_a_resin_file_s_pictures_lie_where_the_bed_has_them(upright, mirror):
     file, tally = read_pictures(sl1([stored * 255] * 3, 0.05, 0.1, upright, mirror)), []
     grid = CellGrid.round((0, 0), (16, 10), 0.0)
     layers = list(picture_layers(file, grid, (0, 0), tally))
-    assert len(layers) == 3 and layers[2].high == pytest.approx(0.15) and tally == pytest.approx([6.0] * 3)
+    assert len(layers) == 3 and layers[2].high == pytest.approx(0.15) and [a for a, _ in tally] == pytest.approx([6.0] * 3) and not any(e for _, e in tally)
     rows, columns = np.nonzero(layers[1].part)
     gx, gy = grid.centres(rows, columns)
     assert (gx.min(), gx.max(), gy.min(), gy.max()) == pytest.approx((6.05, 8.95, 2.05, 3.95), abs=0.11)
+
+
+@pytest.mark.parametrize("lit, at_edge", [((0, 5), True), ((5, 60), True), ((5, 59), False)])
+def test_a_picture_lit_to_the_screen_s_edge_is_told(lit, at_edge):
+    picture = np.zeros((40, 60), np.uint8)
+    picture[10:20, lit[0]:lit[1]] = 255
+    tally = []
+    list(picture_layers(read_pictures(sl1([picture], 0.05, 0.1)), CellGrid.round((0, 0), (6, 4), 0.0), (0, 0), tally))
+    assert tally[0][1] is at_edge

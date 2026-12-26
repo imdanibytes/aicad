@@ -159,7 +159,8 @@ def filament_config(asked, fdm, material: str, density: float, folder, program: 
         _same_plastic(asked, keys, material, program)
     else:
         keys = {"bed_shape": _bed(x, y), "max_print_height": f"{z:g}", "nozzle_diameter": f"{fdm.nozzle.value:g}",
-                "first_layer_height": f"{fdm.layer_height.value:g}", "filament_diameter": "1.75"}
+                "first_layer_height": f"{fdm.layer_height.value:g}", "filament_diameter": "1.75",
+                "skirts": "0"}  # a line round the part, which a plain printer has no need of
     skins = f"{max(1, math.ceil(fdm.skin.value / fdm.layer_height.value - 1e-6))}"
     keys |= {"layer_height": f"{fdm.layer_height.value:g}", "perimeters": f"{fdm.walls}", "fill_density": f"{100 * fdm.infill:g}%",
              "top_solid_layers": skins, "bottom_solid_layers": skins, "filament_density": f"{density:g}",

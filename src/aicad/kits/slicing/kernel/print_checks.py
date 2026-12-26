@@ -20,7 +20,7 @@ from aicad.kernel.plan_sections import joined, sections_at
 from aicad.kernel.triangulate import face_meshes
 from aicad.kits.slicing.laid_reading import PrintRules
 from aicad.kits.slicing.printer_profiles import filament_config, resin_config
-from aicad.kits.slicing.slicer_ask import PRUSASLICER, SliceAsk, SlicedPart, sliced
+from aicad.kits.slicing.slicer_ask import PLAY, PRUSASLICER, SliceAsk, SlicedPart, sliced
 from aicad.process import material_of, print_direction_of, process_of, processes
 from aicad.profile import find_root
 
@@ -53,6 +53,8 @@ class Printing:
 
     def said(self) -> str:
         """The print in a line."""
+        if not self.part.data:
+            return "not sliced: it does not fit the printer"
         s, grams = self.part, self.part.solid * self.density
         held = f", {s.support * self.density:.3g}g of it supports" if s.support > 0 else ", no supports"
         return f"{hours(s.seconds)}, {grams:.3g}g{held}"
@@ -183,8 +185,11 @@ def wrong_with(printing: Printing, clean: dict, within=None) -> list:
 
     def add(code, words, at=None):
         out.append((code, words, None if at is None else printing.in_part(at)))
-    if part.off_bed > 0.01:
-        add("print-off-bed", f"it runs {part.off_bed:.3g}mm past what the printer reaches, which the slicer doesn't say")
+    if part.cut_off:
+        add("print-off-bed", "its supports run off the edge of the screen, which the slicer doesn't say")
+    if part.off_bed > PLAY:
+        what = "it runs" if printing.ask.over > PLAY else "it fits, but its supports, skirt or brim run"
+        add("print-off-bed", f"{what} {part.off_bed:.3g}mm past what the printer reaches")
     if found.missing.worst > area and found.missing.much > volume / 10:
         why = "under a dot of the screen" if printing.ask.resin else f"too thin for a {printing.ask.rules.wide / 2:g}mm nozzle"
         add("print-misses", f"{found.missing.much:.3g}mm³ of the part is not in the file: it is {why} there", found.missing.at)
@@ -225,12 +230,17 @@ def better_way(printing: Printing, profile, decl, clean: dict) -> str:
     overhang = max(printing.ask.overhang, 1.0)
     now = np.array(printing.direction) / np.linalg.norm(printing.direction)
     hanging = {way: _hanging(printing, way, overhang, clean) for way in WAYS if not np.allclose(way, now)}
-    likely = sorted((w for w, much in hanging.items() if much < np.inf), key=hanging.get)[:TRIED]
+    likely = sorted((w for w, much in hanging.items() if much < np.inf), key=hanging.get)
+    tries = 0
     for way in likely:
+        if tries == TRIED:
+            break
         try:
             other = print_of(printing.node, profile, decl.supports, way)
         except AicadError:  # no answer that way up: not one to name
+            tries += 1
             continue
+        tries += bool(other.part.data)  # one that doesn't fit is told unsliced
         if not wrong_with(other, clean, decl.within):
             return (f"With print_direction = {way} none of this is so ({other.said()}); it turns the layers too, so check its strength "
                     f"again")
@@ -249,7 +259,8 @@ def measure_prints(node, decl, call):
         code, _, at = next((w for w in wrong if w[2] is not None), wrong[0])
         said = "; ".join(words for _, words, _ in wrong)
         turned = "" if {c for c, *_ in wrong} == {"print-slow"} else f". {better_way(printing, call.profile, decl, clean)}"
-        return check_result(node, decl, FAIL, said + turned, code=wrong[0][0], inputs=inputs, measured=printing.part.seconds * second,
+        return check_result(node, decl, FAIL, said + turned, code=wrong[0][0], inputs=inputs,
+                            measured=printing.part.seconds * second if printing.part.data else None,
                             location=None if at is None else printing.node.to_world(at))
     return check_result(node, decl, PASS, f"{printing.said()}; {_touching(printing)}. {UNTRIED[0].upper()}{UNTRIED[1:]}",
                         printing.part.seconds * second, decl.within, inputs=inputs)

@@ -20,7 +20,7 @@ FORM_2 = Source("Formlabs, Design specifications for 3D models (Form 2)", "Clear
                 "wall 0.4mm, unsupported overhang 3mm and 19deg from level, span held at both ends 21mm (a beam 5mm wide "
                 "and 3mm thick), drain hole 3.5mm", "maker",
                 url="https://formlabs.com/global/support/Design-Specs/")
-PROVISIONAL = ("max_cup_area", "max_layer_area", "first_layer_bevel", "tilt")
+PROVISIONAL = ("max_cup_area", "max_layer_area", "first_layer_bevel", "tilt", "max_stuck_area", "pry_gap")
 DRAIN = 3.5 * mm  # a drain hole's least diameter (`FORM_2`)
 
 
@@ -42,7 +42,7 @@ def _bad_layers(value) -> str | None:
     return f"bottom_layers is how many layers get the long exposure, a whole number like 5, got {value!r}"
 
 
-def _read_volume(raw: object, filename: str, key: str) -> tuple:
+def _read_three(raw: object, filename: str, key: str) -> tuple:
     return read_lengths(raw, 3, filename, key)
 
 
@@ -57,7 +57,7 @@ class SlaSettings(Settings):
 
     build_volume: tuple = setting(
         (200 * mm, 120 * mm, 200 * mm), '["200mm", "120mm", "200mm"]',
-        "sla-build-volume: the plate's two sides, either way round, and the height", read=_read_volume)
+        "sla-build-volume: the plate's two sides, either way round, and the height", read=_read_three)
     layer_height: Quantity = setting(0.05 * mm, '"0.05mm"', "resin.md's layer count", unit="length", check=bad_length)
     bottom_layers: int = setting(5, "5", "how many first layers get the long exposure, which swells them: sla-first-layers",
                                  check=_bad_layers)
@@ -85,9 +85,23 @@ class SlaSettings(Settings):
     first_layer_bevel: Quantity = setting(
         0.4 * mm, '"0.4mm"', "sla-first-layers: the bevel an edge on the build plate needs, up at least the bottom\n"
         "layers; 0mm: not read (provisional)", unit="length", check=bad_length_or_zero)
+    max_stuck_area: Quantity = setting(
+        1000 * mm2, '"1000mm2"', "sla-way-under: how much may lie on the build plate with nowhere to get a scraper under it\n"
+        "(provisional)", unit="area", check=_bad_area)
+    pry_gap: tuple = setting(
+        (12 * mm, 2 * mm, 1 * mm), '["12mm", "2mm", "1mm"]', "sla-way-under and resin.PryNotch: the gap a scraper needs, how "
+        "wide,\nhow far under the part, how high (provisional)", read=_read_three)
     tilt: Quantity = setting(
         30 * deg, '"30deg"', "sla-orientation: how far it tries tilting a part off each of its axes (provisional)",
         unit="angle", check=_bad_overhang)
+
+
+def notch_size(sla: SlaSettings) -> tuple:
+    """`(wide, deep, high)` (mm) to draw a pry notch: `pry_gap`, and what the first layers' swelling takes off its sides
+    and back, with 0.5mm to spare."""
+    wide, deep, high = (q.value for q in sla.pry_gap)
+    lost = sla.first_layer_bevel.value + 0.5
+    return wide + 2 * lost, deep + lost, high
 
 
 def for_part(part, profile) -> tuple[SlaSettings, dict]:

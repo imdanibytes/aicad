@@ -7,6 +7,8 @@ import pytest
 from aicad import M3, Assembly, Box, Chamfer, Extrude, Holes, Part, Sketch, build, deg, hole, max_overhang, min_wall, mm
 from aicad.core.units import Quantity, mm2
 from aicad.kernel.fab_export import export_fab
+from aicad.kernel.faces import volume, volume_props
+from aicad.kits import resin
 from aicad.kits.resin.kernel.resin_layers import read
 from aicad.kits.resin.resin_settings import SlaSettings, for_part
 from aicad.materials import properties
@@ -369,3 +371,78 @@ def test_a_ring_gears_rim_is_held_to_the_printers_wall(tmp_path):
 
     assert rim("").passed and not rim('[sla]\nmin_wall = "3mm"\n').passed
     assert not rim('[materials.resin_tough]\nmin_wall = "3mm"\n').passed
+
+
+# --- a way under for a scraper ---------------------------------------------------------------------------------------
+
+
+class Stuck(Part):
+    """60 x 40mm flat on the plate, `down` that way; `notch` the arguments of its PryNotch, `bevel` its edge's."""
+
+    down, notch, bevel = "bottom", None, None
+
+    def build(self):
+        self.block = Box(60 * mm, 40 * mm, 8 * mm)
+        plate = getattr(self.block, self.down)
+        if self.notch is not None:
+            self.pry = resin.PryNotch(plate, self.block.front, **self.notch)
+        if self.bevel is not None:
+            self.edge = Chamfer(self.bevel, edges_of=plate)
+
+
+def _stuck(profile=PRINTER, **attrs) -> list:
+    return _of(build(type("S", (Stuck,), attrs)(), profile), "sla-way-under")
+
+
+def test_a_large_flat_print_wants_somewhere_to_get_a_scraper_under_it():
+    (d,) = _stuck()
+    assert d.measured.value == pytest.approx(2400) and "PryNotch" in d.message and "provisional" in d.message
+    assert not _stuck(Profile(process="sla", sections={"sla": SlaSettings(max_stuck_area=2500 * mm2)}))
+    assert not _stuck(print_direction=(0, 0.5, 0.866))  # on supports
+
+
+def test_a_notch_or_a_high_bevel_is_a_way_under_and_a_small_bevel_is_not():
+    assert not _stuck(notch={}) and not _stuck(notch={}, bevel=0.5 * mm)
+    assert not _stuck(notch={}, down="top", print_direction=(0, 0, -1))
+    assert _stuck(notch={}, print_direction=(0, 0, -1))  # the notch is on top
+    assert _stuck(bevel=0.5 * mm) and not _stuck(bevel=3.5 * mm)
+
+
+@pytest.mark.parametrize("size", [(12, 2.9, 1), (13.8, 2, 1), (13.8, 2.9, 0.7)])
+def test_a_notch_too_small_once_the_first_layers_swell_is_no_way_under(size):
+    assert _stuck(notch={"size": tuple(s * mm for s in size)})
+
+
+def test_a_way_under_opens_to_the_outside():
+    class Pocketed(Stuck):
+        def build(self):
+            super().build()
+            self.pocket = Extrude(Sketch.rect(20 * mm, 20 * mm).on(self.block.bottom), 2 * mm, cut=True)
+
+    assert _of(build(Pocketed(), PRINTER), "sla-way-under")
+
+
+def test_the_notch_is_cut_at_the_sides_middle_or_shifted_in_the_size_said():
+    def block(**notch):
+        body = build(type("S", (Stuck,), {"notch": notch})(), PRINTER).built.local_body.shape
+        return volume(body), volume_props(body).CentreOfMass().X()
+
+    size = (10 * mm, 3 * mm, 2 * mm)
+    left, middle = block(size=size)
+    assert left == pytest.approx(60 * 40 * 8 - 10 * 3 * 2) and middle == pytest.approx(0, abs=1e-6)
+    _, moved = block(size=size, shift=15 * mm)
+    assert abs(moved) == pytest.approx(15 * 60 / left)  # what 60mm³ gone from 15mm off the middle moves it
+
+
+def test_a_notch_whose_side_leans_or_whose_size_is_short_is_refused():
+    (d,) = [d for d in build(type("S", (Stuck,), {"notch": {"size": (1 * mm, 2 * mm)}})(), PRINTER).diagnostics
+            if d.level == "error"]
+    assert d.code == "bad-feature-args" and "(wide, deep, high)" in d.message
+
+    class Same(Part):
+        def build(self):
+            self.block = Box(60 * mm, 40 * mm, 8 * mm)
+            self.pry = resin.PryNotch(self.block.bottom, self.block.top)
+
+    (d,) = [d for d in build(Same(), PRINTER).diagnostics if d.level == "error"]
+    assert d.code == "bad-feature-args" and "square" in d.message

@@ -16,15 +16,16 @@ from aicad.core.units import Bound, Quantity, mm
 from aicad.core.vec import dot, face_axes, unit
 from aicad.diagnostics import INFO, WARNING
 from aicad.kernel.common import edge_faces, findings_lint
-from aicad.kernel.faces import FaceKey, centroid, edges_of, faces_of, is_planar, plane_normal
+from aicad.kernel.faces import FaceKey, area, centroid, edges_of, faces_of, is_planar, plane_normal
 from aicad.kernel.lint_common import face_names, face_sources, diag, face_diag, mm_text, tight_bounds, into_axis
 from aicad.kernel.cnc_brep import normal_at
 from aicad.kits.resin.kernel.resin_layers import FLAT, LayerReading, face_near, read
+from aicad.kits.resin.kernel.way_under import way_under
 from aicad.kits.resin.resin_settings import DRAIN, for_part
 from aicad.process import print_direction_of
 
-CODES = ("sla-supports-inside", "sla-suction-cup", "sla-large-layer", "sla-first-layers", "sla-orientation",
-         "sla-build-volume")
+CODES = ("sla-supports-inside", "sla-suction-cup", "sla-large-layer", "sla-first-layers", "sla-way-under",
+         "sla-orientation", "sla-build-volume")
 COARSE = 128  # cubes along the longest side when the ways up are compared: about 30 readings of one part
 BEVEL = math.sin(math.radians(15.0))  # an edge's face leaning out over the plate by less than this is upright
 NAMED = 6  # the most features a finding over the whole plate names
@@ -163,13 +164,30 @@ def _made(node, profile) -> list:
                              f"holes inward; fix: bevel those that must fit by {sla.first_layer_bevel} or more "
                              f"(limit: {said['first_layer_bevel']})", source, [f for f, _ in bare],
                              location=bare[0][1], expected=Bound(">=", sla.first_layer_bevel)))
+    stuck = sum(area(key.face) for key in plate_faces(shape, up)[0]) if r.on_plate else 0.0
+    if stuck > sla.max_stuck_area.value and not way_under(shape, up, sla):
+        wide, deep, high = sla.pry_gap
+        out.append(diag(WARNING, "sla-way-under", part,
+                        f"{_area(stuck)} of it lies flat on the build plate, and nowhere round its edge can a scraper get "
+                        f"under it (a gap {wide} wide, {deep} deep and {high} high: {said['pry_gap']}); fix: cut one with "
+                        f"resin.PryNotch(<the face on the plate>, <a flat side>) (limit: {said['max_stuck_area']})",
+                        measured=Quantity(stuck, "area"), expected=Bound("<=", sla.max_stuck_area)))
     over = over_volume(r, sla.build_volume)
     if over:
         out.append(diag(WARNING, "sla-build-volume", part, f"printed this way up, {' and '.join(over)} ([sla] "
                         f"build_volume); fix: split the part, turn it, or print it on a larger printer"))
-    if any(d.code != "sla-first-layers" for d in out):
+    if any(d.code not in ("sla-first-layers", "sla-way-under") for d in out):
         out += _orientation(part, shape, r, sla)
     return out
+
+
+def plate_faces(shape, up) -> tuple:
+    """`(the faces lying on the build plate, up as a unit, the frame it is an axis of, the plate's height in it)`."""
+    d = unit(up)
+    frame = into_axis(d, face_axes(d)[0])
+    floor = tight_bounds(shape, frame)[2]
+    return ({FaceKey(f) for f in faces_of(shape) if is_planar(f) and dot(plane_normal(f), d) < FLAT - 1
+             and dot(centroid(f), d) < floor + 1e-4}, d, frame, floor)
 
 
 def _unbevelled(shape, up, sla) -> list:
@@ -177,11 +195,7 @@ def _unbevelled(shape, up, sla) -> list:
     lying on it, or whose bevel is lower than `[sla] first_layer_bevel` or the bottom layers."""
     if sla.first_layer_bevel.value <= 0:
         return []
-    d = unit(up)
-    frame = into_axis(d, face_axes(d)[0])
-    floor = tight_bounds(shape, frame)[2]
-    plate = {FaceKey(f) for f in faces_of(shape) if is_planar(f) and dot(plane_normal(f), d) < FLAT - 1
-             and dot(centroid(f), d) < floor + 1e-4}
+    plate, d, frame, floor = plate_faces(shape, up)
     least = max(sla.first_layer_bevel.value, sla.bottom_layers * sla.layer_height.value)
     beside, out, seen = edge_faces(shape), [], set()
     for edge in (e for key in plate for e in edges_of(key.face)):

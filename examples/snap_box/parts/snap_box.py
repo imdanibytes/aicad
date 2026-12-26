@@ -18,7 +18,7 @@ from math import radians, tan
 
 from aicad import (Assembly, Chamfer, Datum, Extrude, Fillet, Length, N, Part, Sim, Sketch, given, limit, mm,
                    no_interference)
-from aicad.kits import overload, slicing
+from aicad.kits import overload, resin, slicing
 
 LONG, WIDE, DEEP = 60 * mm, 40 * mm, 25 * mm  # inside
 WALL = 2.6 * mm
@@ -30,7 +30,7 @@ THICK = 1.6 * mm  # and how thick
 REACH = 14 * mm  # from the lid down to where its hook begins
 CATCH = 0.8 * mm  # how far the hook goes into the wall
 PLAY = 0.05 * mm  # between the hook and the groove's slope, once home
-BEVEL = 0.5 * mm  # round what lies on the plate: the first layers swell, and a scraper needs a way in
+BEVEL = 0.5 * mm  # round what lies on the plate: the first layers swell
 ROUND = 0.3 * mm  # what slides over an edge
 EASED = 0.4 * mm  # and those edges
 SLICE = 1 * mm  # of a clip's width, solved
@@ -64,6 +64,7 @@ class Case(Part):
         rim = WALL + DEEP
         self.block = Extrude(rounded(LONG + 2 * WALL, WIDE + 2 * WALL, 4 * mm), rim)
         self.hollow = Extrude(rounded(LONG, WIDE, 4 * mm - WALL).on(self.block.end), DEEP, cut=True)
+        self.pry = resin.PryNotch(self.block.start, self.block.side[0])  # for a scraper
         self.foot = Chamfer(BEVEL, edges_of=self.block.start)
         self.lead = Chamfer(1 * mm, edges_between=(self.block.end, self.hollow.side))  # lets the lid find its way in
         self.beside = ahead(-CLIP / 2 - LOOSE)  # a cut runs in, toward +y
@@ -98,6 +99,7 @@ class Lid(Part):
 
     def build(self):
         self.plate = Extrude(rounded(LONG + 2 * (WALL + EDGE), WIDE + 2 * (WALL + EDGE), 4 * mm + EDGE), LID)
+        self.pry = resin.PryNotch(self.plate.end, self.plate.side[0])  # for a scraper
         self.top_edge = Chamfer(BEVEL, edges_of=self.plate.end)
         self.beside = ahead(CLIP / 2)
         self.lips_from = Datum.frame(at=(-20 * mm, 0 * mm, 0 * mm), normal="+x")

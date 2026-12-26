@@ -2,7 +2,7 @@
 imports OCP or `aicad.kernel`."""
 
 _LINES = (
-    "aicad resin: parts cured from liquid resin (process = \"sla\": SLA, MSLA, DLP); nothing to import",
+    "aicad resin: parts cured from liquid resin (process = \"sla\": SLA, MSLA, DLP); from aicad.kits import resin for PryNotch",
     "",
     "    class Lid(Part):",
     "        process = \"sla\"                    # or [project] process = \"sla\"",
@@ -29,6 +29,9 @@ _LINES = (
     "  sla-first-layers     an edge on the plate with no bevel, which the long first exposures swell:",
     "                       Chamfer(0.5*mm, edges_of=self.plate.bottom); a lead on a hole:",
     "                       Extrude(Sketch.circle(r + 0.4*mm).on(face), 0.4*mm, taper=45*deg, cut=True)",
+    "  sla-way-under        flat on the plate over more than [sla] max_stuck_area, and nowhere to get a scraper under it:",
+    "                       resin.PryNotch(self.plate.bottom, self.plate.front), before the Chamfer; or a bevel 3mm high",
+    "                       (more on a round part). How hard it holds is not worked out",
     "  sla-build-volume     the part, this way up, against the printer",
     "  sla-orientation      (info) a way up with fewer of these warnings",
     "  thin-wall and min_wall() read [sla] min_wall; hole-edge as on every process",
@@ -45,8 +48,8 @@ _LINES = (
     "    min_wall = \"1.5mm\"",
     "    max_layer_area = \"9000mm2\"                      # once a print has shown the film takes it",
     "  max_overhang (71deg), max_ledge (3mm) and max_bridge (21mm, on a beam 5mm wide) are Formlabs' for the Form 2 in",
-    "  Clear at 0.1mm layers. max_cup_area, max_layer_area, first_layer_bevel and tilt are provisional. Print a small part",
-    "  first and set yours from what it shows.",
+    "  Clear at 0.1mm layers. max_cup_area, max_layer_area, first_layer_bevel, max_stuck_area, pry_gap and tilt are",
+    "  provisional. Print a small part first and set yours from what it shows.",
     "",
     "Holes and threads: a spec hole gains [fits] hole and stays round; a thread is modelled, M5 or larger. Resin takes",
     "no heat-set insert: end a screw in a nut (hole.nut_trap, or a slot a nut slides into).",

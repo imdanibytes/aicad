@@ -10,9 +10,9 @@ from dataclasses import dataclass
 import numpy as np
 
 from aicad.core.graph import ModelError
+from aicad.core.surroundings import AirState
 from aicad.core.units import require
 from aicad.errors import caller_source
-from aicad.kits.aero.air_state import AirState
 from aicad.kits.aero.wing_sections import AIR_ROUGH, AIR_SMOOTH
 from aicad.kits.propeller.blade_air import POWER_RATIO, blow
 from aicad.kits.propeller.blade_bend import BladeBeam, Matter, twisted

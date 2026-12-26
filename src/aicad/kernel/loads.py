@@ -12,10 +12,10 @@ from aicad.core.part import port_origin
 from aicad.core.units import Quantity, record_text
 from aicad.kernel.evaluate import Built, placed_direction, port_frame
 from aicad.kernel.units import unit_of
+from aicad.profile import gravity_here
 from aicad.strength.loading import LoadError, PointLoad, is_line
 from aicad.traits import capable, has
 
-G_MM = 9806.65  # mm/s², standard gravity (G2b's `drive_data.G`)
 
 
 @dataclass(eq=False)
@@ -85,7 +85,7 @@ def weight_forces(node: Built, reader, names, case: str = "weight") -> list[Poin
         grams, centre = mass_and_centre([b], reader.profile)
         if centre is None or grams <= 0:
             continue
-        out.append(PointLoad(name, np.asarray(centre, float), np.array((0.0, 0.0, -grams / 1000 * G_MM / 1000)),
+        out.append(PointLoad(name, np.asarray(centre, float), np.array((0.0, 0.0, -grams / 1000 * (gravity_here() * 1000) / 1000)),
                          np.zeros(3), "sustained", case, f"{name}'s weight, {record_text(Quantity(grams, 'mass'))}"))
     return out
 

@@ -14,7 +14,7 @@ _LINES = (
     "around=[self.vane])",
     "    the space the parts leave between the two openings is found and meshed; nobody draws the air. It says the "
     "push and the heat on each part of around=",
-    "    fluid=   air(temperature) unless you give flow.Fluid(density, viscosity, conductivity, specific_heat, ...)",
+    "    fluid=   what the design stands in, Earth's air at 20°C where nothing is said (aicad help surroundings), unless you give flow.Fluid(density, viscosity, conductivity, specific_heat, ...)",
     "    walls=   °C of every other wall; left out, no heat goes through them",
     "    turbulent=False   for slow or thick flow (a Reynolds number under about 2000)",
     "    turbulence=0.05, eddies=1 * mm   how much the fluid shakes as it comes in: a share of its speed, in eddies this large",

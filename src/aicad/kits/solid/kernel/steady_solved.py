@@ -21,13 +21,13 @@ from aicad.kits.solid.solid_loads import WeightLoad
 from aicad.kits.solid.solving import FAR
 from aicad.kits.solid.steady import BUCKLING, MODE, BucklingSolve, SolidModes, ModeSolve
 from aicad.kits.vibration import structure_key
+from aicad.profile import gravity_here
 from aicad.run_context import active_case
 
 # the elements of each mesh, as shares of the first mesh of a stress: a whole body's bend needs none as fine as its walls
 SHARES = (2.0, 1.4, 1.0, 0.7)
 SETTLED = 0.02  # two meshes' figures this near each other are enough: their difference is the answer's band
 SPARE = 2  # modes solved past those asked for: two near each other may change places from one mesh to the next
-DOWN = (0.0, 0.0, -9806.65)  # mm/s²: standard gravity, the way down in the world
 
 
 def _on_a_mesh(asked, share: float, count: int, case) -> list:
@@ -38,7 +38,7 @@ def _on_a_mesh(asked, share: float, count: int, case) -> list:
     start = tighten(joint, asked.bodies, asked.bolted, asked.pulls) if asked.bolted else None
     if count:
         if asked.held:
-            start = loaded(joint, [WeightLoad(tuple(local_way(asked.reader.frame, DOWN)))], start)
+            start = loaded(joint, [WeightLoad(tuple(local_way(asked.reader.frame, (0.0, 0.0, -1000 * gravity_here()))))], start)
         return read_shapes(joint.model, *joint.model.modes(count, start))
     state = loaded(joint, case.loads, start, _heat(mesh, asked.bodies, case.rises))
     return [Mode(float(min(joint.model.buckling(state, start)[0][0], FAR)))]
@@ -89,7 +89,7 @@ def steady_plugin(node, decl, profile, backbone) -> ModeSolve | BucklingSolve:
         if who is None:
             return None
         meshes = [backbone.digest(mesh_view(backbone, built_of(node, p), (FIRST,))) for p in decl.parts]
-        return repr((view, who, meshes, decl.said(), () if of_mode else asked()[1:]))
+        return repr((view, who, meshes, decl.said(), gravity_here(), () if of_mode else asked()[1:]))
 
     backbone.provide(view, lambda: ({structure_key(scope): _figures(node, decl, *asked())}, {}), digest)
     return (ModeSolve if of_mode else BucklingSolve)(scope, view, decl.source)

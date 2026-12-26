@@ -18,6 +18,9 @@ facet's writer there. Every limit is read in every sim, in each of its phases, a
 design with no sim is checked as it always was; every other check that reads a facet runs again in each too. A sim without `over` is a list of
 settled phases; one with it runs in time, a phase's givens holding from `at` for `lasting`.
 
+What it all stands in (its air, how warm, how high, which planet) is said for a whole sim, or a settled phase of it, by
+`surroundings=Surroundings(...)` (`aicad.core.surroundings`). Every check that reads the air or gravity runs again there.
+
 A **sweep** is not a sim: it is one sim run again with one value varied (`aicad sim`).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
@@ -27,6 +30,7 @@ from typing import Protocol, runtime_checkable
 
 from aicad.core.graph import ModelError
 from aicad.core.noted import Record, note
+from aicad.core.surroundings import FACTORY, Surroundings
 from aicad.core.units import Quantity, value_text
 from aicad.errors import caller_source
 
@@ -87,21 +91,29 @@ def _time(value, what: str, source: str | None) -> float | None:
     return value.value
 
 
+def _around(value, what: str, source: str | None) -> Surroundings:
+    if value is not None and not isinstance(value, Surroundings):
+        raise _bad(f"{what}'s surroundings is Surroundings(altitude=3000 * m), got {value_text(value)}", source)
+    return value or Surroundings()
+
+
 @dataclass(frozen=True, init=False)
 class Phase:
-    """One phase of a sim: its givens, over the sim's own. In time, from `at` for `lasting` (seconds)."""
+    """One phase of a sim: its givens and `surroundings`, over the sim's own. In time, from `at` for `lasting` (seconds)."""
 
     name: str
     givens: tuple
     at: float | None
     lasting: float | None
+    surroundings: Surroundings
 
-    def __init__(self, name: str, *givens, at=None, lasting=None):
+    def __init__(self, name: str, *givens, at=None, lasting=None, surroundings=None):
         source = caller_source()
         object.__setattr__(self, "name", name)
         object.__setattr__(self, "givens", _flat(givens, f"phase {value_text(name)}", source))
         object.__setattr__(self, "at", _time(at, f"phase {value_text(name)}'s at", source))
         object.__setattr__(self, "lasting", _time(lasting, f"phase {value_text(name)}'s lasting", source))
+        object.__setattr__(self, "surroundings", _around(surroundings, f"phase {value_text(name)}", source))
 
 
 def _placed(phase: Phase, over: float | None, sim: str, source: str | None) -> None:
@@ -138,9 +150,10 @@ class Sim:
     over: float | None
     start: tuple
     doing: tuple
+    surroundings: Surroundings
     source: str | None = field(compare=False)
 
-    def __init__(self, name: str, *givens, phases=(), over=None, start=(), doing=()):
+    def __init__(self, name: str, *givens, phases=(), over=None, start=(), doing=(), surroundings=None):
         source = caller_source()
         if not isinstance(name, str) or not name:
             raise _bad(f"a sim's name says what happens, like \"hot day\", got {value_text(name)}", source)
@@ -157,16 +170,20 @@ class Sim:
             if (s.at is None) != (over is None):
                 raise _bad(f"sim {value_text(name)}: a phase's at= goes with the sim's over= (phase "
                            f"{value_text(s.name)})", source)
+            if over is not None and s.surroundings:
+                raise _bad(f"sim {value_text(name)}: its surroundings hold all through a sim in time: say them on the sim, not on phase "
+                           f"{value_text(s.name)}", source)
+        surroundings = _around(surroundings, f"sim {value_text(name)}", source)
         start = _flat(start, f"sim {value_text(name)}'s start", source)
         if start and over is None:
             raise _bad(f"sim {value_text(name)}: start= is what it begins from, for a sim in time (over=8 * hour)", source)
         doing = (doing,) if isinstance(doing, str) else tuple(doing)
-        if not givens and not phases and over is None:
+        if not givens and not phases and over is None and not surroundings:
             raise _bad(f"sim {value_text(name)} gives nothing: say what happens, given(self.room, temperature=35 * degC)", source)
         if over is not None:
             _apart(phases, over, name, source)
         for k, v in (("name", name), ("givens", _flat(givens, f"sim {value_text(name)}", source)), ("phases", phases),
-                     ("over", over), ("start", start), ("doing", doing), ("source", source)):
+                     ("over", over), ("start", start), ("doing", doing), ("surroundings", surroundings), ("source", source)):
             object.__setattr__(self, k, v)
 
     def _with(self, *phases) -> tuple:
@@ -183,17 +200,19 @@ class Sim:
         """A `Case` for each settled phase, in order; of a sim in time one, with its stages: from one phase's start or end
         to the next, the givens of those that hold there."""
         if self.over is None:
-            return [Case(label, givens, self.source, doing=self.doing) for label, givens in self.settled()]
+            around = [s.surroundings.over(self.surroundings) for s in self.phases] or [self.surroundings]
+            return [Case(label, givens, self.source, doing=self.doing, surroundings=x) for (label, givens), x in zip(self.settled(), around)]
         spans = [(s, s.at, self.over if s.lasting is None else s.at + s.lasting) for s in self.phases]
         ends = sorted({x for _, a, b in spans for x in (a, b) if 0 < x < self.over} | {self.over})
         stages = []
         for a, b in zip([0.0, *ends], ends):
             on = [s for s, start, end in spans if start <= a and b <= end]
             label = ": ".join([self.name, *([" and ".join(s.name for s in on)] if on else [])])
-            stages.append((b, Case(label, self._with(*on), self.source)))
+            stages.append((b, Case(label, self._with(*on), self.source, surroundings=self.surroundings)))
         begun = {(id(g.subject), g.facet): g for g in (*self.givens, *self.start)}  # its start over what holds all through
-        start = Case(f"{self.name}'s start", tuple(begun.values()), self.source) if self.start else None
-        return [Case(self.name, self.givens, self.source, stages=tuple(stages), start=start, doing=self.doing)]
+        start = Case(f"{self.name}'s start", tuple(begun.values()), self.source, surroundings=self.surroundings) if self.start else None
+        return [Case(self.name, self.givens, self.source, stages=tuple(stages), start=start, doing=self.doing,
+                     surroundings=self.surroundings)]
 
 
 @dataclass(frozen=True, eq=False)
@@ -216,6 +235,7 @@ class Case:
     doing: tuple = ()  # its sim's words for what the design does in it
     at: float | None = None  # a moment's: its time (s), in `whole`
     whole: "Case | None" = None
+    surroundings: Surroundings = Surroundings()  # what is said of them, over the run's (`aicad.profile.surroundings`)
 
     def moment(self, at: float) -> "Case":
         """It at `at` seconds: what is given in the stage that holds there (at a stage's end, the one that ends)."""
@@ -226,6 +246,10 @@ class Case:
         """Every `Given` in it, at any time, once each."""
         every = (self, *(s for _, s in self.stages), *(() if self.start is None else (self.start,)))
         return tuple({id(g): g for c in every for g in c.givens}.values())
+
+    def standing(self, wider: Surroundings) -> Surroundings:
+        """What the design stands in there, `wider` being the run's: a step of its making is done on Earth."""
+        return self.surroundings.over(wider) if self.during == SERVICE else FACTORY
 
     def reads(self, limit: "Requirement") -> bool:
         """Whether `limit` holds in it."""

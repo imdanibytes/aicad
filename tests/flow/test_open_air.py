@@ -3,7 +3,7 @@ wind that sucks at whatever looks downwind; `test_benchmarks` holds the real one
 import numpy as np
 import pytest
 
-from aicad import Assembly, Cylinder, N, Part, build, deg, mm, s
+from aicad import Assembly, Cylinder, N, Part, Sim, Surroundings, build, deg, degC, kPa, mm, s
 from aicad.analysis.elements import Sizing
 from aicad.analysis.field_mesh import Field
 from aicad.analysis.kernel.part_mesh import part_mesh
@@ -190,3 +190,17 @@ def test_a_wind_is_checked(told, said):
 def test_a_coefficient_needs_its_area():
     with pytest.raises(ModelError, match="area="):
         flow.drag_ok(Post(), at_most=0.3)
+
+
+def test_the_wind_is_of_what_the_sim_stands_it_in(monkeypatch):
+    class Abroad(Stand):
+        def sims(self):
+            yield Sim("helium", surroundings=Surroundings(gas="helium", temperature=20 * degC))
+            yield Sim("Venus", surroundings=Surroundings("venus"))
+            yield Sim("vacuum", surroundings=Surroundings(pressure=0 * kPa))
+
+    wind = _wind(0.0)
+    checks = _checks(monkeypatch, wind, Abroad)
+    densities = sorted({case.fluid.density for case in wind.cases})
+    assert densities == pytest.approx([0.1663, 1.204, 65.2], rel=0.01)
+    assert "there is no air here" in checks["flow.drag_ok(post) in 'vacuum'"].message

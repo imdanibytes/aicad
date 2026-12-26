@@ -75,7 +75,8 @@ def _given(case) -> str:
 
 
 def _stated(case) -> str:
-    return ", ".join(f"{g.subject} {g.facet} {value_text(g.value)} {facet_named(g.facet).unit}".rstrip() for g in case.givens) \
+    said = [case.surroundings.said()] if case.surroundings else []
+    return ", ".join([*said, *(f"{g.subject} {g.facet} {value_text(g.value)} {facet_named(g.facet).unit}".rstrip() for g in case.givens)]) \
         or "nothing given"
 
 
@@ -89,8 +90,8 @@ def case_holds(node, decl, call) -> CheckResult:
         backbone = backbone_for(holder_of(g.subject), call.profile)
         if not any(backbone.has(k) for k in subject_keys(g.subject, facet_named(g.facet))):
             return said(FAIL, f"{g.subject} has no {g.facet} here to give", "bad-sim")
-    return said(PASS, ", ".join(f"{g.subject} {g.facet}" for g in every) + " given" if every
-                else "nothing given")
+    return said(PASS, ", ".join([*([decl.case.surroundings.said()] if decl.case.surroundings else []),
+                                 *(f"{g.subject} {g.facet}" for g in every)] or ["nothing"]) + " given")
 
 
 def within(node, decl, call) -> CheckResult:

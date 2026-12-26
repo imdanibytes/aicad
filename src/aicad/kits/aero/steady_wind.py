@@ -16,7 +16,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from aicad.core.graph import ModelError
-from aicad.kits.aero.air_state import AirState
+from aicad.core.surroundings import AirState
 from aicad.kits.aero.wing_sections import AIR_ROUGH, AIR_SMOOTH, ZERO_LIFT, coefficients, mean_line
 from aicad.kits.aero.wing_surface import Lattice, VortexSheet
 

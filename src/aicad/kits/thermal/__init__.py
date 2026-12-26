@@ -42,6 +42,7 @@ from aicad.core.declaration import check_part, short_name
 from aicad.core.graph import ModelError, Ref
 from aicad.core.directions import direction
 from aicad.core.sources import Source
+from aicad.core.surroundings import AIRY, HEAVY
 from aicad.core.thing import Thing
 from aicad.core.units import Quantity, value_text
 from aicad.errors import caller_source
@@ -172,25 +173,27 @@ class NetworkAnalysis(Declaration):
 
     measured_by = Measured("aicad.kits.thermal.kernel.thermal_reader:measure_network")
 
-    ambient: float | Thing = 25.0
+    ambient: float | Thing | None = None  # None: as warm as the surroundings say, 25 where they do not
     convection: Convection = field(default=FREE_AIR)
     enclosures: tuple = ()
     insulated: tuple = ()
     levels = ("heavy",)
     analysis = True
     keyed = False
+    surrounded_by = (AIRY, HEAVY)
 
     def default_name(self) -> str:
         return "thermal.network"
 
 
-def network(*, ambient=25, convection: Convection = FREE_AIR, enclosure=(), insulated=(), name: str | None = None,
+def network(*, ambient=None, convection: Convection = FREE_AIR, enclosure=(), insulated=(), name: str | None = None,
             runs_at: str | None = None) -> NetworkAnalysis:
     """The steady-state thermal network of this assembly's leaf parts, in `checks()`: `yield
     thermal.network(ambient=30)`. Each part one node (or several, where it is not at one temperature), its heat from `heat[part]` (the circuits, and `thermal.source`);
     contacts conduct h_c·A by their materials; each part sheds convection (`convection`, `thermal.FREE_AIR` by
     default: still air's, by how each part's skin stands, its size and its rise) and radiation (its emissivity) from its exposed area to `ambient`, °C or a
-    `Thing` (`ambient=self.room`), whose temperature is its own at rest and each sim's there. Every
+    `Thing` (`ambient=self.room`), whose temperature is its own at rest and each sim's there (left out: 25). In a sim, a run or a project with `Surroundings` the gas,
+    its pressure and gravity are theirs, and a temperature they say goes before `ambient`. Every
     temperature comes with a band: the assumed figures at their ends. `enclosure=` (a `thermal.enclosure`, or several)
     puts a box's inside air between its parts and the room. `insulated=`: what gives nothing off, under foam or against
     a wall: a part or assembly, a face (`self.sink.body.bottom`), or several. Long cables are split along their length. Heavy alone:
@@ -210,7 +213,7 @@ def network(*, ambient=25, convection: Convection = FREE_AIR, enclosure=(), insu
                          f"its own name (or none: each is numbered)", code="bad-check-args", source=line)
     kept = insulated if isinstance(insulated, (tuple, list)) else (insulated,)
     kept = tuple(x if isinstance(x, Ref) else check_part(x, "thermal.network(insulated=)", line) for x in kept)
-    if not isinstance(ambient, Thing):
+    if ambient is not None and not isinstance(ambient, Thing):
         ambient = _ambient(ambient, "thermal.network(ambient=)", line)
     return moved(NetworkAnalysis(ambient=ambient, convection=convection,
                                  enclosures=tuple(encs), insulated=kept, name=name, source=line, function="thermal.network"), runs_at)

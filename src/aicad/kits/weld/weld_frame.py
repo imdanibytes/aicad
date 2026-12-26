@@ -57,6 +57,7 @@ from aicad.core.vec import sub as _sub
 from aicad.core.part_fields import optional
 from aicad import materials as registry
 from aicad.materials import density
+from aicad.profile import gravity_here
 
 MERGE = 0.5  # mm: points along a tube this near are one node (numeric tolerance, not engineering data)
 REACH = 1.0  # mm past a tube's outside a load or hold without on= may lie and still be on it
@@ -88,7 +89,6 @@ POISSON = Source("steel's Poisson's ratio", "0.29", "typical", note="assumed: a 
 TENSILE = ("steel_4130", "steel_s355")
 FAT = sourced(Quantity(71.0, "stress"), EN_1993_1_9)
 NU = 0.29
-GRAVITY = 9.80665  # m/s^2: standard gravity (CGPM 1901)
 NOISE_N = 1e-3  # N: an axial force this small is the solve's rounding, not compression
 
 
@@ -730,7 +730,7 @@ def _own_weight(tf: TubeFrame, factor: float, source) -> dict:
             raise _err(f"weld.Weight: {part.name}'s material {value_text(name)} has no density", source)
         mem = sf.members[m]
         length = math.dist(sf.frame.nodes[mem.i], sf.frame.nodes[mem.j])
-        weight = mem.section.area * length * rho * 1e-6 * GRAVITY * factor  # g/cm^3 = 1e-6 kg/mm^3
+        weight = mem.section.area * length * rho * 1e-6 * gravity_here() * factor  # g/cm^3 = 1e-6 kg/mm^3
         for n in (mem.i, mem.j):
             out[n] = out.get(n, 0.0) + weight / 2
     return out
@@ -849,7 +849,7 @@ def _frequency_check(fr: Frequency, sol, source):
         den += w * uz * uz
     if not (num > 0 and den > 0):
         raise _err(f"weld.Frequency: {fr.case!r} moves its loads no way down: its loads are the weights", source)
-    hz = math.sqrt(GRAVITY * 1000 * num / den) / (2 * math.pi)  # g in mm/s^2
+    hz = math.sqrt(gravity_here() * 1000 * num / den) / (2 * math.pi)  # g in mm/s^2
     note = (f"Rayleigh's quotient on the static shape under {fr.case!r} ({len(sol.loads)} loaded nodes): an "
             f"estimate of the first vertical mode, a little high (rigid welds, no deck stiffness)")
     if fr.floor is None:

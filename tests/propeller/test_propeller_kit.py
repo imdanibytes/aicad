@@ -6,12 +6,12 @@ import re
 import numpy as np
 import pytest
 
-from aicad import A, Assembly, Box, N, Part, V, build, mm, rpm
+from aicad import A, Assembly, Box, N, Part, Sim, V, build, m, mm, rpm
 from aicad.core.graph import ModelError
 from aicad.core.units import UnitError
 from aicad.kernel.faces import exact_volume
 from aicad.kits import propeller
-from aicad.kits.aero.air_state import air_at
+from aicad.core.surroundings import Surroundings
 from aicad.kits.aero.wing_sections import AIR_ROUGH, AIR_SMOOTH, polygon
 from aicad.kits.propeller.blade_air import blow
 from aicad.profile import load_profile
@@ -95,15 +95,15 @@ def test_the_two_hands_are_mirror_images():
 
 
 def test_the_blade_gives_the_thrust_it_was_asked_for_and_wastes_little():
-    both = [blow(BLADES, 8000, air_at(), state) for state in (AIR_ROUGH, AIR_SMOOTH)]
+    both = [blow(BLADES, 8000, Surroundings().air(), state) for state in (AIR_ROUGH, AIR_SMOOTH)]
     assert np.mean([b.thrust for b in both]) == pytest.approx(2, rel=0.01)
     power = np.mean([b.torque for b in both]) * 8000 * math.pi / 30
-    ideal = 2**1.5 / math.sqrt(2 * air_at().density * math.pi * 0.1**2)  # momentum alone: no drag, no swirl, no tips
+    ideal = 2**1.5 / math.sqrt(2 * Surroundings().air().density * math.pi * 0.1**2)  # momentum alone: no drag, no swirl, no tips
     assert 0.5 < ideal / power < 0.8
 
 
 def test_thin_air_takes_more_speed():
-    low, high = (propeller.shape(thrust=2 * N, diameter=200 * mm, speed=8000 * rpm, altitude=h) for h in (0 * mm, 3e6 * mm))
+    low, high = (propeller.shape(thrust=2 * N, diameter=200 * mm, speed=8000 * rpm, air=Surroundings(altitude=h)) for h in (0 * mm, 3e6 * mm))
     assert high.chords[7] > 1.2 * low.chords[7]
 
 
@@ -175,3 +175,13 @@ def test_a_thrust_stand_can_try_what_the_check_worked_out():
     assert amps.at_most == ON["motor"].most
     for f in flies.foretells:
         assert f.low < f.likely < f.high and f.stage == "running" and f.parts == ("rotor.prop",)
+
+
+def test_a_propeller_lifts_less_up_a_mountain_and_nothing_on_mars():
+    def sims(self):
+        yield Sim("up", surroundings=Surroundings(altitude=4000 * m))
+        yield Sim("Mars", surroundings=Surroundings("mars"))
+
+    checks, _ = rotor(sims=sims)
+    assert checks["flies in 'up'"].measured.value == pytest.approx(checks["flies"].measured.value * 0.669, rel=0.15)  # its air's weight
+    assert checks["flies in 'Mars'"].code == "propeller-thin-air"

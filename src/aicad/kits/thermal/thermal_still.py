@@ -16,26 +16,95 @@
 A coefficient depends on the rise, and the rise on it, so the network is solved until they agree (`settled`). A gap between two
 parts is not read here, only one part's own. Sources: docs/sources/2026-11-15-thermal-defaults.md, "Natural convection".
 
+In another gas, thinner air or another gravity (`aicad.core.surroundings`) the same formulas hold with that one's figures (`StillAir`),
+as long as it flows round the part at all (`THINNEST`).
+
 Pure Python: never imports OCP or `aicad.kernel`."""
+import math
+from dataclasses import dataclass
 from typing import NamedTuple
 
 import numpy as np
 
+from aicad.core.surroundings import STANDARD_GRAVITY, AirState, Surroundings
+
 # air at a 40°C film: k, W/(m·K), ν and α, m²/s, β = 1/T, 1/K
 CONDUCTIVITY, VISCOSITY, DIFFUSIVITY, EXPANSION = 0.0271, 1.70e-5, 2.40e-5, 1 / 313.15
-DRIVE = 9.80665 * EXPANSION / (VISCOSITY * DIFFUSIVITY)  # 1/(m³·K): Ra is this times ΔT·L³, El this times ΔT·s⁴·H/L²
+DRIVE = STANDARD_GRAVITY * EXPANSION / (VISCOSITY * DIFFUSIVITY)  # 1/(m³·K): Ra is this times ΔT·L³, El this times ΔT·s⁴·H/L²
 PRANDTL = VISCOSITY / DIFFUSIVITY
-UPRIGHT = 0.387 / (1 + (0.492 / PRANDTL) ** (9 / 16)) ** (8 / 27)
 NARROW, OPEN = 576.0, 2.873
 LEAST_RISE = 0.01  # K: skin nearer the air's temperature gives nothing worth reading
 FIRST_RISE = 10.0  # K: where `settled` begins
 ROUNDS, STEP, SETTLED = 50, 1e-5, 1e-6  # `settled`'s: K
 
 
+@dataclass(frozen=True)
+class StillAir:
+    """What stands round a part, by what its film does: `conductivity` (W/(m·K)), `drive` (`DRIVE`'s of it) and `prandtl`. All 0 but the last
+    where there is no air."""
+
+    conductivity: float = CONDUCTIVITY
+    drive: float = DRIVE
+    prandtl: float = PRANDTL
+
+    @property
+    def upright(self) -> float:
+        return 0.387 / (1 + (0.492 / self.prandtl) ** (9 / 16)) ** (8 / 27)
+
+
+FILM = 40.0  # °C: the film the figures above are at, round parts in a room at 25°C
+ROOM = 25.0
+THINNEST = 1e-3  # m: the smallest skin the formulas are asked about; they hold while its air flows
+
+
+SPOTS = 0.2  # of a joint's least conductance that is left with no gas in it, through the spots that touch (assumed: no table was read)
+JOINT = 5e-6  # m: how far apart the faces of a joint are between those spots (assumed: as rough as ground faces)
+
+
+@dataclass(frozen=True)
+class AirRound:
+    """What surroundings do to a warm part, beside a room's air: its `still` air; `draught` and `joints`, what a stated convection coefficient
+    and a joint's conductance are times there, `(nominal, low, high)`; and `carries`, what its heat capacity by volume is times. All 1 in a room."""
+
+    still: StillAir = StillAir()
+    draught: tuple = (1.0, 1.0, 1.0)
+    joints: tuple = (1.0, 1.0, 1.0)
+    carries: float = 1.0
+
+
+def _between(a: float, b: float) -> tuple:
+    return math.sqrt(a * b), min(a, b), max(a, b)
+
+
+def air_round(around: Surroundings) -> AirRound:
+    """What `around` does round a warm part: every figure of a room's air, in the proportion its gas, pressure and gravity stand to that.
+
+    A draught of the same speed gives a coefficient that goes as k·Pr^⅓·ν^-½ where it is smooth and as ν^-⅘ where it is rough. The gas in a
+    joint carries heat beside the spots that touch: less of it takes from the joint's least, a better one adds to its most."""
+    if around.empty:
+        return AirRound(StillAir(0.0, 0.0), (0.0, 0.0, 0.0), _between(SPOTS, 1.0), 0.0)
+    warm = around.celsius if around.temperature is not None or around.planet is not None else ROOM
+    now, room = around.air_past(THINNEST, None if warm is None else warm + FILM - ROOM), Surroundings().air(FILM)
+
+    def ratio(figure) -> float:
+        return figure(now) / figure(room)
+
+    def across(air: AirState) -> float:  # a gap so narrow that a molecule crosses it in few knocks: Kennard's jump at both faces
+        return air.conductivity / (1 + 4 * air.free_path / JOINT)
+    conducts, thickens = ratio(lambda a: a.conductivity), ratio(lambda a: a.viscosity / a.density)
+    spreads, gas = ratio(lambda a: a.conductivity / a.density / a.heat_capacity), ratio(across)
+    blown = conducts * (thickens / spreads) ** (1 / 3)
+    return AirRound(
+        StillAir(CONDUCTIVITY * conducts, DRIVE * around.pull / STANDARD_GRAVITY / ratio(lambda a: a.kelvin) / (thickens * spreads),
+                 PRANDTL * thickens / spreads),
+        _between(blown * thickens ** -0.5, blown * thickens ** -0.8), _between(SPOTS + (1 - SPOTS) * min(gas, 1.0), max(gas, 1.0)),
+        ratio(lambda a: a.density * a.heat_capacity))
+
+
 class StillSkin(NamedTuple):
     """Some of a part's skin: its `share` of what is exposed, the way it `faces` (1 up, -1 down, 0 upright), the `length`
     air runs along it (m), the share of gravity that drives it (`pull`) and, across a gap from its own part, the gap's
-    Elenbaas number per K of rise (`gap`; inf: open)."""
+    Elenbaas number per K of rise in a room's air (`gap`; inf: open)."""
 
     share: float
     faces: int
@@ -50,21 +119,22 @@ def passing(elenbaas):
     return np.where(np.asarray(elenbaas) > 1e-9, (1.0 + NARROW / OPEN * el ** -1.5) ** -0.5, 0.0)
 
 
-def opened(faces, length, pull, rise) -> np.ndarray:
+def opened(faces, length, pull, rise, air: StillAir = StillAir()) -> np.ndarray:
     """Open skin's coefficient, W/(m²·K), `rise` K over the air (under it: negative)."""
     faces, length = np.asarray(faces), np.asarray(length, float)
-    ra = DRIVE * np.maximum(np.abs(rise), LEAST_RISE) * length ** 3
-    upright = (0.825 + UPRIGHT * (ra * pull) ** (1 / 6)) ** 2
+    ra = air.drive * np.maximum(np.abs(rise), LEAST_RISE) * length ** 3
+    upright = (0.825 + air.upright * (ra * pull) ** (1 / 6)) ** 2
     leaves = np.maximum(0.54 * ra ** 0.25, 0.15 * ra ** (1 / 3))
     held = 0.27 * ra ** 0.25
     level = np.where(faces * np.where(np.asarray(rise) < 0, -1, 1) > 0, leaves, held)
-    return np.where(faces == 0, upright, level) * CONDUCTIVITY / length
+    return np.where(faces == 0, upright, level) * air.conductivity / length
 
 
 class StillSkins:
     """Many nodes' `StillSkin`s as arrays: every one's coefficient over its whole exposed skin at once."""
 
-    def __init__(self, each: list):
+    def __init__(self, each: list, air: StillAir = StillAir()):
+        self.air = air
         self.n = len(each)
         self.whose = np.array([i for i, skins in enumerate(each) for _ in skins], int)
         self.share, self.faces, self.length, self.pull, self.gap = np.array(
@@ -73,15 +143,16 @@ class StillSkins:
     def coefficients(self, rises, gaps: bool = True) -> np.ndarray:
         """Each node's, W/(m²·K), at its rise, K (`gaps=False`: as if none held the air back)."""
         rise = np.asarray(rises, float)[self.whose]
-        h = opened(self.faces, self.length, self.pull, rise)
+        h = opened(self.faces, self.length, self.pull, rise, self.air)
         if gaps:
-            h = h * passing(self.gap * np.maximum(np.abs(rise), LEAST_RISE))
+            h = np.where(np.isinf(self.gap), h, h * passing(
+                self.air.drive / DRIVE * np.where(np.isinf(self.gap), 0.0, self.gap) * np.maximum(np.abs(rise), LEAST_RISE)))
         return np.bincount(self.whose, self.share * h, self.n)
 
 
-def coefficient(skin: tuple, rise: float) -> float:
+def coefficient(skin: tuple, rise: float, air: StillAir = StillAir()) -> float:
     """One node's (`StillSkins.coefficients`)."""
-    return float(StillSkins([skin]).coefficients([rise])[0])
+    return float(StillSkins([skin], air).coefficients([rise])[0])
 
 
 def emitted(emissivity: float, sees: tuple) -> float:
@@ -105,4 +176,4 @@ def settled(skins: StillSkins, rises) -> np.ndarray:
     return skins.coefficients(rise)
 
 
-__all__ = ["DRIVE", "StillSkin", "StillSkins", "coefficient", "emitted", "opened", "passing", "settled"]
+__all__ = ["DRIVE", "ROOM", "AirRound", "StillAir", "StillSkin", "StillSkins", "coefficient", "emitted", "opened", "passing", "settled", "air_round"]

@@ -1,18 +1,21 @@
 """`propeller.flies_ok` and `propeller.blades_ok` measured: the propeller's shape and its material as the design has them."""
 from dataclasses import replace
 
+import numpy as np
+
 from aicad.analysis.kernel.backbone_reader import material_at
 from aicad.checks import FAIL, PASS, Input
 from aicad.core.foretold import Foretold, granted
 from aicad.core.graph import ModelError
 from aicad.core.units import A, MPa, N, record_text
 from aicad.kernel.measure.base import check_result
-from aicad.kits.aero.air_state import air_at
 from aicad.kits.aero.kernel.wash_measured import in_the_wash
+from aicad.kits.aero.wing_sections import LEAST_REYNOLDS
 from aicad.kits.propeller.blade_air import FASTEST_TIP, ON_A_DRONE, POWER_RATIO, THRUST_RATIO
 from aicad.kits.propeller.blade_bend import Matter, bent
 from aicad.kits.propeller.flying import TurningBlade, flat_out, hovering
 from aicad.materials import value
+from aicad.profile import surroundings
 from aicad.process import material_of, project_materials
 from aicad.strength.data import metal_figures
 
@@ -34,11 +37,12 @@ def _turning(decl, profile) -> tuple:
     known = value(name, "poisson", project=project)
     density = material_of(part, profile).density.value * 1000
     matter = Matter(float(data.e.value) * 1e6, density, POISSON if known is None else float(known.number))
-    air = air_at(decl.altitude, decl.celsius)
+    around = surroundings()
+    air = around.air_past(part.shape.diameter / 10000)
     lift, power = ("{:g} to {:g}".format(*r) for r in (THRUST_RATIO, POWER_RATIO))
     by = "propellers measured by NASA and the University of Illinois"
     inputs = (Input("motor", repr(decl.motor), "given", decl.motor.source),
-              Input("air", f"{air.density:.3f}kg/m³", "derived", "the standard atmosphere"),
+              Input("air", f"{air.density:.3f}kg/m³", "derived", around.said() or "the standard atmosphere"),
               Input("thrust measured over reckoned", lift, "derived", by),
               Input("torque measured over reckoned", power, "derived", by),
               Input("least thrust on a drone over reckoned", f"{ON_A_DRONE:g}", "derived", "five drones measured by NASA"))
@@ -92,6 +96,12 @@ def measure_flies(node, decl, call):
         return result(FAIL, f". Its tips reach {fresh.tip:.2f} of the speed of sound, over {FASTEST_TIP:g}, where these sums no "
                             f"longer hold: a smaller propeller, more pitch or a lower kv", round(fresh.tip, 3), FASTEST_TIP,
                       "propeller-tip-speed")
+    blown, _ = tired.turning
+    working = float(np.interp(0.75 * blown.radii[-1], blown.radii, blown.reynolds))
+    if working < LEAST_REYNOLDS:
+        return result(FAIL, f". Not shown: this air is too thin, or the blades too narrow, for these sums: a Reynolds number of "
+                            f"{working:.0f} three quarters of the way out, under {LEAST_REYNOLDS}", round(working), LEAST_REYNOLDS,
+                      "propeller-thin-air")
     if fresh.amps.most > decl.motor.most:
         return result(FAIL, f". The motor bears {decl.motor.most:g}A: less pitch, a smaller propeller, a lower kv or fewer volts",
                       round(fresh.amps.most, 2) * A, decl.motor.most * A, "propeller-current")

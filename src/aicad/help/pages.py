@@ -358,6 +358,15 @@ _PROJECT_LINES = (
     "  formats = [\"svg\", \"pdf\", \"dxf\"]  an example (default: svg, pdf and png; the fab pack adds dxf): any of",
     "    svg, pdf, png and dxf, what aicad drawing and the fab pack write unless --format names them",
     "",
+    "[surroundings]  the air and gravity the design is worked out in, where a sim says nothing else (default: Earth at",
+    "    sea level; aicad help surroundings); every key is an example, and -o surroundings.altitude=3km says it for one run",
+    "  planet = \"mars\"  earth, mars, venus, titan, moon or kerbin",
+    "  altitude = \"3km\"  how high it stands over the planet's zero",
+    "  temperature = -20  °C",
+    "  gas = \"helium\"  instead of the planet's own",
+    "  pressure = \"60kPa\"  \"0kPa\" for no air",
+    "  gravity = 3.7  m/s²",
+    "",
     "[fits]  allowances, on every process, read where a size is made (aicad catalog M3 prints the holes with yours)",
     "  clearance = \"0.3mm\"  added to clearance(M3)'s ISO 273 hole and to fit(d, \"clearance\"); a belt clamp's slot",
     "    (mech.belt_clamp) and a dovetail seam's socket (fdm.split)",
@@ -511,6 +520,10 @@ _CORE_TOPICS = (
      "a whole system: things with no shape, connections, sims (what happens) and limits (what must hold)",
      ("a design as a whole system: Thing, FlowPort and connect, Sim, Phase and given, limit (the text of aicad help "
       "sims)")),
+    ("surroundings", "aicad.help.systems:surroundings_text",
+     "the air and gravity a design is worked out in: a height, a temperature, another gas, another planet",
+     ("what a design stands in: Surroundings for a sim, a run or the project, the planets and gases, and what reads them (the "
+      "text of aicad help surroundings)")),
     ("sim", "aicad.sim:sim_text",
      "simulation mode: probes (a part's probes()), aicad sim's sweeps of a pose, load or size, the CSV and chart",
      ("simulation mode: a part's probes(), aicad sim's sweeps of a pose, load or size, the CSV and chart (the text "

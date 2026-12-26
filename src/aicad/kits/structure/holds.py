@@ -16,6 +16,7 @@ from dataclasses import dataclass
 
 from aicad.checks import Declaration, Measured, check_part, short_name
 from aicad.core.part import Part, PartPattern, Port, export_target
+from aicad.core.surroundings import HEAVY
 from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
 from aicad.strength import loading
@@ -103,6 +104,7 @@ class Holds(Declaration):
     `loads` (None: all the model's; else parts and checks that load the frame, `Load`s and "weight"), `supports` (`Support`s; () for
     the defaults), `deflection` (a limit, or None)."""
 
+    surrounded_by = (HEAVY,)
     measured_by = Measured("aicad.kits.structure.kernel.structure_measured:run_holds")
     scope = "assembly"
 

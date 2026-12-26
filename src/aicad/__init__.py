@@ -55,6 +55,7 @@ _LAZY = {
     **dict.fromkeys(("FlowPort", "connect"), "aicad.core.connect"),
     "Thing": "aicad.core.thing",
     **dict.fromkeys(("Sim", "Phase", "given", "limit"), "aicad.core.situation"),
+    "Surroundings": "aicad.core.surroundings",
     **dict.fromkeys(("Relation",), "aicad.core.relations"),  # W1: relations as data
     **dict.fromkeys(("A", "Angle", "Force", "Hz", "Length", "MPa", "N", "Pressure", "SignedLength", "Torque", "bar", "cm", "deg", "degC", "degF", "g", "hour", "hypot", "inch", "kN", "kPa", "kg", "m", "minute", "mm", "mm2", "mm3", "psi", "rpm", "s", "sqrt", "um", "V", "W"), "aicad.core.units"),
     **dict.fromkeys(("Power",), "aicad.core.power"),  # W3
@@ -77,7 +78,7 @@ __all__ = [
     "WOOD_8", "WOOD_8_PAN", "WoodScrew", "any_of", "apart", "attach", "ball_key", "bar", "build", "build_order", "buy", "centre_of_mass", "check", "clearance", "cards", "cm", "deg", "drill", "evaluate", "fit", "fits", "format_result", "g", "gap", "grid", "grip_ok", "grips_ok", "hex_key", "hole", "hypot", "inch",
     "insert_hole", "joint", "kN", "kPa", "kg", "lookup", "m", "mass", "mate", "max_overhang", "measure", "meeting", "min_wall", "mm", "mm2", "mm3", "no_interference", "pitched", "polar", "probe", "psi", "reach", "reading", "read_project_file", "relate", "rest_points", "rests", "rpm", "s", "screw_fits", "smooth", "W", "screwdriver", "socket_wrench", "sim", "sqrt", "step_note", "thread", "threads_mate", "thumb_screw", "um", "V", "xyz",
     "WrenchFlats", "spanner", "spanner_fits",  # wrench flats (hardware §4)
-    "FlowPort", "Phase", "Sim", "Thing", "connect", "degC", "degF", "given", "hour", "limit", "minute",
+    "FlowPort", "Phase", "Sim", "Surroundings", "Thing", "connect", "degC", "degF", "given", "hour", "limit", "minute",
 ]
 _SUBPACKAGES = ("cards", "hole", "sim", "thread")  # imported on first use: `aicad.cards.vesa`
 

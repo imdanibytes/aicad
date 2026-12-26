@@ -1,6 +1,7 @@
 """Help discovery (the A1 after-probe 3's stuck points 8 and 11, its failed `aicad help`): `aicad help` alone lists
 the topics, a line each, and the MCP server serves the same; `aicad help project` lists every key project.toml takes
 (the parser's own, each with its default and what reads it); `aicad help api` gives any_of's signature and a call."""
+import dataclasses
 import inspect
 import re
 import tomllib
@@ -9,6 +10,7 @@ import anyio
 import pytest
 
 from aicad import Assembly, any_of, build, mm, reach
+from aicad.core.surroundings import Surroundings
 from aicad.analysis.kits import material_properties
 from aicad.cli import _filled, main, parser
 from aicad.help.pages import ANY_OF_EXAMPLE, TOPICS, api_text, help_index_text, project_text, topic_text
@@ -88,7 +90,7 @@ def _page_keys(text: str) -> dict[str, dict[str, str]]:
 def _parser_keys() -> dict[str, set[str]]:
     """Every key load_profile accepts, by section, from the parser's own tables and each kit's settings class."""
     return {"project": set(_PROJECT_KEYS), **{s: set(keys(cls)) for s, cls in sections().items()},
-            "drawing": set(_DRAWING_KEYS),
+            "drawing": set(_DRAWING_KEYS), "surroundings": {f.name for f in dataclasses.fields(Surroundings)},
             "fits": {*Profile().fits, *_FITS_ALLOWANCES}, "materials": {_EXTENDS, *_MATERIAL_KEYS, *material_properties()},
             "material": set(_MATERIAL_KEYS), "cache": set(_CACHE_KEYS), "catalog": set(_CATALOG_KEYS),
             "tasks": set(TASK_KEYS)}

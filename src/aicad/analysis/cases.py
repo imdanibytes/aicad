@@ -3,7 +3,8 @@ declare becomes check declarations beside a part's own (`in_cases`), so names, f
 them as they do any other.
 
 - **At rest**: each part's own checks as they always were, and each limit (`Within`).
-- **In each case** of an assembly's sims: every check on it or below it whose answer rests on something given there (`InCase`:
+- **In each case** of an assembly's sims: every check on it or below it whose answer rests on something given there, or on
+  what the sim says of its surroundings (`Declaration.surrounded_by`) (`InCase`:
   the same check, `run_context.active_case` being the case while it measures), and each limit again.
   One that reads every case at once (`Declaration.across_cases`: the swing between two phases) is measured once.
 - **In a case that runs in time** both are measured at every moment that may be the worst, and the worst is said: each
@@ -29,6 +30,7 @@ from aicad.core.thing import Thing, held
 from aicad.core.units import value_text
 from aicad.errors import AicadError
 from aicad.levels import Level, forms, parse, sits_at
+from aicad.profile import active_profile
 
 
 def _in(label: str, case: Case | None) -> str:
@@ -140,7 +142,7 @@ def sims_of(part) -> list:
 
 
 class Rests:
-    """What each facet's value is worked out from in a design: by the `analyses` its checks() declare, those that stand
+    """What each facet's value is worked out from in a design, facets and what is felt of its surroundings: by the `analyses` its checks() declare, those that stand
     ready, and the fallbacks."""
 
     def __init__(self, analyses: list):
@@ -161,7 +163,7 @@ class Rests:
 
     def _reads(self, name: str) -> list:
         if name not in self._on:
-            self._on[name] = [r for s, _ in self._solvers if name in s.writes for r in _solver_reads(s)]
+            self._on[name] = [r for s, _ in self._solvers if name in s.writes for r in (*_solver_reads(s), *_feels(s))]
             if name in self._fallbacks:
                 self._on[name] += [read_name(r) for r in self._fallbacks[name].reads]
         return self._on[name]
@@ -175,6 +177,10 @@ class Rests:
 def _solver_reads(solver) -> list:
     """What a solver's plugin reads, as its kit says (`Solver.reads`); every facet, where it does not say."""
     return [r for r in (FACETS if solver.reads is None else solver.reads) if r not in solver.writes]
+
+
+def _feels(solver) -> tuple:
+    return () if solver.declaration is None else solver.declaration.surrounded_by
 
 
 def _own(decl) -> tuple:
@@ -201,9 +207,12 @@ def _problems(case: Case, root, read: set, named: Callable | None) -> list:
     try:
         for c in (case, *(stage for _, stage in case.stages), *(() if case.start is None else (case.start,))):
             givens_on(root, c)
+        case.standing(active_profile().surroundings).air()  # refused where nobody knows its figures
     except AicadError as err:
         return [str(err)]
-    return [f"nothing in the design reads {whose}, so giving it changes nothing" for g in case.every_given()
+    felt = case.surroundings.changes
+    return [f"nothing in the design feels {' or '.join(sorted(felt))}, so saying '{case.surroundings.said()}' changes nothing"] * bool(
+        felt and not felt & read) + [f"nothing in the design reads {whose}, so giving it changes nothing" for g in case.every_given()
             for whose in ([g.facet] if g.facet not in read else [f"{g.subject}'s {g.facet}"] if named is not None and
                           isinstance(g.subject, (Thing, FlowPort)) and not named(g) else [])]
 
@@ -248,7 +257,7 @@ def in_cases(declared: list) -> list:
         return [(added[id(p)], refused.get(id(p))) for p in parts]
     analyses = [d for _, decls in declared for d in decls if solver_for(d) is not None]
     rests = Rests(analyses)
-    reads = {id(d): rests.on([*(f for f, _ in d.facet_reads()), *(f for x in requested(d, decls) for f in _own(x))])
+    reads = {id(d): rests.on([*d.surrounded_by, *(f for f, _ in d.facet_reads()), *(f for x in requested(d, decls) for f in _own(x))])
              for _, decls in declared for d in decls}
     every = rests.on([limit.facet for _, limit in limits]).union(*reads.values())
     for part, limit in limits:
@@ -272,7 +281,7 @@ def in_cases(declared: list) -> list:
             added[id(top)].append(CaseHolds(case, problems, source=case.source))
             if problems:
                 continue  # said once, not by every check
-            given = {g.facet for g in case.every_given()}
+            given = {g.facet for g in case.every_given()} | case.surroundings.changes
             for part, decls in declared:
                 if id(part) in below and case.during == SERVICE:
                     added[id(part)] += [InCase(d, case, max((rests.level(f) for f in reads[id(d)]), key=lambda x: x.rank),

@@ -17,6 +17,7 @@ from typing import ClassVar
 from aicad.checks import Declaration, Measured, check_part, declares, short_name
 from aicad.core.graph import bad_check_args as _bad
 from aicad.core.part import Port, export_target
+from aicad.core.surroundings import HEAVY
 from aicad.core.units import Quantity, force_text, require, value_text
 from aicad.errors import caller_source
 from aicad.mechanism import LinearMotion, motion_of
@@ -86,6 +87,7 @@ class StiffnessOk(Declaration):
     is its words and `end` the kernel's model of its point (`module:class`: the point on its own part; `tip_ok`'s
     adds the tool)."""
 
+    surrounded_by = (HEAVY,)
     measured_by = Measured("aicad.kits.structure.kernel.stiffness_measured:run_stiffness_ok")
     scope = "assembly"
     voice: ClassVar[Voice] = GENERIC

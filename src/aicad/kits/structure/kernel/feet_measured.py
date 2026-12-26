@@ -7,15 +7,16 @@ import re
 
 from aicad.checks import FAIL, PASS, Input
 from aicad.core.graph import ModelError
+from aicad.core.surroundings import STANDARD_GRAVITY
 from aicad.core.units import Quantity
 from aicad.kernel.evaluate import Built
 from aicad.kernel.faces import bounds
 from aicad.kernel.mass import mass_and_centre
-from aicad.kernel.loads import G_MM
 from aicad.parts import foot_data as dd
+from aicad.profile import gravity_here
 from aicad.traits import has
 
-G = G_MM / 1000  # m/s², N per kg (standard gravity)
+G = STANDARD_GRAVITY  # N per kg: a foot's rating is the weight of so much on Earth
 
 
 def _kg(newtons: float) -> str:
@@ -110,7 +111,7 @@ def measure_feet(node: Built, decl, profile):
                          f"{'its' if len(unrated) == 1 else 'their'} load cannot be checked: {_rated()}", path=path,
                          code="bad-check-args")
     grams, centre = mass_and_centre([node], profile)
-    weight = grams / 1000 * G
+    weight = grams / 1000 * gravity_here()
     names, points = [], []
     for f in feet:
         x0, y0, _, x1, y1, _ = bounds(f.shape)

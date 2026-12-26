@@ -16,8 +16,8 @@ import numpy as np
 import pytest
 
 from aicad import A, V, rpm
+from aicad.core.surroundings import AirState
 from aicad.kits import propeller
-from aicad.kits.aero.air_state import AirState
 from aicad.kits.aero.wash import standing
 from aicad.kits.aero.wing_sections import AIR_ROUGH, AIR_SMOOTH
 from aicad.kits.propeller.blade_air import ON_A_DRONE, POWER_RATIO, THRUST_RATIO, Blown, blow

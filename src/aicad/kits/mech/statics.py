@@ -20,7 +20,6 @@ import math
 from dataclasses import dataclass
 
 
-G = 9.80665  # m/s^2, standard gravity
 STEP = {"deg": 0.01, "mm": 0.01}  # the finite difference's step in each unit (a linkage's solve is exact)
 # with a follower (solved by bisection to `FOLLOWED_TOL` mm): a step its quantisation is lost in, tol / step
 # 2e-6 mm per deg (1.1e-4 mm/rad); the central difference's own error is h^2/6 of the third derivative, small on a

@@ -23,7 +23,8 @@ from aicad import build
 from aicad.core.units import N
 from aicad.kernel.mass import MassReader
 from aicad.mechanism import Coordinate
-from aicad.kits.mech.statics import G, stencil, turn_rate
+from aicad.core.surroundings import STANDARD_GRAVITY as G
+from aicad.kits.mech.statics import stencil, turn_rate
 from aicad.profile import Profile
 from aicad.kits.structure.holds import Load
 

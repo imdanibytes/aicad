@@ -8,6 +8,9 @@ settings section.
   its own `process` / `material` (nor inherit one from an ancestor);
   `kits = [...]`, the project's own kits (imported first, so their
   sections and material properties read as the built-in kits' do).
+- `[surroundings]`: what the design stands in where a sim says nothing else (`aicad.core.surroundings`): `planet`,
+  `altitude = "3km"`, `temperature = -20` (°C), `gas`, `pressure = "60kPa"`, `gravity = 3.7` (m/s²); an override of the same name
+  (`-o surroundings.altitude=3km`) goes over it. In force where a check measures: `surroundings()`.
 - `[drawing]` (M9c): `projection = "first"` (the default, ISO 5456-2's first angle) or `"third"`, the projection
   every drawing is laid out in and its title block's symbol; `sheet = "A3"` (A4, A3 or A2), the sheet every part
   drawing is on unless one is asked for (else each is chosen); `formats = ["svg", "pdf"]` (any of svg, pdf, png,
@@ -71,15 +74,17 @@ from pathlib import Path
 
 from aicad import materials as registry
 from aicad.materials import Material, Value
+from aicad.core.surroundings import Surroundings, SurroundingsError
 from aicad.core.units import Quantity, is_number, mm
 from aicad.process import ANONYMOUS, PROCESSES, known, process_kinds, processes
 # `aicad.settings`' names, imported under private ones: `aicad.profile` gives neither
 from aicad.settings import PROJECT_FILE, ProfileError as _ProfileError, read_toml
-from aicad.settings import (CORE as _CORE_SECTIONS, Settings, declared, defaults, import_project_kits, read_quantity, refused, sections,
+from aicad.settings import (CORE as _CORE_SECTIONS, Settings, declared, defaults, expected_quantity, import_project_kits,
+                            parse_quantity, read_quantity, refused, sections,
                             unchecked, unknown_section, unnoted)
 from aicad.store_gc import SizeError, parse_size
 from aicad.tasks import tasks_from
-from aicad.run_context import profile_reads as _reads, active_profile as _active
+from aicad.run_context import active_case, profile_reads as _reads, active_profile as _active
 
 
 @dataclass(frozen=True)
@@ -111,6 +116,7 @@ class Profile:
     # every process (BOSL2's 2·$slop, NopSCADlib, the research's 0.3 to 0.4mm). Not in `fits`, whose keys are fit()
     # modes.
     nut_allowance: Quantity = 0.3 * mm
+    surroundings: Surroundings = Surroundings()  # `[surroundings]`, and an override's over it
     density: Quantity = Quantity(1.24, "density")  # g/cm³, `[material] density`; PLA
     # M9c: `[drawing] projection` ("first" or "third"), `sheet` (A4, A3, A2, or None: chosen) and `formats` (a tuple of
     # svg, pdf, png, dxf, or None: the command's and the pack's own defaults)
@@ -294,6 +300,54 @@ def using(profile: Profile):
         _active.reset(token)
 
 
+def surroundings() -> Surroundings:
+    """What the design stands in as a check measures it: what the sim it is measured in says, over the run's and the project's."""
+    case, own = active_case.get(), active_profile().surroundings
+    return own if case is None else case.standing(own)
+
+
+def gravity_here() -> float:
+    """What pulls on everything where the check measuring now is, m/s²."""
+    return surroundings().pull
+
+
+_SURROUNDINGS = "surroundings"
+_SAID_IN = {"altitude": "length", "pressure": "stress"}  # those written with a unit
+_WORDED = {"temperature": re.compile(r"(\S+?)\s*(?:degC|°C|C)?"), "gravity": re.compile(r"(\S+?)\s*(?:m/s2|m/s²|m/s\*\*2)?")}
+
+
+def read_surroundings(raw: dict, filename: str) -> Surroundings:
+    """`{"altitude": "3km", "gas": "helium"}`, as project.toml or overrides say it."""
+    said = {}
+    for key, value in raw.items():
+        where = f"{_SURROUNDINGS}.{key}"
+        if key not in (keys := [f.name for f in fields(Surroundings)]):
+            raise refused(filename, where, f"unknown key (keys: {', '.join(keys)})")
+        if key in _SAID_IN:
+            said[key] = parse_quantity(value)
+            if said[key] is None:
+                raise refused(filename, where, expected_quantity(value, _SAID_IN[key]))
+        elif key in _WORDED and isinstance(value, str) and (match := _WORDED[key].fullmatch(value.strip())):
+            said[key] = float(match[1]) if re.fullmatch(_NUMBER, match[1]) else value
+        else:
+            said[key] = value
+        try:
+            Surroundings(**{key: said[key]})
+        except SurroundingsError as err:
+            raise refused(filename, where, str(err).removeprefix("Surroundings: ")) from None
+    return Surroundings(**said)
+
+
+def split_overrides(profile: Profile, overrides: "Mapping[str, str] | None") -> tuple:
+    """`(profile, overrides)`: those of the surroundings (`surroundings.altitude=3km`) laid on the profile, the params' left."""
+    mine = {k.partition(".")[2]: v for k, v in (overrides or {}).items() if k.partition(".")[0] == _SURROUNDINGS and "." in k}
+    if not mine:
+        return profile, overrides
+    with unnoted():
+        laid = replace(profile, surroundings=read_surroundings(mine, "-o").over(profile.surroundings))
+    return laid, {k: v for k, v in overrides.items() if k.partition(".")[0] != _SURROUNDINGS}
+
+
 _DRAWING_KEYS = ("projection", "sheet", "formats")
 PROJECTIONS = ("first", "third")
 DRAWING_SHEETS = ("A4", "A3", "A2", "A1", "A0")  # aicad.drawing.sheet.ORDER and LARGE (a test keeps them one)
@@ -453,6 +507,7 @@ def load_profile(path: Path | None) -> Profile:
                           f"root, like [\"parts\", \"lib\"], got {raw!r}")
     if "tasks" in data:  # build tasks: checked here, read by aicad.tasks.read_tasks
         tasks_from(data["tasks"], filename)
+    kwargs["surroundings"] = read_surroundings(data.get(_SURROUNDINGS, {}), filename)
     for key, raw in data.get("drawing", {}).items():  # M9c
         if key not in _DRAWING_KEYS:
             raise refused(filename, f"drawing.{key}", f"unknown key (keys: {', '.join(_DRAWING_KEYS)})")

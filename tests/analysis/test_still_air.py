@@ -5,7 +5,7 @@ import math
 import numpy as np
 import pytest
 
-from aicad import Assembly, Box, Count, Extrude, Length, Part, Shell, Sketch, W, build, mm
+from aicad import Assembly, Box, Count, Extrude, Length, Part, Shell, Sketch, Surroundings, W, build, kPa, mm
 from aicad.analysis.entity_keys import EntityKey, PartKey
 from aicad.kits import thermal
 from aicad.kits.thermal.thermal_data import STILL_AIR_H
@@ -15,7 +15,9 @@ from aicad.kits.thermal.thermal_still import (
     CONDUCTIVITY,
     DRIVE,
     PRANDTL,
+    StillAir,
     StillSkin,
+    air_round,
     coefficient,
     emitted,
     passing,
@@ -287,9 +289,27 @@ def test_the_coefficient_agrees_with_the_rise_it_leads_to(watts):
     plate, wall, air = PartKey("m.plate"), PartKey("m.wall"), EntityKey("air", "m#air0")
     skin = (StillSkin(0.5, 1, 0.02), StillSkin(0.3, -1, 0.02), StillSkin(0.2, 0, 0.1, 1.0, 5.0))
     nodes = {k: ThermalNode(0.02, 0.02, (0.0,) * 3, 100.0, 0.01, skin=skin) for k in (plate, wall)}
-    box = ThermalAir(air, (plate,), (wall,), 0.0, (1.0, 0.67, 1.33), still=True)
-    t = solve_network(nodes, {}, {plate: watts}, ROOM, 1.0, airs=(box,), still=True)
+    box = ThermalAir(air, (plate,), (wall,), 0.0, (1.0, 0.67, 1.33), still=StillAir())
+    t = solve_network(nodes, {}, {plate: watts}, ROOM, 1.0, airs=(box,), still=StillAir())
     for over, area in ((t[plate] - t[air], 0.02), (t[wall] - ROOM, 0.01)):
         assert coefficient(skin, over) * over * area == pytest.approx(watts, rel=1e-6)
     assert -coefficient(skin, t[wall] - t[air]) * (t[wall] - t[air]) * 0.01 == pytest.approx(watts, rel=1e-6)
-    assert flows(nodes, t, ROOM, 1.0, airs=(box,), still=True) == pytest.approx(watts, rel=1e-6)
+    assert flows(nodes, t, ROOM, 1.0, airs=(box,), still=StillAir()) == pytest.approx(watts, rel=1e-6)
+
+
+@pytest.mark.parametrize("said, gravity, conductivity, kinematic, spreads", [  # W/(m·K), m²/s and m²/s at 300K and one atmosphere
+    ({"gas": "helium"}, 9.80665, 0.156, 19.9e-6 / 0.1625, 0.156 / 0.1625 / 5193),
+    ({"gas": "carbon dioxide"}, 9.80665, 0.0168, 15.0e-6 / 1.797, 0.0168 / 1.797 / 853),
+    ({"gravity": 1.62}, 1.62, 0.0263, 1.59e-5, 2.25e-5),
+])
+def test_an_upright_plate_in_another_gas_or_gravity(said, gravity, conductivity, kinematic, spreads):
+    """Churchill and Chu's formula written out with the gas's published figures, a 1m plate 20K over it."""
+    rayleigh = gravity / 300 * 20 / kinematic / spreads
+    by_hand = conductivity * (0.825 + 0.387 * rayleigh ** (1 / 6) / (1 + (0.492 * spreads / kinematic) ** (9 / 16)) ** (8 / 27)) ** 2
+    still = air_round(Surroundings(temperature=26.85 - 15, **said)).still
+    assert coefficient((StillSkin(1.0, 0, 1.0),), 20.0, still) == pytest.approx(by_hand, rel=0.06)
+
+
+def test_no_air_takes_no_heat_but_what_shines():
+    empty = air_round(Surroundings(pressure=0 * kPa))
+    assert coefficient((StillSkin(1.0, 0, 1.0),), 20.0, empty.still) == 0 and empty.draught == (0, 0, 0)

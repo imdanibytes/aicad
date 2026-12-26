@@ -17,6 +17,7 @@ from typing import ClassVar
 from aicad.analysis.plugin import FacetValue
 from aicad.checks import Declaration, Input, Measured, moved
 from aicad.core.graph import ModelError
+from aicad.core.surroundings import HEAVY
 from aicad.core.units import value_text
 from aicad.errors import caller_source
 from aicad.kits.solid.asked import Joined, joined_parts
@@ -74,6 +75,7 @@ class SolidModes(Joined, Declaration):
     """`solid.modes(...)`'s declaration (`asked.Joined`): `first_mode` of the checking assembly, and the `count` lowest
     modes in its words."""
 
+    surrounded_by = (HEAVY,)
     measured_by = Measured(f"{_KERNEL}:measure_steady")
     count: int = 1
     analysis = True
@@ -93,6 +95,7 @@ class SolidModes(Joined, Declaration):
 class SolidBuckling(Joined, Declaration):
     """`solid.buckling(...)`'s declaration (`asked.Joined`): `buckling_factor` of the checking assembly, in each case."""
 
+    surrounded_by = (HEAVY,)
     measured_by = Measured(f"{_KERNEL}:measure_steady")
     analysis = True
     typical_seconds = 60.0

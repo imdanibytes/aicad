@@ -45,11 +45,14 @@ from aicad.kits.thermal.thermal_data import (
 )
 from aicad.kits.thermal.kernel.thermal_bodies import BodyReader
 from aicad.kits.thermal.thermal_network import MAX_SEGMENTS, SEGMENT_MM, UNORDERED, Air, Cover, ThermalNetwork
-from aicad.kits.thermal.thermal_nodes import CONDUCTOR, WIRE, TouchArea, ThermalLink, ThermalNode, shares
-from aicad.kits.thermal.thermal_still import StillSkin
+from aicad.kits.thermal.thermal_nodes import AIR_RHO_CP, CONDUCTOR, WIRE, TouchArea, ThermalLink, ThermalNode, shares
+from aicad.kits.thermal.thermal_still import ROOM, AirRound, StillSkin, air_round
+from aicad.profile import surroundings
 from aicad.process import heat_capacity, material_of, project_materials
 from aicad.run_context import case_moments
 from aicad.traits import has
+
+AMBIENT_BY = "thermal.network(ambient=)"
 
 
 def _area_volume(shape) -> tuple:
@@ -327,19 +330,40 @@ def _relink(splits: dict, links: dict, raw: dict, unit_of: dict) -> None:
                   f"{split.said} into {path.rpartition('.')[2]}, half a segment")
 
 
-def _air(enc, j: int, node) -> Air:
-    f = enc.convection.figure
+def _air(enc, j: int, node, there: AirRound) -> Air:
     along = None if enc.along is None else tuple(float(x) for x in sum(c * a for c, a in zip(enc.along, own_axes(node))))
     return Air(tuple(p.path for p in enc.inside), tuple(p.path for p in enc.walls), enc.flow / 3600.0,
-               (f.nominal, f.low, f.high), enc.name or f"{node.part.path}#air{j}", along, enc.convection.still)
+               _coefficient(enc.convection, there), enc.name or f"{node.part.path}#air{j}", along,
+               there.still if enc.convection.still else None, AIR_RHO_CP * there.carries)
+
+
+def _coefficient(convection, there: AirRound) -> tuple:
+    """`(nominal, low, high)`: as stated, for a draught as fast in the air that is there; or what still air's own is times."""
+    f = convection.figure
+    given = f.nominal, f.low, f.high
+    return given if convection.still else tuple(h * by for h, by in zip(given, there.draught))
+
+
+def _ambient(decl, around) -> tuple:
+    """`(how warm it is round the scope, who says so)`: a sim's (or the run's) temperature before the network's own `ambient=`, and that
+    before another planet's; a thing's is its own."""
+    if isinstance(decl.ambient, Thing):
+        return EntityKey("thing", decl.ambient.path), AMBIENT_BY
+    if around.temperature is not None or (decl.ambient is None and around.planet is not None):
+        if around.celsius is None:
+            raise AnalysisError(f"{decl.label}: nothing says how warm it is on {around.where.name}: say its temperature=", source=decl.source,
+                                code="bad-surroundings")
+        return around.celsius, f"surroundings: {around.said()}"
+    return ROOM if decl.ambient is None else decl.ambient, AMBIENT_BY
 
 
 def _plugin(node, decl) -> ThermalNetwork:
-    f = decl.convection.figure
-    scope = node.part.path
-    ambient = EntityKey("thing", decl.ambient.path) if isinstance(decl.ambient, Thing) else decl.ambient
-    return ThermalNetwork(scope, ambient, (f.nominal, f.low, f.high), decl.convection.text, source=decl.source,
-                          airs=tuple(_air(e, j, node) for j, e in enumerate(decl.enclosures)), still=decl.convection.still,
+    scope, around = node.part.path, surroundings()
+    (ambient, by), there = _ambient(decl, around), air_round(around)
+    why = decl.convection.text + (f"; its figures for {around.said()}" if around else "")
+    return ThermalNetwork(scope, ambient, _coefficient(decl.convection, there), why, source=decl.source,
+                          airs=tuple(_air(e, j, node, there) for j, e in enumerate(decl.enclosures)),
+                          still=there.still if decl.convection.still else None, joints=there.joints, ambient_by=by,
                           insulated=tuple(x.path for x in decl.insulated if isinstance(x, Part)),
                           covers=tuple(c for x in decl.insulated if not isinstance(x, Part) for c in _covers(node, x)))
 

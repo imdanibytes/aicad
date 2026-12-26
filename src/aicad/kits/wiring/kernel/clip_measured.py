@@ -22,6 +22,7 @@ from aicad.kits.wiring.clips import clip_bundle
 from aicad.core.wording import and_list as _and
 
 from aicad.hole.checks import ENGAGE_ALU, NORD_LOCK
+from aicad.profile import gravity_here
 
 def _mm(x: float) -> str:
     return f"{round(x, 2) + 0.0:g}mm"
@@ -424,7 +425,7 @@ def _hold(node, holder, decl):
     if not decl.cables:
         return PASS, "no cable passes it: no load", None, ()
     grams = clip_load(node, decl)
-    newtons = grams / 1000 * clr.GRAVITY
+    newtons = grams / 1000 * gravity_here()
     loop = t.loop if t is not None and t.loop is not None else clip.spec.loop
     held = (f"{loop.value:g}N loop strength of {t.name if t is not None else clip.spec.name} ({loop.source.title})"
             if loop is not None else "a loop strength unpublished")

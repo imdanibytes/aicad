@@ -22,6 +22,7 @@ from aicad.analysis.facets import Facet, Reader
 from aicad.analysis.kits import Code, Solver
 from aicad.checks import Declaration, Measured, moved
 from aicad.core.graph import ModelError
+from aicad.core.surroundings import HEAVY
 from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
 from aicad.kit import Kit, register
@@ -35,6 +36,7 @@ from aicad.strength.fatigue import SURFACES
 class StrongOk(Joined, Declaration):
     """`solid.strong_ok(*parts, ...)`: the function's own words. Heavy alone."""
 
+    surrounded_by = (HEAVY,)
     measured_by = Measured("aicad.kits.solid.kernel.strong:measure_strong")
 
     margin: float = 1.5

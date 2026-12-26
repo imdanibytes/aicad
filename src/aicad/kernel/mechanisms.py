@@ -17,6 +17,7 @@ from aicad.kernel.nondestructive import nd_common
 from aicad.kernel.occurrences import Definition, boxes_in, inverted, overlapping_pairs_of, trsf_of
 from aicad.mechanism.joints import Moves
 from aicad.mechanism.spatial import MotionState, SpatialBody, SpatialJoint, SpatialSystem
+from aicad.profile import gravity_here
 
 
 @dataclass(frozen=True)
@@ -74,7 +75,7 @@ def mechanism(d: Definition, profile, *, drives: dict | None = None, load=None, 
         raise KeyError(f"no joint named {', '.join(drives)}")  # builtin-ok: a caller's bug
     still = np.zeros_like(x)
     state = MotionState(x, np.tile(np.eye(3), (len(x), 1, 1)), still, still)
-    return MovingAssembly(d, SpatialSystem(bodies, joints, gravity=9.80665 * np.asarray(down, float), load=load), state, movers)
+    return MovingAssembly(d, SpatialSystem(bodies, joints, gravity=gravity_here() * np.asarray(down, float), load=load), state, movers)
 
 
 def clashes(m: MovingAssembly, times, states, *, least: float = 1.0) -> tuple[list[Clash], int]:

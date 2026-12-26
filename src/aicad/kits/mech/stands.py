@@ -106,6 +106,7 @@ from aicad.core.graph import ModelError
 from aicad.core.part import Part
 from aicad.core.units import Quantity, is_number, require, value_text
 from aicad.errors import caller_source
+from aicad.profile import gravity_here
 from aicad.traits import capable
 from aicad.kits.mech.linkage import Linkage, LinkageError, _mm, _point, _rot
 from aicad.checks import check_of
@@ -120,7 +121,6 @@ GAMMA_M0 = 1.0  # EN 1993-1-1 6.1: resistance of cross-sections
 EDGE_D = 1.2  # EN 1993-1-8 Table 3.3: a hole's least end and edge distance e1, e2, x its diameter d0
 SECTIONS = 120  # points a member's line is read at, at least
 REWEIGH = 3  # passes sharing the grip between the feet by their pushes
-GRAVITY = 9.80665  # m/s^2: standard gravity (CGPM 1901), g of a kilogram's weight
 CELLS = 16  # a sling's load read as CELLS x CELLS cells over its pad
 ACROSS = 1e-6  # mm: a tube's legs level across the plane within this (relative to its length) lie in the plane
 CURVES = {"a0": 0.13, "a": 0.21, "b": 0.34, "c": 0.49, "d": 0.76}  # EN 1993-1-1 Table 6.1: imperfection factors
@@ -873,7 +873,7 @@ def _expand(linkage, loads, weight, sides: int, pose: "_Pose", up: tuple, source
             raise _bad(f"stands weight is True (each link's own weight, read from the build), False, or {{link: "
                        f"(mass, (u, v))}}, got {value_text(weight)}", source)
     for link, grams, uv, z in weights:
-        w = grams / 1000 * GRAVITY
+        w = grams / 1000 * gravity_here()
         own += w
         plus = None
         if sides == 2:
@@ -1139,7 +1139,7 @@ def stands_ok(linkage, *, loads, feet, stops=(), at=None, friction: float | None
                         planes[0] + load.side * (planes[1] - planes[0]))
                     transverse.append((z, _rot(-f, load.force)))
             transverse += cross_loads.get(id(c.tube), [])
-            g = tubes_g.get(id(c.tube), 0.0) / 1000 * GRAVITY
+            g = tubes_g.get(id(c.tube), 0.0) / 1000 * gravity_here()
             if g > 0:
                 wl = _rot(-f, (gravity[0] * g, gravity[1] * g))
                 zl, zh = sorted((lo, hi))

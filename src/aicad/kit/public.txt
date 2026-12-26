@@ -49,6 +49,7 @@ aicad.core.part_fields
 aicad.core.pins
 aicad.core.power
 aicad.core.sources
+aicad.core.surroundings
 aicad.core.wording
 aicad.diagnostics
 aicad.errors

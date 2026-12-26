@@ -775,7 +775,6 @@ FIT_NEAR = Factor(0.95, AICAD_NEAR)
 SNUG = Factor(0.85, AICAD_SNUG)
 AREA_PER_KG = Factor(57.0, THREE_M)  # cm² of tape per kg of steady load
 ENGAGE_MIN = Factor(1.0, SCREW_FITS)  # x d
-GRAVITY = 9.80665  # m/s²
 SURFACES = {"aluminium": "fine", "steel": "fine", "petg": "inferred", "pet": "inferred"}  # else untested
 
 

@@ -5,7 +5,7 @@ import math
 import numpy as np
 import pytest
 
-from aicad import Assembly, Box, Datum, Part, Sketch, attach, build, deg, mm, s
+from aicad import Assembly, Box, Datum, Part, Sim, Sketch, Surroundings, attach, build, deg, kPa, m, mm, s
 from aicad.core.features import Revolve
 from aicad.core.graph import ModelError
 from aicad.kernel.faces import bounds
@@ -136,7 +136,7 @@ def test_nothing_that_says_so_too_fast_and_a_shape_that_is_not_the_body_each_fai
     assert check.status == "fail" and "the part's body is from" in check.message
 
 
-@pytest.mark.parametrize("wrong", [{"nose": (0, 0, 0)}, {"nose": 3}, {"speed": 0 * mm / s}, {"angle": 30}, {"celsius": 200}, {"altitude": 20_000_000 * mm}])
+@pytest.mark.parametrize("wrong", [{"nose": (0, 0, 0)}, {"nose": 3}, {"speed": 0 * mm / s}, {"angle": 30}])
 def test_the_check_refuses_what_it_cannot_reckon(wrong):
     with pytest.raises(ModelError):
         aero.flies_straight(**{**FAST, **wrong})
@@ -166,3 +166,17 @@ def test_a_wing_says_what_its_body_is():
 def test_a_wing_that_cannot_be_is_refused(wrong):
     result = build(type("Bad", (Fin,), wrong)())
     assert [d.code for d in result.diagnostics] == ["bad-feature-args"]
+
+
+def test_a_rocket_is_asked_again_where_a_sim_puts_it():
+    """Thinner air is as sea level's to a rocket that flies as much faster as the air is slipperier; one too small for Mars's air
+    is told so, not guessed at."""
+    def sims(self):
+        yield Sim("up", surroundings=Surroundings(altitude=3000 * m))
+        yield Sim("Mars", surroundings=Surroundings("mars"))
+        yield Sim("vacuum", surroundings=Surroundings(pressure=0 * kPa))
+
+    rows = {c.name: c for c in build(type("Rocket", (Rocket,), {"sims": sims})(), only=["straight"]).checks}
+    slower, _ = flown(how={"speed": FAST["speed"] / 1.2754})  # 3km up over sea level, the Standard Atmosphere's kinematic viscosity
+    assert rows["straight in 'up'"].measured.value == pytest.approx(slower.measured.value, rel=0.005) != rows["straight"].measured.value
+    assert rows["straight in 'Mars'"].code == "aero-thin-air" and rows["straight in 'vacuum'"].code == "bad-surroundings"

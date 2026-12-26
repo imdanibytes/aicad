@@ -3,7 +3,7 @@ windows; the machine's weight shared by equal-stiffness feet under it, rigid; ov
 `foot-load`, an unrated foot (a Bumpon) is refused naming rated ones, feet in a line tip."""
 import pytest
 
-from aicad import Assembly, Box, Length, N, Part, Pose, build, kg, mm
+from aicad import Assembly, Box, Length, N, Part, Pose, Sim, Surroundings, build, kg, mm
 from aicad.kits.structure import feet_ok
 from aicad.parts import Foot
 from aicad.parts import foot_data as fd
@@ -258,3 +258,14 @@ def test_a_foots_window_is_two_masses_in_order(changes, words):
         Foot(spec=own).record()
     for word in words:
         assert word in exc.value.message, exc.value.message
+
+
+def test_feet_carry_a_third_of_it_on_mars():
+    class Travelled(Machine):
+        def sims(self):
+            yield Sim("Mars", surroundings=Surroundings("mars"))
+            yield Sim("same", surroundings=Surroundings(gravity=9.80665))
+
+    rows = {c.name: c for c in build(Travelled()).checks if c.name.startswith("feet_ok")}
+    here, mars, same = rows["feet_ok"], rows["feet_ok in 'Mars'"], rows["feet_ok in 'same'"]
+    assert mars.measured.value == pytest.approx(here.measured.value * 3.73 / 9.80665) and same.measured.value == here.measured.value

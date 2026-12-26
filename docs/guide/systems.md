@@ -63,4 +63,20 @@ __main_part__ = Tank
 
 **Sims.** A sim says what the outside world does, and nothing the design could work out for itself. With `over=` it runs in time, from what `start=` gives, and each check says the moment that was worst. Every check that rests on something a sim gives runs again in it.
 
+**Surroundings.** A design is worked out on Earth at sea level until you say otherwise. A sim can put it somewhere else:
+
+```python
+from aicad import Sim, Surroundings, degC, kPa, m
+
+
+def sims(self):
+    yield Sim("mountain", surroundings=Surroundings(altitude=3000 * m))
+    yield Sim("cold", surroundings=Surroundings(temperature=-20 * degC))
+    yield Sim("helium", surroundings=Surroundings(gas="helium"))
+    yield Sim("Mars", surroundings=Surroundings(planet="mars"))
+    yield Sim("vacuum", surroundings=Surroundings(pressure=0 * kPa))
+```
+
+The checks that read the air or gravity run again in each: cooling, wings, propellers, air flow and everything that weighs something. To move a whole run, use `-o surroundings.altitude=3km`; to move the project, use `[surroundings]` in `project.toml`. A place whose air a check's sums do not cover is refused, not guessed. `uv run aicad help surroundings` lists the planets, the gases and what stays as on Earth.
+
 **What joins the analyses.** Each analysis reads and writes named values, its facets (`aicad help analyses`), and knows no other analysis. The ones that need each other are solved together until they agree, or refused with `analysis-unconverged` where they never do. [Kits, facets and cards](extending.md) shows how to add one.

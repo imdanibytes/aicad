@@ -6,7 +6,7 @@ import math
 import numpy as np
 import pytest
 
-from aicad.kits.aero.air_state import AirState
+from aicad.core.surroundings import AirState
 from aicad.kits.aero.kernel.aero_measured import _ends
 from aicad.kits.aero.steady_wind import RoundBody, Vane, pushed
 

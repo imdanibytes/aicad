@@ -47,12 +47,11 @@ from aicad.analysis.facets import AnalysisError
 from aicad.analysis.plugin import FacetValue
 from aicad.checks import Input
 from aicad.core.vec import dot
-from aicad.kits.thermal.thermal_nodes import CONDUCTOR, ThermalAir, ThermalLink
+from aicad.kits.thermal.thermal_nodes import AIR_RHO_CP, CONDUCTOR, ThermalAir, ThermalLink
 from aicad.kits.thermal.thermal_split import BIOT, refine
-from aicad.kits.thermal.thermal_still import FIRST_RISE, StillSkins, coefficient, emitted, settled
+from aicad.kits.thermal.thermal_still import FIRST_RISE, StillAir, StillSkins, coefficient, emitted, settled
 
 SIGMA = 5.670374419e-8  # W/(m²·K⁴), Stefan-Boltzmann (CODATA 2018, exact by the SI's definition)
-AIR_RHO_CP = 1.2 * 1005.0  # J/(m³·K): air's density (1.2 kg/m³ at 20°C, sea level) times its heat capacity (1005 J/kg·K)
 KELVIN = 273.15
 
 
@@ -92,9 +91,9 @@ def _radiated(node, end: int, ambient: float) -> float:
     return 4.0 * emitted(node.emissivity[end], node.sees) * SIGMA * (ambient + KELVIN) ** 3
 
 
-def _convected(node, h: float, still: bool, rise: float) -> float:
+def _convected(node, h: float, still: StillAir | None, rise: float) -> float:
     """What `node`'s skin gives the air by convection, W/(m²·K), `rise` K over it: `h`, or that times still air's own."""
-    return h * coefficient(node.in_still_air(), rise) if still else h
+    return h * coefficient(node.in_still_air(), rise, still) if still else h
 
 
 def _per_area(link: ThermalLink, scale_c) -> float:
@@ -126,7 +125,7 @@ def _islands(n: int, pairs: list, g_amb: np.ndarray) -> list:
 
 
 def solve_network(nodes: dict, links: dict, heat: dict, ambient: float, h: float, scale_e: str = "nominal",
-                  scale_c="nominal", airs: tuple = (), h_end: int = 0, still: bool = False) -> dict:
+                  scale_c="nominal", airs: tuple = (), h_end: int = 0, still: StillAir | None = None) -> dict:
     """Each node's temperature, °C: `nodes` key -> `ThermalNode`, `links` (key a, key b, family) -> `ThermalLink` (two
     parts joined in two ways, a cable's jacket and its conductors, are two links in parallel), `heat` key -> W, `h`
     the convection coefficient (`still`: what still air's own is times), `scale_e` which end of every emissivity ("nominal", "low", "high") and `scale_c` of
@@ -156,7 +155,12 @@ def _solved(g, rhs) -> np.ndarray:
     return np.atleast_1d(spsolve(g, rhs))
 
 
-def _in_still_air(g, rhs, nodes: dict, held: list, h: float, airs: tuple, h_end: int, still: bool, at=None):
+def _alike(still: StillAir | None, airs: tuple) -> StillAir | None:
+    """The still air of a network: one gas stands round it all, in its enclosures and out."""
+    return next((air for air in (still, *(a.still for a in airs)) if air is not None), None)
+
+
+def _in_still_air(g, rhs, nodes: dict, held: list, h: float, airs: tuple, h_end: int, still: StillAir | None, at=None):
     """`g` (assembled with still air's coefficients at `FIRST_RISE`) with them at the rise they lead to
     (`thermal_still.settled`), read on `at` where that is another G (the joints at their nominal: a joint's own band moves
     them too little to count)."""
@@ -164,14 +168,14 @@ def _in_still_air(g, rhs, nodes: dict, held: list, h: float, airs: tuple, h_end:
     sheds = []  # (a node's index, the index of the air it sheds to, m for the room, W/K per W/(m²·K) of still air's)
     for i, k in enumerate(keys):
         if nodes[k].exposed > 0 and i not in held:
-            sheds += [(i, m, h * nodes[k].exposed * _outside(coupled, k))] * still
+            sheds += [(i, m, h * nodes[k].exposed * _outside(coupled, k))] * (still is not None)
             sheds += [(i, len(keys) + a, airs[a].h[h_end] * nodes[k].exposed * share)
                       for a, share in coupled.get(k, ()) if airs[a].still]
     sheds = [x for x in sheds if x[2] > 0]
     if not sheds:
         return g
     node, air, area = (np.array(x) for x in zip(*sheds))
-    skins = StillSkins([nodes[keys[i]].in_still_air() for i in node])
+    skins = StillSkins([nodes[keys[i]].in_still_air() for i in node], _alike(still, airs))
     first = skins.coefficients(np.full(len(sheds), FIRST_RISE))
     inside = np.flatnonzero(air < m)
     i, j = node[inside], air[inside]
@@ -199,7 +203,7 @@ def _in_still_air(g, rhs, nodes: dict, held: list, h: float, airs: tuple, h_end:
 
 
 def _system(nodes: dict, links: dict, heat: dict, ambient: float, h: float, scale_e: str = "nominal",
-            scale_c="nominal", airs: tuple = (), h_end: int = 0, still: bool = False) -> tuple:
+            scale_c="nominal", airs: tuple = (), h_end: int = 0, still: StillAir | None = None) -> tuple:
     """`(G, q, keys, n, held)` of `solve_network`'s G·ΔT = q: `keys` the nodes' in G's order (sorted, the airs' after
     them at `n` on), `held` the indices of the islands held at the ambient (their rows the identity)."""
     keys = sorted(nodes)
@@ -219,10 +223,10 @@ def _system(nodes: dict, links: dict, heat: dict, ambient: float, h: float, scal
         g[j, i] -= c
 
     coupled = _couplings(airs)
-    calm = still or any(air.still for air in airs)
-    first = StillSkins([nodes[k].in_still_air() for k in keys]).coefficients(np.full(n, FIRST_RISE)) if calm else np.ones(n)
+    calm = _alike(still, airs)
+    first = StillSkins([nodes[k].in_still_air() for k in keys], calm).coefficients(np.full(n, FIRST_RISE)) if calm else np.ones(n)
     for j, air in enumerate(airs):
-        g_amb[n + j] = AIR_RHO_CP * air.flow if air.flow * AIR_RHO_CP > 1e-12 else 0.0  # a vanishing flow: sealed
+        g_amb[n + j] = air.carries * air.flow if air.flow * air.carries > 1e-12 else 0.0  # a vanishing flow: sealed
     for i, k in enumerate(keys):  # in key order too: the links to an enclosure's air add on its diagonal
         node = nodes[k]
         rad = _radiated(node, PICK[scale_e], ambient)
@@ -312,7 +316,7 @@ FACTORS = 64  # `extremes` keeps the LU of this many of the latest points it sol
 
 
 def extremes(nodes: dict, links: dict, heat: dict, ambient: float, h: tuple, airs: tuple = (),
-             groups: tuple = (), still: bool = False) -> tuple:
+             groups: tuple = (), still: StillAir | None = None) -> tuple:
     """`(solved, ends)`: the temperatures at each of the `corners` grid's points (`solved`, in its order, each key ->
     °C), and each node's (and each enclosure's air's) `(least, most)` temperature over the band (`ends`): the grid's
     refined between its points. The grid's G is the first point's at each h and emissivity end plus each family's
@@ -448,13 +452,13 @@ def extremes(nodes: dict, links: dict, heat: dict, ambient: float, h: tuple, air
 
 
 def flows(nodes: dict, temps: dict, ambient: float, h: float, scale_e: str = "nominal", airs: tuple = (),
-          still: bool = False) -> float:
+          still: StillAir | None = None) -> float:
     """The heat to ambient, W, at `temps`: every node's g_amb·(T − T_amb) (its outside share where it is inside an
     enclosure: a wall's half), and each enclosure's air's ρ·c_p·V̇·(T_air − T_amb)."""
     coupled = _couplings(airs)
     return sum((_convected(nd, h, still, temps[k] - ambient) + _radiated(nd, PICK[scale_e], ambient)) * nd.exposed * _outside(coupled, k)
                * (temps[k] - ambient) for k, nd in nodes.items()) + sum(
-        AIR_RHO_CP * air.flow * (temps[air.key] - ambient) for air in airs
+        air.carries * air.flow * (temps[air.key] - ambient) for air in airs
         if not any(x.after == air.key for x in airs))  # a row of them gives it off at its end
 
 
@@ -543,11 +547,13 @@ class ThermalNetwork:
     h_source: str = ""
     source: str | None = None
     airs: tuple = ()  # heat round two: `Air`s, each an enclosure's inside air by the paths it holds
-    still: bool = False  # `h` is what still air's own coefficients are times (`thermal_still`)
+    still: StillAir | None = None  # where set, `h` is what still air's own coefficients are times (`thermal_still`)
     insulated: tuple = ()  # paths, whose skin gives nothing off
     covers: tuple = ()  # `Cover`s: faces that give nothing off
+    joints: tuple = (1.0, 1.0, 1.0)  # what every joint's conductance is times here (`thermal_still.AirRound`)
+    ambient_by: str = "thermal.network(ambient=)"  # who says `ambient`
     name: ClassVar[str] = "thermal.network"
-    version: ClassVar[int] = 8
+    version: ClassVar[int] = 9
     reads: ClassVar[tuple] = ("heat",)
     writes: ClassVar[tuple] = ("temperature", "mean_temperature", "air")
     starts_as: ClassVar[dict] = {"mean_temperature": "temperature"}
@@ -577,7 +583,8 @@ class ThermalNetwork:
 
     def solve(self, view) -> dict:
         nodes = {k: v for k, (v, _) in view.attribute(f"thermal_nodes:{self.scope}").items()}
-        links = {k: v for k, (v, _) in view.attribute(f"thermal_links:{self.scope}").items()}
+        links = {k: v if v.family == CONDUCTOR else replace(v, conductance=tuple(c * by for c, by in zip(v.conductance, self.joints)))
+                 for k, (v, _) in view.attribute(f"thermal_links:{self.scope}").items()}
         ambient, heat = self._around(view, nodes), view.read("heat")
         q, missing, stray = node_heat(nodes, heat)
         if stray:
@@ -652,7 +659,7 @@ class ThermalNetwork:
             bi = h_all * nd.length / nd.conductivity
             if bi > BIOT:
                 biot.append(f"{self._short(k)} (Bi {bi:.2g})")
-        assumed = [Input("ambient", f"{ambient:g}°C", "declared", "thermal.network(ambient=)"),
+        assumed = [Input("ambient", f"{ambient:g}°C", "declared", self.ambient_by),
                    Input("convection h", self._coefficients(given), "typical",
                          self.h_source or "thermal.network(convection=)"),
                    Input("radiation", "linearised at the ambient: 4εσT³ per m²", "derived",
@@ -696,7 +703,7 @@ class ThermalNetwork:
             walls, members = ({(nodes[k].of or k) for air in row for k in getattr(air, held)}
                               for held in ("walls", "members"))
             assumed.append(Input(f"inside air {row[-1].key.path}", f"{t:.1f}°C ({lo:.1f} to {hi:.1f})", "derived",
-                                 f"{given.flow * 3600:g}m³/h through it (ρ·c_p {AIR_RHO_CP:g} J/m³K), {order}, inside h "
+                                 f"{given.flow * 3600:g}m³/h through it (ρ·c_p {given.carries:g} J/m³K), {order}, inside h "
                                  f"{_said(given.h, given.still)}, {len(walls)} wall(s) "
                                  f"half inside, {len(members)} part(s) in it"))
         whole = [k for k in values if k.kind == "part"]
@@ -726,7 +733,7 @@ class ThermalNetwork:
         """The room's convection coefficient, of `given` over the parts at their rise where it is still air's."""
         if not self.still or not given:
             return _said(self.h, self.still)
-        return f"{min(given):.2g} to {max(given):.2g} W/m²K by the part, {_said(self.h, True)}"
+        return f"{min(given):.2g} to {max(given):.2g} W/m²K by the part, {_said(self.h, self.still)}"
 
     def _narrow(self, nodes: dict, airs: tuple, temps: dict, ambient: float) -> list:
         """What the report says of parts whose skin faces itself."""
@@ -736,7 +743,7 @@ class ThermalNetwork:
             if nd.exposed > 0 and nd.sees:
                 around = [(ambient, self.still, _outside(coupled, k))] + [
                     (temps[airs[j].key], airs[j].still, share) for j, share in coupled.get(k, ())]
-                left = sum(share * (_passed(nd, temps[k] - t) if still else 1.0) for t, still, share in around)
+                left = sum(share * (_passed(nd, temps[k] - t, still) if still else 1.0) for t, still, share in around)
                 area, air, room = held.get(nd.of or k, (0.0, 0.0, 0.0))
                 held[nd.of or k] = (area + nd.exposed, air + nd.exposed * left,
                                     room + nd.exposed * (1 - sum(share * (1 - seen) for share, seen in nd.sees)))
@@ -795,7 +802,7 @@ class ThermalNetwork:
                 values[k], *band, name = max(round_it)
                 bands[k], origins[k] = tuple(band), f"{self.name}: inside air {name}"
             else:
-                values[k], origins[k] = ambient, "thermal.network(ambient=)"
+                values[k], origins[k] = ambient, self.ambient_by
         return FacetValue(values, self.name, origins, assumed, "", {}, bands)
 
     def _holding(self, now, nodes: dict) -> dict:
@@ -824,7 +831,7 @@ class ThermalNetwork:
             walls = tuple(k for k in sorted(nodes) if within(k, air.walls))
             members = tuple(k for k in sorted(nodes) if k not in walls and within(k, air.inside))
             whole = ThermalAir(EntityKey("air", air.name or f"{self.scope}#air{j}"), members, walls, air.flow, air.h,
-                               still=air.still)
+                               still=air.still, carries=air.carries)
             out += in_a_row(whole, nodes, air.along) if air.along else [whole]
         return tuple(out)
 
@@ -884,16 +891,17 @@ def in_a_row(air: ThermalAir, nodes: dict, along: tuple) -> list:
                     walls=tuple(k for k in air.walls if k in shares[i])) for i in range(n)]
 
 
-def _said(h: tuple, still: bool) -> str:
+def _said(h: tuple, still: StillAir | None) -> str:
     """A convection figure `(nominal, low, high)` in words."""
     return (f"still air's by each part's skin and rise ({h[1]:g} to {h[2]:g} times it)" if still
             else f"{h[0]:g} W/m²K ({h[1]:g} to {h[2]:g})")
 
 
-def _passed(node, rise: float) -> float:
+def _passed(node, rise: float, still: StillAir) -> float:
     """The share of open skin's convection `node`'s own gaps leave it."""
-    skins = StillSkins([node.in_still_air()])
-    return float((skins.coefficients([rise]) / skins.coefficients([rise], gaps=False))[0])
+    skins = StillSkins([node.in_still_air()], still)
+    whole = skins.coefficients([rise], gaps=False)[0]
+    return float(skins.coefficients([rise])[0] / whole) if whole else 1.0
 
 
 def _holds(top: str, path: str) -> bool:
@@ -913,7 +921,8 @@ class Air:
     h: tuple
     name: str = ""
     along: tuple | None = None
-    still: bool = False
+    still: StillAir | None = None
+    carries: float = AIR_RHO_CP
 
 
 @dataclass(frozen=True)

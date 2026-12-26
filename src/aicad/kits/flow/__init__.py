@@ -32,6 +32,7 @@ from aicad.checks import Declaration, Measured, moved
 from aicad.core.declaration import check_part
 from aicad.core.directions import DIRECTIONS
 from aicad.core.graph import ModelError
+from aicad.core.surroundings import AIRY
 from aicad.core.units import MPa, Quantity, is_number, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.kit import Kit, register
@@ -64,7 +65,8 @@ class AirAnalysis:
 
     around: tuple = ()
     speed: Quantity | None = None
-    fluid: Fluid | None = None
+    fluid: Fluid | None = None  # None: what the design stands in
+    temperature: float | None = None  # °C; None: as warm as that
     turbulent: bool = True
     turbulence: float = 0.05
     eddies: Quantity | None = None
@@ -73,6 +75,7 @@ class AirAnalysis:
     levels = ("heavy",)
     analysis = True
     keyed = False
+    surrounded_by = (AIRY,)
 
     def meshes(self) -> tuple:
         size = {} if self.solid_size is None else {"size": self.solid_size.value}
@@ -82,7 +85,7 @@ class AirAnalysis:
         return f"{self.function}({', '.join(p.path.rsplit('.', 1)[-1] for p in self.around)})"
 
 
-def _stream(what: str, line, *, around, speed, fluid, turbulent, turbulence, eddies, grid, solid_size) -> dict:
+def _stream(what: str, line, *, around, speed, fluid, temperature, turbulent, turbulence, eddies, grid, solid_size) -> dict:
     """What `past` and `wind` are both told, checked."""
     around = tuple(check_part(p, f"{what} around", line) for p in around)
     if not around:
@@ -92,6 +95,7 @@ def _stream(what: str, line, *, around, speed, fluid, turbulent, turbulence, edd
         raise ModelError(f"{what} turbulence is the share of its speed the fluid comes in shaking by (0.05), got "
                          f"{value_text(turbulence)}", code="bad-check-args", source=line)
     return dict(around=around, speed=_over_nothing(speed, "speed", f"{what} speed", line), fluid=fluid,
+                temperature=None if temperature is None else _celsius(temperature, f"{what} temperature", line),
                 turbulent=turbulent, turbulence=float(turbulence), grid=grid,
                 eddies=None if eddies is None else _over_nothing(eddies, "length", f"{what} eddies", line),
                 solid_size=None if solid_size is None else _over_nothing(solid_size, "length", f"{what} solid_size", line),
@@ -106,26 +110,22 @@ class FlowAnalysis(AirAnalysis, Declaration):
 
     inlet: object = None
     outlet: object = None
-    temperature: float = 20.0
     walls: float | None = None
 
 
-def past(inlet, outlet, *, speed, around, temperature=20.0, walls=None, fluid: Fluid | None = None,
+def past(inlet, outlet, *, speed, around, temperature=None, walls=None, fluid: Fluid | None = None,
          grid: Grid | None = None, solid_size=None, turbulent: bool = True, turbulence: float = 0.05, eddies=1 * mm,
          name: str | None = None, runs_at: str | None = None) -> FlowAnalysis:
-    """The fluid (air at `temperature`, unless `fluid` says) that comes in at `speed` over the opening `inlet` and leaves
+    """The fluid (the air the design stands in, at `temperature` °C, unless `fluid` says; 20 where nothing says) that comes in at `speed` over the opening `inlet` and leaves
     at `outlet` (`fluid.opening(port, d)`), past the parts `around`; the other walls at `walls` °C (None: no heat goes
     through them). It comes in shaking by `turbulence`, a share of its speed, in eddies of `eddies`."""
     line = caller_source()
-    warm = _celsius(temperature, "flow.past temperature", line)
     d = inlet.d.value
-    speed = _over_nothing(speed, "speed", "flow.past speed", line)
-    fluid = fluid or air(warm)
-    told = _stream("flow.past", line, around=around, speed=speed, fluid=fluid, turbulent=turbulent,
-                   turbulence=turbulence, eddies=eddies, grid=grid or Grid.fitted(d / 8, d / 25, speed.value / 1000, fluid),
+    told = _stream("flow.past", line, around=around, speed=speed, fluid=fluid, temperature=temperature, turbulent=turbulent,
+                   turbulence=turbulence, eddies=eddies, grid=grid,
                    solid_size=d / 25 * mm if solid_size is None else solid_size)
-    return moved(FlowAnalysis(**told, inlet=inlet, outlet=outlet, temperature=warm,
-                              walls=None if walls is None else _celsius(walls, "flow.past walls", line), name=name), runs_at)
+    return moved(FlowAnalysis(**told, inlet=inlet, outlet=outlet, walls=None if walls is None else _celsius(walls, "flow.past walls", line),
+                              name=name), runs_at)
 
 
 @dataclass(frozen=True, eq=False)
@@ -139,10 +139,10 @@ class WindAnalysis(AirAnalysis, Declaration):
     ground_moves: bool = True
 
 
-def wind(around, *, speed, along: str = "+x", ground: str | None = None, ground_moves: bool = True, temperature=20.0,
+def wind(around, *, speed, along: str = "+x", ground: str | None = None, ground_moves: bool = True, temperature=None,
          fluid: Fluid | None = None, grid: Grid | None = None, solid_size=None, turbulent: bool = True,
          turbulence: float = 0.005, eddies=None, name: str | None = None, runs_at: str | None = None) -> WindAnalysis:
-    """Open air (at `temperature`, unless `fluid` says) that blows at `speed` along the assembly's `along` past the parts
+    """Open air (what the design stands in, at `temperature` °C where a sim does not say, unless `fluid` does; 20 where nothing says) that blows at `speed` along the assembly's `along` past the parts
     `around`, and past every other part of it. `ground` ("-z") is the side a flat ground is on, touching the lowest part: it
     goes by with the air, as under a car that drives, or with `ground_moves=False` stands still with the parts, as in a wind
     tunnel. The air comes in shaking by `turbulence`, a share of its speed, in eddies of `eddies` (a thirtieth of the
@@ -156,7 +156,7 @@ def wind(around, *, speed, along: str = "+x", ground: str | None = None, ground_
         raise ModelError(f"flow.wind: the wind blows along the ground, not {along} at a ground on the side {ground}",
                          code="bad-check-args", source=line)
     told = _stream("flow.wind", line, around=around, speed=speed,
-                   fluid=fluid or air(_celsius(temperature, "flow.wind temperature", line)), turbulent=turbulent,
+                   fluid=fluid, temperature=temperature, turbulent=turbulent,
                    turbulence=turbulence, eddies=eddies, grid=grid, solid_size=solid_size)
     return moved(WindAnalysis(**told, along=along, ground=ground, ground_moves=ground_moves, name=name), runs_at)
 
@@ -294,6 +294,7 @@ KIT = register(Kit(
                     declared=True),
              Solver(BendsOk, f"{_KERNEL}:bends_plugin", writes=Bends.writes, plugins=(Bends.name,), declared=True)),
     codes=(Code("bends-too-far", "flow.bends_ok: a part the fluid bends by more than its limit"),
+           Code("too-fast-to-solve", "flow.past, flow.wind: air past 0.3 of the speed of sound, where it is squeezed"),
            Code("too-much-drag", "flow.drag_ok: parts the fluid holds back by more than their limit")),
     programs=(OPENFOAM,),
 ))

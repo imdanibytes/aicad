@@ -13,7 +13,8 @@ from aicad.core.units import N, V, rpm
 from aicad.kernel.mass import MassReader
 from aicad.kits import mech
 from aicad.kits.mech.kernel.virtual_work import Statics
-from aicad.kits.mech.statics import G, Generalised, balance_fix
+from aicad.core.surroundings import STANDARD_GRAVITY as G
+from aicad.kits.mech.statics import Generalised, balance_fix
 from aicad.kits.mech import DcMotor, Nema
 from aicad.profile import Profile
 from aicad.kits.structure.holds import Load

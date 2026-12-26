@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from aicad.checks import Declaration, Measured, check_part, declares, short_name
 from aicad.core.graph import ModelError
 from aicad.core.part import port_origin
+from aicad.core.surroundings import HEAVY
 from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.slide import Slide
@@ -76,6 +77,7 @@ class BalanceOk(Declaration):
     its residual generalised force on each coordinate against `within` of that coordinate's largest gravity moment;
     `loads` stated, `followers` solved at each pose."""
 
+    surrounded_by = (HEAVY,)
     measured_by = Measured("aicad.kits.mech.kernel.balance_measured:run_balance")
     scope = "assembly"
 
@@ -125,6 +127,7 @@ class DrivesAny(Declaration):
     coordinate) or `lead` (mm per motor turn on a linear one), at `speed`, reaching it from rest in `ramp` (rotary)
     or at `accel` (linear); `drag` a `FanLaw`; `loads` stated; read at each of `poses` (`(q, label)`)."""
 
+    surrounded_by = (HEAVY,)
     measured_by = Measured("aicad.kits.mech.kernel.balance_measured:run_drives_any")
     scope = "assembly"
 

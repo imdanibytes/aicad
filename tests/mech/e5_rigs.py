@@ -6,7 +6,7 @@ from aicad import Assembly, Box, Cylinder, Datum, Part, deg, mm
 from aicad.core.units import N
 from aicad.kits import mech
 from aicad.kits.mech.kernel.virtual_work import Statics
-from aicad.kits.mech.statics import G
+from aicad.core.surroundings import STANDARD_GRAVITY as G
 from aicad.profile import Profile
 
 SPEC = mech.ExtensionSpec(0.6 * mm, 10 * mm, 60, initial=0.5 * N)

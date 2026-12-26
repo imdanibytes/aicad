@@ -52,6 +52,8 @@ A nylon blade is soft. The one above turns 8deg coarser at its tips flat out, so
 - **Too much stress:** thicker sections (`thick=(0.18, 0.12)`) or a stiffer material.
 - **Quieter, and longer in the air:** a larger diameter and a slower `speed=`, as far as the motor's current allows.
 
+- **Another height, or another planet:** `propeller.shape(..., air=Surroundings(altitude=3000 * m))` shapes the blades for that air, and a sim's `surroundings=` checks them in it ([A whole system](systems.md)). `thrust=` is yours to give, so on Mars give the lift Mars's gravity asks for.
+
 ## Blades you already have
 
 Measure them and give their shape: `propeller.BladeShape(diameter, hub, blades, radii, chords, pitches, thicks, cambers=)`, in mm, degrees and shares of the chord. A camber is how far the middle of a section rises over its straight chord. Give it: blades sold for drones have 3 to 8%, `cambers` left out means 4%, and a DJI Phantom 3's blades, at 7.5%, lift about a seventh more than that says.

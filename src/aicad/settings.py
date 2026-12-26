@@ -53,12 +53,12 @@ from aicad.run_context import profile_reads as _reads
 
 PROJECT_FILE = "project.toml"  # the project's file, at its root (`aicad.profile.find_root`)
 # the core's own sections of project.toml (`aicad.profile`), refused to a kit; `[project]` first, the kits' after it
-CORE = ("project", "drawing", "fits", "materials", "material", "cache", "catalog", "tasks")
+CORE = ("project", "surroundings", "drawing", "fits", "materials", "material", "cache", "catalog", "tasks")
 
 # every length unit the DSL names (the shed: `-o length=3.6m`); simulation mode: a force, pressure or torque param's
 # units too (`-o inlet=3bar`, `-o load=0.8kN`, `-o drive=0.4Nm`)
-_UNIT = {"mm2": mm2, "cm2": 100 * mm2, "mm": mm, "cm": cm, "m": m, "um": um, "µm": um, "in": inch, "deg": deg, "N": N, "kN": kN, "MPa": MPa,
-         "kPa": kPa, "bar": bar, "psi": psi, "Nm": N * m, "N*m": N * m, "N·m": N * m}
+_UNIT = {"mm2": mm2, "cm2": 100 * mm2, "mm": mm, "cm": cm, "m": m, "km": 1000 * m, "um": um, "µm": um, "in": inch, "deg": deg, "N": N, "kN": kN, "MPa": MPa,
+         "Pa": 0.001 * kPa, "kPa": kPa, "bar": bar, "psi": psi, "Nm": N * m, "N*m": N * m, "N·m": N * m}
 _NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
 _VALUE = re.compile(rf"({_NUMBER})\s*({'|'.join(re.escape(u) for u in sorted(_UNIT, key=len, reverse=True))})")
 # A number followed only by a (possibly unknown) unit word: its number is
@@ -159,8 +159,8 @@ def split_override(text: str) -> tuple[str, str]:
 
 def parse_quantity(text: str) -> Quantity | None:
     """A string like `"1.2mm"`, `"1.2 mm"`, `"1e-1cm"` or `"30deg"` as a
-    Quantity (units: mm, cm, m, um or µm, in, deg; mm2 and cm2, an area; and for simulation mode's load params N, kN, MPa, kPa, bar, psi,
-    Nm), or None if it is not one (a bare
+    Quantity (units: mm, cm, m, km, um or µm, in, deg; mm2 and cm2, an area; and for simulation mode's load params N, kN, MPa, kPa, Pa, bar,
+    psi, Nm), or None if it is not one (a bare
     number, an unknown unit, anything else)."""
     match = _VALUE.fullmatch(text.strip()) if isinstance(text, str) else None
     if match is None:

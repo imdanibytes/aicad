@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from aicad.core.vec import dot
-from aicad.kits.thermal.thermal_still import StillSkin
+from aicad.kits.thermal.thermal_still import StillAir, StillSkin
 
 CONDUCTOR = "conductor"  # the family of a link along solid material: its area is its conductance, W/K
 WIRE = (1.0, 1.0, 1.0)  # and its conductance per area this
@@ -131,6 +131,9 @@ def shares(parts: tuple, by: float) -> tuple:
     return tuple((a * by, x) for a, x in parts if a * by > 0)
 
 
+AIR_RHO_CP = 1.2 * 1005.0  # J/(m³·K): air's density (1.2 kg/m³ at 20°C, sea level) times its heat capacity (1005 J/kg·K)
+
+
 @dataclass(frozen=True)
 class ThermalAir:
     """An enclosure's inside air (heat round two): the node keys of the parts inside it (`members`), of its `walls`,
@@ -148,7 +151,8 @@ class ThermalAir:
     box: object = None
     shares: dict | None = None
     span: tuple | None = None  # and from where to where along the way it runs, m
-    still: bool = False  # `h` is what still air's own coefficients are times (`thermal_still`)
+    still: StillAir | None = None  # where set, `h` is what still air's own coefficients are times (`thermal_still`)
+    carries: float = AIR_RHO_CP  # J/(m³·K), what a volume of it takes to warm
 
 
 @dataclass(frozen=True)
@@ -163,4 +167,4 @@ class ThermalLink:
     patches: tuple = ()
 
 
-__all__ = ["CONDUCTOR", "WIRE", "TouchArea", "Slabs", "ThermalAir", "ThermalLink", "ThermalNode", "facing", "shares"]
+__all__ = ["AIR_RHO_CP", "CONDUCTOR", "WIRE", "TouchArea", "Slabs", "ThermalAir", "ThermalLink", "ThermalNode", "facing", "shares"]

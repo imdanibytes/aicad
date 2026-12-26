@@ -55,7 +55,7 @@ from aicad.core.part_class import _snake
 from aicad.core.units import UnitError
 from aicad.diagnostics import ERROR, INFO, Diagnostic
 from aicad.errors import _PACKAGE, AicadError, _text, caller_source, frame_kind
-from aicad.profile import (Profile, active_profile, find_profile, find_root, read_value,
+from aicad.profile import (Profile, active_profile, find_profile, find_root, read_value, split_overrides,
                            recording_reads, using)
 from aicad.settings import expected_quantity, parse_quantity
 from aicad.timing import span
@@ -869,10 +869,10 @@ def build_file(
         try:
             # the profile first: module-level code (a solver's call, fit(), clearance()) and the constructor run
             # under it, as the build does
-            profile = profile if profile is not None else find_profile(root)
+            profile, params = split_overrides(profile if profile is not None else find_profile(root), overrides)
             with using(profile), span("build.load"):
                 cls = _load(file, name, path, root)
-                plan = Overrides(overrides, _snake(cls.__name__))
+                plan = Overrides(params, _snake(cls.__name__))
                 part = _construct(plan, cls, call_source)
                 if order is not None:  # a check worker: the root made where the parent's was (keyed)
                     object.__setattr__(part, "_call_source", order[2])
@@ -927,10 +927,10 @@ def recorded(target: str, *, overrides: dict[str, str] | None = None, root: str 
 
     file, name, path, root = _resolve(target, root)
     with _project_imports(root):
-        profile = find_profile(root)
+        profile, params = split_overrides(find_profile(root), overrides)
         with using(profile):
             cls = _load(file, name, path, root)
-            plan = Overrides(overrides, _snake(cls.__name__))
+            plan = Overrides(params, _snake(cls.__name__))
             part = plan.construct(cls)
             token = _overrides.set(plan)
             try:

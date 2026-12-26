@@ -17,6 +17,7 @@ import numpy as np
 CAMBER, CAMBER_AT = 0.04, 0.4
 AROUND = 24  # points along each surface of an outline
 DRAG_BROADSIDE = 1.29  # Viterna's 1.11 + 0.018 x aspect ratio, a blade about 10 times as long as wide
+LEAST_REYNOLDS = 10_000  # the table's least: under it a section lifts less and drags more than any figure here
 AIR_ROUGH, AIR_SMOOTH = 0, 1  # the two states of the air the table is read in
 
 

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from aicad.checks import Declaration, Measured
 from aicad.core.graph import ModelError
 from aicad.core.part import Assembly
+from aicad.core.surroundings import HEAVY
 from aicad.core.units import value_text
 from aicad.errors import caller_source
 from aicad.checks import declares
@@ -18,6 +19,7 @@ __all__ = ["FeetOk", "feet_ok"]
 class FeetOk(Declaration):
     """`feet_ok(self)`'s declaration: `machine`, the assembly standing on its feet (the checking part)."""
 
+    surrounded_by = (HEAVY,)
     measured_by = Measured("aicad.kits.structure.kernel.feet_measured:run_feet")
     scope = "assembly"
 

@@ -16,7 +16,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from aicad.core.graph import ModelError
-from aicad.kits.aero.air_state import AirState
+from aicad.core.surroundings import AirState
 from aicad.kits.aero.wing_sections import coefficients
 from aicad.kits.aero.wing_surface import mean_lift
 from aicad.kits.propeller.blade_width import works

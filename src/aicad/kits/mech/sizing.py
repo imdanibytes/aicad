@@ -15,6 +15,7 @@ from dataclasses import dataclass
 
 from aicad.checks import Declaration, Measured, check_part, short_name
 from aicad.core.part import Part, PartPattern
+from aicad.core.surroundings import HEAVY
 from aicad.core.units import Quantity, force_text, is_number, require, value_text
 from aicad.errors import caller_source
 from aicad.checks import declares
@@ -46,6 +47,7 @@ class Drives(Declaration):
     torque (and, on a screw, its accuracy), else one of a screw drive's `SCREW_RULES`, each its own result
     (`expanded`)."""
 
+    surrounded_by = (HEAVY,)
     measured_by = Measured("aicad.kits.mech.kernel.sizing_measured:run_drives")
     scope = "assembly"
     loading = Loading("aicad.kits.mech.kernel.drive_load:push")  # its peak force, which `holds_ok` adds up
@@ -97,6 +99,7 @@ class Sag(Declaration):
     """`sag_ok(...)`'s declaration (G2b spec §3): `rod` (a `Rod` child), its `load` (a `Slide`, parts, or a mass),
     `span` (or None: from its supports), `limit`, `share` (the rods carrying the load, or None)."""
 
+    surrounded_by = (HEAVY,)
     measured_by = Measured("aicad.kits.mech.kernel.sizing_measured:run_sag")
     scope = "assembly"
 
@@ -117,6 +120,7 @@ class Lifts(Declaration):
     """`lifts_ok(...)`'s declaration (G2b spec §3): `servo` (a `Servo` child), its `load` (a `Follower`, parts, or a
     mass), `arm` (or None: the horn's), `preload` (a force pressing the load down, or None)."""
 
+    surrounded_by = (HEAVY,)
     measured_by = Measured("aicad.kits.mech.kernel.sizing_measured:run_lifts")
     scope = "assembly"
 

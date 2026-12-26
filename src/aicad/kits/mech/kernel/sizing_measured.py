@@ -16,11 +16,11 @@ from aicad.kernel.mass import mass_and_centre, nodes
 from aicad.kernel.units import frame_of, rel
 from aicad.kits.mech.sizing import torque_text
 from aicad.kits.mech import drive_data as dd
+from aicad.profile import gravity_here
 from aicad.traits import has
 from aicad.core.part_fields import optional
 from aicad.core.units import newtons_text as _n
 
-G_MM = dd.G.value  # mm/s²
 
 
 def _mm(length: float) -> str:
@@ -95,7 +95,7 @@ def _friction(decl, m_kg: float, moving, normal: float, reader=None) -> tuple[fl
     if decl.friction is not None:
         return decl.friction.value, [Input("friction", decl.friction, "declared")], ""
     balls, rails = _bearings(moving, reader)
-    weight = m_kg * G_MM / 1000 * normal
+    weight = m_kg * (1000 * gravity_here()) / 1000 * normal
     if balls or rails:
         mu = dd.MU_BALL_BUSHING if balls else dd.MU_RAIL
         if balls:
@@ -415,8 +415,8 @@ def _axis(node: Built, decl, reader, axes: Built | None = None) -> _Axis:
     up = v[2]
     up = 0.0 if abs(up) < 1e-9 else up  # level within rounding: no weight along it
     fric, f_inputs, caveat = _friction(decl, bare / 1000, carried, math.sqrt(max(1 - up * up, 0.0)), reader)
-    rise = abs(up) * grams / 1000 * G_MM / 1000  # N: a slide that lifts carries its weight, its chains' at most
-    rise_lo = abs(up) * bare / 1000 * G_MM / 1000  # and at least its own (a chain's share then ~0)
+    rise = abs(up) * grams / 1000 * (1000 * gravity_here()) / 1000  # N: a slide that lifts carries its weight, its chains' at most
+    rise_lo = abs(up) * bare / 1000 * (1000 * gravity_here()) / 1000  # and at least its own (a chain's share then ~0)
     tilt = math.degrees(math.asin(min(abs(up), 1.0)))
     slope = "vertical" if tilt > 90 - 1e-6 else f"{tilt:.3g}deg from level"
     external, x_inputs = _external(node, decl, v, axes)
@@ -1342,9 +1342,9 @@ def measure_sag(node: Built, decl, reader):
     bottom, top = port_frame(node, rod.bottom).origin, port_frame(node, rod.top).origin
     axis = tuple(t - b for t, b in zip(top, bottom))
     across = math.sqrt(max(1 - (axis[2] / math.sqrt(sum(c * c for c in axis))) ** 2, 0.0))
-    F = grams / 1000 * G_MM / 1000 / share * across  # N
+    F = grams / 1000 * (1000 * gravity_here()) / 1000 / share * across  # N
     own = reader(rod)  # g
-    q = own / rod.length.value / 1000 * G_MM / 1000 * across  # N/mm: its own weight, from its material
+    q = own / rod.length.value / 1000 * (1000 * gravity_here()) / 1000 * across  # N/mm: its own weight, from its material
     simple = F * L ** 3 / (48 * E * I) + 5 * q * L ** 4 / (384 * E * I)
     fixed = F * L ** 3 / (192 * E * I) + q * L ** 4 / (384 * E * I)
     limit = (decl.limit or dd.SAG_LIMIT).value
@@ -1382,7 +1382,7 @@ def measure_lifts(node: Built, decl, reader):
                            "on a ServoHorn")
         arm = horn.arm
     preload = decl.preload.value if decl.preload is not None else 0.0
-    F = grams / 1000 * G_MM / 1000 + preload
+    F = grams / 1000 * (1000 * gravity_here()) / 1000 + preload
     need = F * arm.value  # N·mm
     cap = servo.stall.value * 1000 * dd.SERVO_FRACTION.value
     inputs = (what, Input("arm", arm, "declared" if decl.arm is not None else "typical",

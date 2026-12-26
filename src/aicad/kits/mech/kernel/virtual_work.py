@@ -16,11 +16,11 @@ from aicad.kernel.units import rel, units
 from aicad.mechanism import Mech
 from aicad.mechanism.member import is_member
 from aicad.core.vec import dot
-from aicad.kits.mech.statics import (FOLLOWED_STEP, FOLLOWED_TOL, STEP, G, Generalised, inertia_unit, per_unit, rate, rotated_inertia, stencil,
+from aicad.kits.mech.statics import (FOLLOWED_STEP, FOLLOWED_TOL, STEP, Generalised, inertia_unit, per_unit, rate, rotated_inertia, stencil,
                                      turn_rate)
+from aicad.profile import gravity_here
 
 IDENTITY = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
-NEWTONS_PER_GRAM = G / 1000.0
 
 
 def _rotation(trsf) -> tuple:
@@ -104,7 +104,7 @@ class Statics:
             for key, grams, centre, own in self.bodies:
                 tr = [mv.get(key) for mv in at]
                 v = rate([_moved(t, centre) for t in tr], weights, h)
-                g -= grams * NEWTONS_PER_GRAM * v[2]
+                g -= grams * (gravity_here() / 1000.0) * v[2]
                 w = turn_rate([_rotation(t) for t in tr], weights, h, _rotation(here.get(key)))
                 spin = rotated_inertia(own, _rotation(here.get(key)))
                 mass += grams * dot(v, v) + dot(w, [dot(row, w) for row in spin])
@@ -115,7 +115,7 @@ class Statics:
                 m += dot(state.force_on_a, da) + dot(state.force_on_b, db)
                 mid = tuple((a + b) / 2 for a, b in zip(da, db))
                 grams = member.own_grams()
-                g -= grams * NEWTONS_PER_GRAM * mid[2]
+                g -= grams * (gravity_here() / 1000.0) * mid[2]
                 mass += grams * dot(mid, mid)
                 # its generalised force per newton of pull: -dL/dq (a pull draws its ends together)
                 lengths = [(sum((b - a) ** 2 for a, b in zip(pa, pb)) ** 0.5,) * 3 for pa, pb in zip(*ends)]

@@ -17,6 +17,7 @@ from aicad.analysis.facets import Reader
 from aicad.analysis.kits import Code
 from aicad.checks import Declaration, Measured, moved
 from aicad.core.graph import ModelError
+from aicad.core.surroundings import HEAVY
 from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
 from aicad.kit import Kit, register
@@ -28,6 +29,7 @@ from aicad.kits.solid.asked import Joined, joined_parts, number
 class CarriesOk(Joined, Declaration):
     """`overload.carries_ok(part, ...)`: the function's own words. Heavy alone."""
 
+    surrounded_by = (HEAVY,)
     measured_by = Measured("aicad.kits.overload.kernel.overloaded:measure_carries")
 
     margin: float = 1.5

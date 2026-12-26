@@ -12,15 +12,19 @@ from aicad.analysis.kernel.stored import identity
 from aicad.analysis.kits import material_property
 from aicad.checks import FAIL, PASS, Input
 from aicad.core.directions import DIRECTIONS
+from aicad.core.surroundings import AIRY
 from aicad.core.units import N, Quantity, mm
 from aicad.kernel.evaluate import port_frame
 from aicad.kernel.faces import faces_of
 from aicad.kernel.lint_common import face_names
 from aicad.kernel.measure.base import placed_bodies, check_result
 from aicad.kits.flow import AirAnalysis, FlowAnalysis, WindAnalysis
+from aicad.kits.flow.air import flowing
+from aicad.kits.flow.case import Fluid
 from aicad.kits.flow.coupled import GROUND, RATIO, Bends, FlowPast, FluidSpace, Grid, HeatInside, Wind
 from aicad.kits.flow.kernel.region import DOWNWIND, UPWIND, OpenAir, fluid_mesh, open_mesh, reach, wetted
 from aicad.kits.flow.mesh_geometry import face_vectors
+from aicad.profile import surroundings
 from aicad.process import heat_capacity, material_of
 from aicad.strength.frame import usable_cores
 
@@ -56,6 +60,9 @@ def _around(declared, part, decl, kinds=AirAnalysis):
     return found[0]
 
 
+SQUEEZED = 0.3  # of the speed of sound: past it a fluid of one density is over 4% out
+
+
 def _across(node, decl) -> float:
     """How wide the parts of a `flow.wind` stand to it, mm: the side of a square as large as the box round them all."""
     low, high = reach(node)
@@ -68,19 +75,41 @@ def _open_air(node, decl) -> OpenAir:
                    *(width * n for n in ROOM))
 
 
-def _wind_grid(node, decl) -> Grid:
-    width = _across(node, decl)
-    return Grid.fitted(width, width / 25, decl.speed.value / 1000, decl.fluid)
+def _fluid(node, decl) -> Fluid:
+    """What goes past the parts of `decl`: its own `fluid`, or what the design stands in. A sim's temperature is the open wind's, and an inlet's
+    where that has none of its own."""
+    if decl.fluid is not None:
+        return decl.fluid
+    around = surroundings()
+    warm = decl.temperature
+    if warm is None or (isinstance(decl, WindAnalysis) and around.temperature is not None):
+        warm = around.celsius if AIRY in around.changes else 20.0
+    air, speed = around.air_past(_width(node, decl) / 1000, warm), decl.speed.value / 1000
+    if speed > SQUEEZED * air.sound:
+        raise AnalysisError(f"{decl.label}: {speed:.3g}m/s is {speed / air.sound:.2f} of the speed of sound there, over {SQUEEZED:g}, where the air "
+                            f"is squeezed: this solve takes it as it is", code="too-fast-to-solve", path=node.part.path)
+    return flowing(air, around.gas or around.where.name + "'s air" if around else "air")
+
+
+def _width(node, decl) -> float:
+    return _across(node, decl) if isinstance(decl, WindAnalysis) else decl.inlet.d.value
+
+
+def _grid(node, decl) -> Grid:
+    """The mesh of a decl that names none, for the fluid it is solved in."""
+    width, open_air = _width(node, decl), isinstance(decl, WindAnalysis)
+    return Grid.fitted(width if open_air else width / 8, width / 25, decl.speed.value / 1000, _fluid(node, decl))
 
 
 def _views(node, decl, backbone) -> tuple:
     """The names of the views `(space, bodies)` that `decl` (a `flow.past`, a `flow.wind`) is solved on, provided once each."""
     names, scope = [_below(node, p) for p in decl.around], _key(node.part)
+    grid = decl.grid or _grid(node, decl)
     if isinstance(decl, WindAnalysis):
-        room, grid = _open_air(node, decl), decl.grid or _wind_grid(node, decl)
+        room = _open_air(node, decl)
         where = repr(room)
     else:
-        room, grid = (decl.inlet, decl.outlet), decl.grid
+        room = decl.inlet, decl.outlet
         where = f"{decl.inlet.name}>{decl.outlet.name}"
     words = f"{node.part.path}:{where}:{','.join(sorted(p.path for p in decl.around))}:{grid!r}"
     parts = {_key(p): next(b for b, _ in placed_bodies(node) if b.part is p) for p in decl.around}
@@ -120,13 +149,17 @@ def _way(node, decl) -> np.ndarray:
 
 
 def _stream(node, decl, backbone) -> dict:
-    return dict(space=_views(node, decl, backbone)[0], scope=_key(node.part), fluid=decl.fluid,
+    return dict(space=_views(node, decl, backbone)[0], scope=_key(node.part), fluid=_fluid(node, decl),
                 speed=decl.speed.value / 1000, way=tuple(map(float, _way(node, decl))), turbulent=decl.turbulent,
                 turbulence=decl.turbulence, cores=min(MOST_CORES, usable_cores()), source=decl.source)
 
 
+def _warm(node, decl) -> float:
+    return _fluid(node, decl).reference if decl.temperature is None else decl.temperature
+
+
 def past_plugin(node, decl, profile, backbone) -> FlowPast:
-    return FlowPast(**_stream(node, decl, backbone), inlet=decl.inlet.name, outlet=decl.outlet.name, warm=decl.temperature,
+    return FlowPast(**_stream(node, decl, backbone), inlet=decl.inlet.name, outlet=decl.outlet.name, warm=_warm(node, decl),
                     walls=decl.walls, eddies=decl.eddies.value)
 
 
@@ -184,7 +217,7 @@ def _fastest(node, out) -> float:
 def measure_past(node, decl, call):
     out = solved(node, decl, call)
     parts = [f"{said} and {out['heat_in'].values[_key(p)].values.sum():.3g}W" for p, said in _pushed(node, decl, out)]
-    said = (f"{_comes_in(node, decl, decl.eddies.value)} and {decl.temperature:g}°C, {_fastest(node, out):.3g}m/s at its fastest; "
+    said = (f"{_comes_in(node, decl, decl.eddies.value)} and {_warm(node, decl):g}°C, {_fastest(node, out):.3g}m/s at its fastest; "
             f"{'; '.join(parts)}; {_how_sure(out, decl.around)}")
     return check_result(node, decl, PASS, said, inputs=tuple(out["load"].assumed))
 
@@ -219,7 +252,7 @@ def measure_drag(node, decl, call):
     drag, rub = (sum(float(np.dot(out[f].values[k], way)) for k in keys) for f in ("push", "rub"))
     bands = [out["push"].bands[k] for k in keys if k in out["push"].bands]
     off = sum(float(np.abs(way) @ np.subtract(high, low)) / 2 for low, high in bands)
-    one = stream.fluid.density * (stream.speed.value / 1000) ** 2 / 2 * 1e-6 * (decl.area.value if decl.area else 1.0)  # N at 1
+    one = _fluid(node, stream).density * (stream.speed.value / 1000) ** 2 / 2 * 1e-6 * (decl.area.value if decl.area else 1.0)  # N at 1
 
     def said_as(per: float) -> str:
         return f"{drag / per:.3g}" + (f" ({(drag - off) / per:.3g} to {(drag + off) / per:.3g})" if bands else "")

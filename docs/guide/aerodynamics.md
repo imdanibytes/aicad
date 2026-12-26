@@ -78,6 +78,8 @@ The check guards what it reads:
 - **It turns away:** larger fins, fins further back, or more weight in the nose.
 - **It is too fast** (`aero-too-fast`): past 0.3 of the speed of sound the air is squeezed, which these sums leave out.
 
+- **It flies somewhere else:** put it in a sim with `surroundings=`, a height, another gas or another planet ([A whole system](systems.md)). Where the air is so thin that the fins' sections are not known, the check says `aero-thin-air`.
+
 ## How far to trust it
 
 Nothing in the sums is fitted. Against wind tunnels, at 2 to 8 degrees:

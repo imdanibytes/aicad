@@ -97,6 +97,10 @@ class Declaration:
         None: any part of its checking assembly (a loop's members, read as it measures)."""
         return ()
 
+    # what it feels of the design's surroundings (`aicad.core.surroundings`: `AIRY`, `HEAVY`), read as it measures by
+    # `aicad.profile.surroundings`: measured again in a sim that changes them. An analysis says it for all that rests on it
+    surrounded_by: ClassVar[tuple] = ()
+
     # whether it reads every case of its assembly's sims at once (the swing between two phases, a life over them all):
     # measured once, not again in each (`aicad.analysis.cases`)
     across_cases: ClassVar[bool] = False

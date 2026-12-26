@@ -9,7 +9,8 @@ from aicad.kits.weld import tube_rules
 from aicad.core.graph import ModelError
 from aicad.kits import weld
 from aicad.kits.mech.stands import buckling
-from aicad.kits.weld.weld_frame import GRAVITY, _own_weight, tube_frame
+from aicad.core.surroundings import STANDARD_GRAVITY
+from aicad.kits.weld.weld_frame import _own_weight, tube_frame
 from aicad.profile import Profile, using
 
 S355 = Profile(process="none", material="steel_s355")
@@ -77,7 +78,7 @@ def test_own_weight_is_each_stretch_halved_onto_its_nodes():
         tf = tube_frame(a)
         shares = _own_weight(tf, 1.35, None)
     total = sum(_section(*RUN)[0] * 600 for _ in range(2)) + _section(*POST)[0] * H
-    assert sum(shares.values()) == pytest.approx(total * 7.85e-6 * GRAVITY * 1.35, rel=1e-9)
+    assert sum(shares.values()) == pytest.approx(total * 7.85e-6 * STANDARD_GRAVITY * 1.35, rel=1e-9)
 
 
 def test_weight_counts_in_a_case():
@@ -102,7 +103,7 @@ def test_deflection_and_frequency_of_a_cantilever():
     _, sag, freq = out
     assert sag.ok and sag.measured.dim == "length" and sag.measured.value > 0
     # the top run's own node at the tip carries the load: its downward motion is the sag
-    assert freq.measured.value == pytest.approx(math.sqrt(GRAVITY * 1000 / sag.measured.value) / (2 * math.pi),
+    assert freq.measured.value == pytest.approx(math.sqrt(STANDARD_GRAVITY * 1000 / sag.measured.value) / (2 * math.pi),
                                                 rel=1e-6)
     assert freq.ok and ">= 1Hz" in freq.expected
 

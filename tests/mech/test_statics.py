@@ -21,7 +21,7 @@ from aicad.errors import AicadError
 from aicad.core.units import N, rpm
 from aicad.kernel.mass import MassReader, mass_inertia
 from aicad.kits import mech
-from aicad.kits.mech.statics import G
+from aicad.core.surroundings import STANDARD_GRAVITY as G
 from aicad.kits.mech import DcMotor
 from aicad.profile import Profile
 from aicad.kits.structure.holds import Load

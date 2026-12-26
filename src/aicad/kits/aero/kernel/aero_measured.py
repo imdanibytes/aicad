@@ -13,9 +13,10 @@ from aicad.kernel.faces import bounds
 from aicad.kernel.mass import mass_and_centre
 from aicad.kernel.measure.base import check_result
 from aicad.kits.aero import FASTEST
-from aicad.kits.aero.air_state import air_at
 from aicad.kits.aero.steady_wind import RoundBody, Vane, pushed
 from aicad.kits.aero.wash import Wash
+from aicad.kits.aero.wing_sections import LEAST_REYNOLDS
+from aicad.profile import surroundings
 
 VANE_RATIO = (0.8, 1.1)  # a vane's push, measured over reckoned: tests/aero/test_benchmarks.py
 SIDES = 4  # the wind comes from, over half a turn: the other half is its mirror image, near enough
@@ -128,10 +129,15 @@ def measure_straight(node, decl, call):
     if not things:
         return result(FAIL, "no part below says what of it is in the air: give one a method in_air() that returns a list of aero.RoundBody and "
                             "aero.Vane, or use the wing kit's parts", code="aero-nothing")
-    air = air_at(decl.altitude, decl.celsius)
+    around, chords = surroundings(), [np.linalg.norm(np.subtract(t.trails, t.leads), axis=1).mean() / 1000 for _, t, _ in things if isinstance(t, Vane)]
+    air = around.air_past(min(chords, default=1.0))
     if decl.speed > FASTEST * air.sound:
         return result(FAIL, f"{decl.speed:.0f}m/s is {decl.speed / air.sound:.2f} of the speed of sound, over {FASTEST:g}, where these sums no "
                             f"longer hold", round(decl.speed / air.sound, 3), FASTEST, "aero-too-fast")
+    slowest = min(chords, default=math.inf) * decl.speed * air.density / air.viscosity
+    if slowest < LEAST_REYNOLDS:
+        return result(FAIL, f"not shown: at {decl.speed:g}m/s the air is too thin, or its smallest wing too small, for these sums: a Reynolds "
+                            f"number of {slowest:.0f}, under {LEAST_REYNOLDS}", round(slowest), LEAST_REYNOLDS, "aero-thin-air")
     grams, centre = mass_and_centre([node], call.profile)
     if centre is None:
         raise ModelError("aero.flies_straight: the assembly has no mass", code="bad-check-args", source=decl.source)
@@ -148,7 +154,7 @@ def measure_straight(node, decl, call):
     if silent:
         said += (f". Not in these sums, for they say nothing of the air: {', '.join(silent[:NAMED])}"
                  + (f" and {len(silent) - NAMED} more" if len(silent) > NAMED else ""))
-    inputs = (Input("air", f"{air.density:.3f}kg/m³", "derived", "the standard atmosphere"),
+    inputs = (Input("air", f"{air.density:.3f}kg/m³", "derived", around.said() or "the standard atmosphere"),
               Input("mass", f"{grams:.4g}g", "derived", "the parts' bodies and materials"),
               Input("a vane's push measured over reckoned", "{:g} to {:g}".format(*VANE_RATIO), "derived",
                     "a rocket with three sets of fins and nine wings on bodies, measured by NASA and NACA"))

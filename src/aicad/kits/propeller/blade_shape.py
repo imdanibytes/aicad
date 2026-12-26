@@ -14,7 +14,7 @@ import numpy as np
 from scipy.optimize import brentq
 
 from aicad.core.graph import ModelError
-from aicad.kits.aero.air_state import AirState
+from aicad.core.surroundings import AirState
 from aicad.kits.aero.wing_sections import AIR_ROUGH, AIR_SMOOTH, CAMBER, ZERO_LIFT, angle_for, mean_line, outline, polygon
 from aicad.kits.propeller.blade_air import blow, rings_of
 from aicad.kits.propeller.blade_width import works

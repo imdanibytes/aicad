@@ -78,7 +78,7 @@ With no printer named, the part is sliced for a plain printer of `[fdm]`'s or `[
 
 ### A resin printer PrusaSlicer does not know
 
-Most resin printers read a form of their own that PrusaSlicer can't write, such as the encrypted `.ctb` of Elegoo's Saturn 2. [UVtools](https://github.com/sn4k3/UVtools), another separate program, can: with `UVtoolsCmd` on the PATH, aicad has it turn the checked slice into that form, turns the result back, and refuses it unless every layer's picture and the exposure are the ones sliced. The printer's notes name the form, as they do in the printer profiles UVtools brings, so a configuration set up from one of those works as it is. By hand, for the Saturn 2:
+Most resin printers read a form of their own that PrusaSlicer can't write, such as the encrypted `.ctb` of Elegoo's Saturn 2. [UVtools](https://github.com/sn4k3/UVtools), another separate program, can: with `UVtoolsCmd` on the PATH, aicad has it turn the checked slice into that form, turns the result back, and refuses it unless every layer's picture and the exposure are the ones sliced. The preview the printer shows is drawn from those layers: the print on its plate, supports and all. The printer's notes name the form, as they do in the printer profiles UVtools brings, so a configuration set up from one of those works as it is. By hand, for the Saturn 2:
 
 ```ini saturn2.ini
 printer_technology = SLA

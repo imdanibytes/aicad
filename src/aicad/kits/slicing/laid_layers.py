@@ -235,7 +235,7 @@ def picture_layers(read: PictureRead, grid: CellGrid, shift: tuple, tally: list)
     pitch = read.pixel[::-1] if read.upright else read.pixel
     i, j = np.floor(x / pitch[0]).astype(int), np.floor(y / pitch[1]).astype(int)
     dot = read.pixel[0] * read.pixel[1] / 255
-    for k, (box, cured, at_edge) in enumerate(_pictures(read)):
+    for k, (box, cured, at_edge) in enumerate(lit_pictures(read)):
         left, upper, tall, long = *box, *cured.shape
         tally.append((float(cured.sum(dtype=np.int64)) * dot, at_edge))
         column, row = i - left, j - upper
@@ -244,8 +244,9 @@ def picture_layers(read: PictureRead, grid: CellGrid, shift: tuple, tally: list)
         yield LaidLayer(k * read.layer, (k + 1) * read.layer, seen.T if read.upright else seen, None)
 
 
-def _pictures(read: PictureRead):
-    """Each picture's lit part, `((its left, its top), its dots, whether it runs to the screen's edge)`: a screen has millions, and a part lights few."""
+def lit_pictures(read: PictureRead, only=None):
+    """Each picture's lit part, `((its left, its top), its dots, whether it runs to the screen's edge)`: a screen has millions, and a part lights few.
+    `only`: the numbers of those wanted."""
     def lit(data: bytes) -> tuple:
         picture = Image.open(io.BytesIO(data))
         picture = picture if picture.mode == "L" else picture.convert("L")
@@ -254,7 +255,7 @@ def _pictures(read: PictureRead):
         at_edge = found is not None and (0 in found[:2] or found[2] == picture.width or found[3] == picture.height)
         return box[:2], np.asarray(picture.crop(box)), at_edge
     with zipfile.ZipFile(io.BytesIO(read.archive)) as archive, ThreadPoolExecutor(max_workers=4) as pool:
-        for some in batched(read.names, 32):
+        for some in batched(read.names if only is None else [read.names[k] for k in only], 32):
             yield from pool.map(lit, [archive.read(n) for n in some])
 
 
@@ -266,9 +267,9 @@ def pictures_apart(one: PictureRead, other: PictureRead) -> int:
         for whole, ((x, y), cured, _) in zip(both, (a, b)):
             whole[y - upper:y - upper + cured.shape[0], x - left:x - left + cured.shape[1]] = cured
         return np.abs(both[0] - both[1]).max() <= 1
-    alike = sum(same(a, b) for a, b in zip(_pictures(one), _pictures(other)))
+    alike = sum(same(a, b) for a, b in zip(lit_pictures(one), lit_pictures(other)))
     return max(len(one.names), len(other.names)) - alike
 
 
-__all__ = ["BeadLines", "CellGrid", "GcodeRead", "LaidLayer", "PictureRead", "bead_layers", "picture_layers", "pictures_apart", "read_gcode",
-           "read_pictures", "seconds_of"]
+__all__ = ["BeadLines", "CellGrid", "GcodeRead", "LaidLayer", "PictureRead", "bead_layers", "lit_pictures", "picture_layers", "pictures_apart",
+           "read_gcode", "read_pictures", "seconds_of"]

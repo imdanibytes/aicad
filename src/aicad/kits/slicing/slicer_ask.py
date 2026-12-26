@@ -15,6 +15,7 @@ import numpy as np
 from aicad.analysis.program import Answer, Program, ProgramError, ProgramRun, Settled
 from aicad.kits.slicing.laid_layers import CellGrid, bead_layers, picture_layers, pictures_apart, read_gcode, read_pictures
 from aicad.kits.slicing.laid_reading import LaidFound, PrintRules, read_laid
+from aicad.kits.slicing.print_view import with_views
 from aicad.kits.slicing.printer_profiles import PrinterConfig
 
 PRUSASLICER = Program(
@@ -220,7 +221,7 @@ def printer_file(ask: SliceAsk, part: SlicedPart, timeout: float = 1800.0) -> tu
         if ask.config.keys.get("display_orientation") != "landscape":  # UVtools turns those stored on their side, which no picture tells
             raise ProgramError("UVtools' pictures can be held against the slice only where the printer's configuration says "
                                "display_orientation = landscape")
-        return UVTOOLS.ask(lambda run: _formed(run, part.data, named[1].lower()), timeout=timeout).value
+        return UVTOOLS.ask(lambda run: _formed(run, part.data, named[1].lower(), ask.size), timeout=timeout).value
     if not ask.resin or form == "SL1":
         return part.data, part.suffix, True
 
@@ -230,15 +231,18 @@ def printer_file(ask: SliceAsk, part: SlicedPart, timeout: float = 1800.0) -> tu
     return PRUSASLICER.ask(work, timeout=timeout).value
 
 
-def _formed(run: ProgramRun, data: bytes, form: str) -> Answer:
-    """The SL1 file `data` in another `form`, "encrypted.ctb", turned back into an SL1 and held against the first."""
-    (run.folder / "sliced.sl1").write_bytes(data)
+def _formed(run: ProgramRun, data: bytes, form: str, size) -> Answer:
+    """The SL1 file `data` in another `form`, "encrypted.ctb", with a picture of the print (its part `size`, mm) on the plate for the
+    printer to show, turned back into an SL1 and held against the first."""
+    ours = read_pictures(data)
+    says = f"part {' x '.join(f'{v:.0f}' for v in size)} mm, lines 10 mm apart"
+    (run.folder / "sliced.sl1").write_bytes(with_views(data, ours, says))
     made, back = run.folder / f"sliced.{form}", run.folder / "back.sl1"
     for args in (("sliced.sl1", "auto", made.name), (made.name, "sl1", back.name)):
         said = run.do("UVtoolsCmd", "--no-progress", "convert", *args)
         if not (run.folder / args[2]).is_file():
             raise ProgramError(f"UVtools wrote no {args[2].split('.', 1)[1]}: {said.strip()[-300:]}")
-    ours, theirs = read_pictures(data), read_pictures(back.read_bytes())
+    theirs = read_pictures(back.read_bytes())
     signs = (Settled("layers whose picture is not the one sliced:", float(pictures_apart(ours, theirs)), 0.0),
              Settled("s of exposure lost:", max(abs(a - b) for a, b in zip(ours.exposure, theirs.exposure)), 1e-3))
     return Answer((made.read_bytes(), form.rsplit(".", 1)[-1], True), signs)

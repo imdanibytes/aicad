@@ -69,7 +69,7 @@ def _figures(node, decl, asked, case, said) -> tuple:
     first, was, pairs, why = None, None, (), ""
     for share in SHARES:
         try:
-            now = _on_a_mesh(asked, share, count + SPARE if count > 1 else count, case, first is None)
+            now = _on_a_mesh(asked, share, count + SPARE if count > 1 else count, case, ends=first is None)
         except (MeshRefused, NotSolved) as err:
             was, pairs, why = None, (), f"not solved: {err}"  # one too coarse to stand is no answer, nor a neighbour of the next
             continue

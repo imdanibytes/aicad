@@ -206,6 +206,10 @@ frame of the assembly (`train.place(poses)`); and `mech.parallel_key(d)` is DIN 
     yield from mech.ShaftLoads.of(self, self.input, train=self.train(), ratings=[R1],
                              bearings=[self.bearing_a, self.bearing_b]).checks()
 
+Power lost: `mech.MeshLoss(mesh, torque=, speed=, width=, oil=, oil_temp=)` is a spur pair's from its load, speed and
+oil (sliding, rolling, windage; `power`, `least` to `most`, `efficiency`), `mech.BearingLoss(kind, ...)` a rolling
+bearing's, and `mech.PlanetaryLoss(sun_planet, planet_ring, planets=, ...)` a whole stage's with its ring held.
+
 Planar linkages (the folding chair): `mech.Linkage(ground, pins, drive=, range=, at=, normal=)` joins links (parts
 or sub-assemblies at any depth below the assembly whose build() makes it, built at drive 0 in their own frames; a
 nested one placed by its own sub-assembly where the solve stands it, from the parent's param (a slider-crank's rod and
@@ -338,6 +342,7 @@ from aicad.kits.mech.mesh import Mesh, planar_motion
 from aicad.kits.mech.parts import Rack, RackPiece, RingGear, SpurGear, Worm, WormWheel
 from aicad.kits.mech.planetary import MODULES, Options, Planetary, Rejected
 from aicad.kits.mech.rack import RackSpec
+from aicad.kits.mech.gear_loss import BearingLoss, MeshLoss, PlanetaryLoss
 from aicad.kits.mech.rating import (GEAR_MATERIALS, PARALLEL_KEYS, GearMaterial, Key, ParallelKey, Rating,
                                      ShaftLoads, key_checks, parallel_key)
 from aicad.kits.mech.shaft_strength import SHAFT_STEELS, ShaftSteel
@@ -364,7 +369,7 @@ from aicad.kits.mech.worm import WormPair, WormSpec
 
 __all__ = ["Cam", "CamDrive", "CamError", "CamFollower", "Camshaft", "CamshaftSpec", "LiftCurve", "Lobe", "BalanceOk", "DrivesAny", "FanLaw", "balance_ok", "Catch", "Folds", "folds_ok", "catches_ok", "transmission_ok", "Along", "Avoid", "FourBar", "Synthesis", "synthesise", "CoilSpring", "CompressionSpring", "SpringError", "OILS", "BearingShell", "EndFloat", "Film", "Oil",
            "PlainBearing", "PlainBearingError", "BearingShellSpec", "OilHolesOk", "oil_holes_ok", "tang_notch", "side_flow", "ThrustSpec", "ThrustWasher", "ExtensionSpec", "ExtensionSpring", "SpringBetween", "SpringsOk", "springs_ok", "BallScrewPair", "Belt", "BeltError", "Follower", "GEAR_MATERIALS", "GearError", "GearMaterial",
-           "GearSpec", "IdlerStack", "Key", "PARALLEL_KEYS", "ParallelKey", "Rating", "SHAFT_STEELS", "ShaftLoads", "ShaftSteel",
+           "BearingLoss", "GearSpec", "IdlerStack", "MeshLoss", "PlanetaryLoss", "Key", "PARALLEL_KEYS", "ParallelKey", "Rating", "SHAFT_STEELS", "ShaftLoads", "ShaftSteel",
            "key_checks",
            "parallel_key", "LeadScrewPair", "Linkage", "LinkageError", "MODULES", "Mesh", "Options", "LinkPin", "LinkSlide", "Planetary", "Push", "Rack", "RackPiece", "RackSpec",
            "Rejected", "RingGear", "Sling", "Slide", "SliderCrank", "slider_crank",

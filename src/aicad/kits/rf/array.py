@@ -70,6 +70,18 @@ class Taper:
         return f"Chebyshev {self.sll:g} dB"
 
 
+@dataclass(frozen=True)
+class TaperRange:
+    """A taper known only to lie between two: `likely`, and the `ends`, each solved."""
+
+    likely: Taper
+    ends: tuple
+
+    @property
+    def text(self) -> str:
+        return f"{self.likely.text} (from {self.ends[0].text} to {self.ends[1].text})"
+
+
 def taylor_weights(n: int, sll: float, nbar: int) -> np.ndarray:
     """Taylor's one-parameter n̄ line source sampled at `n` elements (Taylor 1955; Mailloux, Phased Array Antenna
     Handbook §3.1): A = arccosh(10^(−sll/20))/π, σ² = n̄²/(A² + (n̄ − ½)²), the coefficients F_m for m < n̄, the

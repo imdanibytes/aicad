@@ -116,6 +116,19 @@ def test_sharp_edges_that_pass_over_each_other_are_seen():
         assert edges_cross(mesh, edges, boxes(shift)[1], way, 0.1) == cross, shift
 
 
+def test_a_cut_that_the_whole_is_alike_across_has_no_edge():
+    mesh, _ = boxes((0, 0, 0))
+    y = mesh.points[:, 1]
+    block = np.isin(np.arange(len(y)), mesh.tets[mesh.body == 0])
+    stopped = np.zeros((len(y), 3), bool)
+    stopped[block & ((y == 0) | (y == 10)), 1] = True  # the block is a slice, cut at both its ends
+    ends = mesh.points[sharp_edges(mesh, stopped)[:, :2]]
+    assert np.linalg.norm(ends[:, 1] - ends[:, 0], axis=1).sum() == pytest.approx(4 * 10 + 4 * (5 + 6 + 1.5))
+    stopped[block & (y == 0)] = True  # one end held fast: nothing goes on past it
+    ends = mesh.points[sharp_edges(mesh, stopped)[:, :2]]
+    assert np.linalg.norm(ends[:, 1] - ends[:, 0], axis=1).sum() == pytest.approx(4 * 10 + 2 * (10 + 4) + 4 * (5 + 6 + 1.5))
+
+
 def test_a_rounding_one_element_wide_is_not_sharp():
     block = box((0, 0, 0), (10, 4, 4))
     rounding = BRepFilletAPI_MakeFillet(block)

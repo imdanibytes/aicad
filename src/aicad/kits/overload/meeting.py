@@ -16,6 +16,7 @@ from aicad.kits.solid.joints import NEAREST, nearest_on
 
 INSIDE = 0.05  # of an element's height: how deep in it a point is to be to count, past what its straight sides leave out
 SHARP = np.cos(np.radians(30))  # between the outward ways of an edge's two faces: under it, nothing slides off it smoothly
+SQUARE = np.sin(np.radians(15))  # and at a cut: two faces within half of that of square go smoothly on into their own likeness
 ALONG = 0.9  # the cosine between an edge and the way it goes: over it, it slides along itself and passes over nothing
 
 
@@ -101,8 +102,10 @@ def passed_in(mesh, moved: np.ndarray) -> float:
     return deepest
 
 
-def sharp_edges(mesh) -> np.ndarray:
-    """The nodes (k, 3) of each side of a triangle that lies on a sharp outer edge of a body: its ends, then its middle."""
+def sharp_edges(mesh, stopped: np.ndarray | None = None) -> np.ndarray:
+    """The nodes (k, 3) of each side of a triangle that lies on a sharp outer edge of a body: its ends, then its middle. Where a
+    body is cut at a plane it is alike across, whose nodes `stopped` (n, 3) keeps on it, a face that meets the cut squarely
+    goes on past it, and has no edge there."""
     turns = [np.roll((0, 1, 2), -i).tolist() + np.roll((3, 4, 5), -i).tolist() for i in range(3)]  # each side first in its turn
     a, b, c, ab, bc, ca = np.moveaxis(mesh.points[np.concatenate([mesh.tris[:, on] for on in turns])], 1, 0)
     out = np.cross(b - a, 2 * (bc + ca - ab) - a - c)  # at the middle of the side, of the triangle as curved as it is
@@ -113,6 +116,10 @@ def sharp_edges(mesh) -> np.ndarray:
     order = np.argsort(sides[:, 2], kind="stable")  # a middle is of two triangles, one on each side of it
     a, b = order[::2], order[1::2]
     sharp = (np.einsum("ki,ki->k", out[a], out[b]) < SHARP) & (np.einsum("ki,ki->k", out[a], middle[b] - middle[a]) < 0)
+    if stopped is not None:
+        on = stopped[mesh.tris].all(axis=1)  # which of x, y and z each triangle may not leave: a held one, none of them
+        cut = ((np.abs(out[:len(on)]) > SHARP) & on).any(axis=1) & ~on.all(axis=1)
+        sharp &= (cut[of[a]] == cut[of[b]]) | (np.abs(np.einsum("ki,ki->k", out[a], out[b])) > SQUARE)
     return sides[a][sharp & (mesh.tri_face[of[a]] != mesh.tri_face[of[b]])]
 
 

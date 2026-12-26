@@ -101,7 +101,7 @@ def read_push(case, way: np.ndarray, got: Followed, bears=None) -> PushFigures:
             peak, at = force[i] - b * b / (4 * a), gone[i] - b / (2 * a)
     if peak is None:
         peak, at = force[i], gone[i]
-    edges = sharp_edges(case.mesh) if len(case.stuff) > 1 else None
+    edges = sharp_edges(case.mesh, case.fast) if len(case.stuff) > 1 else None
     used, corner, where, doubt, broke, last = 0.0, 0.0, "", None, False, 0.0
     for shape in got.shapes:
         bare = 0.0
@@ -126,7 +126,7 @@ class PushSolve:
     asked: str
     source: str | None = None
     name: ClassVar[str] = "overload.push"
-    version: ClassVar[int] = 3
+    version: ClassVar[int] = 4
     reads: ClassVar[tuple] = ()
     writes: ClassVar[tuple] = WRITES
     program: ClassVar = CALCULIX

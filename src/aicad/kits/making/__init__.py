@@ -9,18 +9,19 @@
 The design states the blank, the setups, the tools with their holders, and what holds the part. aicad carries the
 route out on the part's body, each tool cutting only what it reaches with its shank and holder clear of the part, the
 stock left so far and the clamps, and the next setup starting from what the last one left. `aicad help making` has the
-checks. It writes no toolpaths: the shop's CAM does that."""
+checks. The toolpaths are the shop's CAM's, or `aicad.kits.toolpath`'s, which
+has FreeCAD write G-code for a route and checks it."""
 from aicad.analysis.facets import Reader
 from aicad.kit import Kit, register
-from aicad.kits.making.route import (AsFormed, Route, RouteTool, SawnBlock, Setup, Straps, Vise, as_formed, block, mill,
-                                     route, setup, straps, tap, twist_drill, vise)
+from aicad.kits.making.route import (AsFormed, ScrewedDown, Route, RouteTool, SawnBlock, Setup, Straps, Vise, as_formed, block, bolted,
+                                     mill, route, setup, straps, tap, twist_drill, vise)
 from aicad.kits.making.route_ok import FacesMade, SetupHolds, SetupStiff, Welded, route_ok
 from aicad.kits.making.welding import AsWelded, FilletWeld, Torch, Welding, WeldStep, as_welded, fillet, torch, weld_step
 from aicad.kits.making.welding import welding as welding
 
-__all__ = ["AsFormed", "AsWelded", "FacesMade", "FilletWeld", "Route", "RouteTool", "SawnBlock", "Setup", "SetupHolds",
+__all__ = ["AsFormed", "AsWelded", "ScrewedDown", "FacesMade", "FilletWeld", "Route", "RouteTool", "SawnBlock", "Setup", "SetupHolds",
            "SetupStiff", "Straps", "Torch", "Vise", "WeldStep", "Welded", "Welding", "as_formed", "as_welded", "block",
-           "fillet", "mill", "route", "route_ok", "setup", "straps", "tap", "torch", "twist_drill", "vise", "weld_step",
+           "bolted", "fillet", "mill", "route", "route_ok", "setup", "straps", "tap", "torch", "twist_drill", "vise", "weld_step",
            "welding"]
 
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/making.kit`

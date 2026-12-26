@@ -63,7 +63,7 @@ class Workpiece:
     """`node` (a part, or an assembly welded into one) as a route reads it."""
 
     def __init__(self, node, profile):
-        self.node = node
+        self.node, self.profile = node, profile
         joined = node.part.kind == "assembly"
         self.bodies, self.faces, tris, on = [], [], [], []
         for n in _solid_nodes(node):

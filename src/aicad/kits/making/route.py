@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 
 from aicad.core.directions import direction, direction_name
 from aicad.core.graph import Feature, FeatureInstance, ModelError, Ref
+from aicad.core.part import Port
 from aicad.core.units import Quantity, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.making.removal import Cutter
@@ -41,10 +42,11 @@ def _way(value, what: str, source) -> tuple:
 
 
 def _faces(value, what: str, source) -> tuple:
-    out = value if isinstance(value, (tuple, list)) else (value,)
+    out = tuple(f.ref if isinstance(f, Port) and isinstance(f.ref, Ref) else f
+                for f in (value if isinstance(value, (tuple, list)) else (value,)))
     if not out or not all(isinstance(f, Ref) for f in out):
         raise _bad(f"{what} is a face of the part, or a tuple of them (self.base.bottom), got {value_text(value)}", source)
-    return tuple(out)
+    return out
 
 
 # --- the blank ------------------------------------------------------------------------------------------------------
@@ -196,6 +198,22 @@ class Straps:
     source: str | None = field(default=None, compare=False)
 
 
+@dataclass(frozen=True)
+class ScrewedDown:
+    """The part on a plate, held down by a screw through it (`making.bolted`): `at`, where each washer sits on it, `washer`
+    the washers' diameter, `head` how high screw and washer stand over it, `seat` the diameter of what it stands on there."""
+
+    rest: tuple
+    at: tuple
+    washer: float
+    head: float
+    seat: float
+    raised: float
+    force: float
+    friction: float
+    source: str | None = field(default=None, compare=False)
+
+
 def vise(fixed: Ref, moving: Ref, *, rest, width, grip, force, friction: float, height=50 * mm, thick=25 * mm) -> Vise:
     """`making.vise(self.a, self.b, rest=self.base.bottom, width=150*mm, grip=20*mm, force=15*kN, friction=0.15)`: the
     part between a fixed jaw on face `fixed` and a moving one on `moving`, standing on `rest`. The jaws are `width` wide,
@@ -219,12 +237,7 @@ def straps(*at, rest, away, force, friction: float, width=30 * mm, thick=16 * mm
     part's own axes, on its surface) and leading off `away`, `width` wide, `thick` thick and `length` long. `raised`: how far parallels hold it off the
     plate, the room a drill needs to come through."""
     source = caller_source()
-    spots = []
-    for p in at:
-        if not (isinstance(p, tuple) and len(p) == 3 and all(isinstance(c, Quantity) for c in p)):
-            raise _bad(f"straps take the points they press on, (x, y, z) lengths in the part's axes, got {value_text(p)}",
-                       source)
-        spots.append(tuple(float(require(c, "length", "straps point", source).value) for c in p))
+    spots = _spots(at, "straps", source)
     ways = away if isinstance(away, (tuple, list)) and not (away and isinstance(away[0], (int, float))) else (away,)
     ways = tuple(_way(w, "straps away", source) for w in ways)
     if len(spots) < 2 or len(ways) != len(spots):
@@ -233,6 +246,32 @@ def straps(*at, rest, away, force, friction: float, width=30 * mm, thick=16 * mm
                   _length(thick, "straps thick", source), _length(length, "straps length", source),
                   _length(raised, "straps raised", source, zero=True),
                   _force(force, "straps force", source), _mu(friction, "straps", source), source)
+
+
+def bolted(*at, rest, washer, force, friction: float, head=10 * mm, seat=None, raised=0 * mm) -> ScrewedDown:
+    """`making.bolted((0*mm, 0*mm, 10*mm), rest=self.bottom, washer=24*mm, seat=40*mm, raised=10*mm, force=10*kN,
+    friction=0.15)`: the part clamped to a plate by a screw through a hole it has by then, its washer on the part at
+    each point of `at` (the hole's middle, in the part's own axes, on its surface). It leaves the outside free all the way
+    round: how a gear or a disc is held. `force` is each screw's, `head` how high screw and washer stand over the part. It
+    stands on `rest`, `raised` off the plate on a spacer `seat` across under each washer (unless said, on all of `rest`)."""
+    source = caller_source()
+    spots = _spots(at, "bolted", source)
+    if not spots:
+        raise _bad("bolted takes the point each screw's washer presses on, one or more", source)
+    return ScrewedDown(_faces(rest, "bolted rest", source), tuple(spots), _length(washer, "bolted washer", source),
+                  _length(head, "bolted head", source), math.inf if seat is None else _length(seat, "bolted seat", source),
+                  _length(raised, "bolted raised", source, zero=True), _force(force, "bolted force", source),
+                  _mu(friction, "bolted", source), source)
+
+
+def _spots(at, what: str, source) -> list:
+    out = []
+    for p in at:
+        if not (isinstance(p, tuple) and len(p) == 3 and all(isinstance(c, Quantity) for c in p)):
+            raise _bad(f"{what} take the points they press on, (x, y, z) lengths in the part's axes, got {value_text(p)}",
+                       source)
+        out.append(tuple(float(require(c, "length", f"{what} point", source).value) for c in p))
+    return out
 
 
 def _mu(value, what: str, source) -> float:
@@ -278,8 +317,8 @@ def setup(name: str, *, up, hold, tools, gives=None, makes=None) -> Setup:
     tool may move apart under the cut, a length (None: not checked). `makes`: the faces and features this setup is there
     to make, so its tools leave the rest of the stock alone (None: they cut all they reach)."""
     source = caller_source()
-    if not isinstance(hold, (Vise, Straps)):
-        raise _bad(f"setup {name!r} hold= is making.vise(...) or making.straps(...), got {value_text(hold)}", source)
+    if not isinstance(hold, (Vise, Straps, ScrewedDown)):
+        raise _bad(f"setup {name!r} hold= is making.vise(...), making.straps(...) or making.bolted(...), got {value_text(hold)}", source)
     tools = tuple(tools) if isinstance(tools, (tuple, list)) else (tools,)
     if not tools or not all(isinstance(t, RouteTool) for t in tools):
         raise _bad(f"setup {name!r} tools= is one or more of making.mill, making.twist_drill and making.tap", source)

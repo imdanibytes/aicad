@@ -1,0 +1,4 @@
+# A gear milled on an ordinary three-axis machine: its route, and the G-code for it, checked by cutting it in simulation.
+[project]
+process = "cnc"
+material = "aluminium_6061"

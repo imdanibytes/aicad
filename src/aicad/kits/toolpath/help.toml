@@ -1,0 +1,9 @@
+# aicad kit help (aicad.help.kit_files): what aicad help, aicad help <name>, --find and the MCP resources read of this kit
+format = 1
+prefix = "toolpath"
+
+[[topic]]
+name = "toolpath"
+page = "aicad.kits.toolpath.toolpath_help:toolpath_text"
+summary = "G-code for a part's route, written by FreeCAD and cut in simulation: toolpath.gcode_ok, aicad export --format gcode"
+resource = "G-code: a route's tools and speeds, FreeCAD's files, how they are read back and simulated, limits (the text of aicad help toolpath)"

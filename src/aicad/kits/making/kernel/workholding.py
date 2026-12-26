@@ -5,7 +5,7 @@ import math
 import numpy as np
 
 from aicad.kits.making.clamping import PressPoint
-from aicad.kits.making.route import SawnBlock, Vise
+from aicad.kits.making.route import ScrewedDown, SawnBlock, Vise
 
 WAYS = 8  # a contact patch is read at its furthest points in this many directions
 FLAT = 0.999  # a face this near square to the spindle is
@@ -66,12 +66,18 @@ def hold_of(run, k: int, stage) -> None:
         stage.wrong.append(f"the part reaches {floor - lowest:.1f}mm below the face it is said to stand on")
         floor = lowest
     patch = cubes[cubes[:, 2] <= floor + 1.5 * h]
+    if isinstance(hold, ScrewedDown):
+        patch = patch[_near(patch, hold, turn, hold.seat / 2)]
+        if not len(patch):
+            stage.wrong.append("there is nothing of the part over its seat")
     if len(patch):
         stage.patches.append((patch @ turn, False))
         for p in _corners(patch, np.eye(3)[0], np.eye(3)[1]):
             stage.contacts.append(PressPoint(tuple(np.array([p[0], p[1], floor]) @ turn), tuple(up), hold.friction))
     if isinstance(hold, Vise):
         _vise(run, k, stage, hold, cubes, floor)
+    elif isinstance(hold, ScrewedDown):
+        _bolted(run, stage, hold, cubes, floor)
     else:
         _straps(run, stage, hold, cubes, floor)
 
@@ -146,6 +152,42 @@ def _straps(run, stage, hold, cubes, floor) -> None:
         near = cubes[(np.abs(cubes[:, 2] - p[2]) <= 1.5 * h) & (np.hypot(*(cubes[:, :2] - p[:2]).T) <= foot)]
         stage.patches.append((near @ turn if len(near) else (p @ turn)[None], True))
         stage.clamps[f"strap {i + 1}"] = hold.force
+
+
+def _near(points, hold, turn, r: float) -> np.ndarray:
+    """Which of `points` are within `r` of a screw's axis."""
+    on = np.zeros(len(points), bool)
+    for at in hold.at:
+        on |= np.hypot(*(points[:, :2] - (turn @ np.asarray(at, float))[:2]).T) <= r
+    return on
+
+
+def _bolted(run, stage, hold, cubes, floor) -> None:
+    turn, grid, h = stage.turn, stage.grid, run.h
+    np.maximum(stage.fixed, floor - hold.raised, out=stage.fixed)
+    x, y = (o + np.arange(n) * h for o, n in ((grid.x0, grid.nx), (grid.y0, grid.ny)))
+    for i, at in enumerate(hold.at):
+        p, name = turn @ np.asarray(at, float), f"screw {i + 1}"
+        off = np.hypot(x[None, :] - p[0], y[:, None] - p[1])
+        under = off <= hold.washer / 2 + h / 2
+        if not (stage.start[off <= h] < floor).all():
+            stage.wrong.append(f"{name} has no hole through the part at its point yet")
+        top = float(stage.start[under].max(initial=-math.inf))
+        near = cubes[(np.abs(cubes[:, 2] - p[2]) <= 1.5 * h) & (np.hypot(*(cubes[:, :2] - p[:2]).T) <= hold.washer / 2)]
+        if not len(near):
+            stage.wrong.append(f"{name}'s washer presses on nothing at its point")
+            continue
+        if top > p[2] + 2 * h:
+            stage.wrong.append(f"{name}'s washer meets something {top - p[2]:.1f}mm proud of its point first")
+            continue
+        stage.fixed[under] = np.maximum(stage.fixed[under], p[2] + hold.head)
+        if hold.raised:
+            seat = off <= min(hold.seat / 2, 1e6) + h / 2
+            stage.fixed[seat] = np.maximum(stage.fixed[seat], floor)
+        for c in _corners(near, np.eye(3)[0], np.eye(3)[1]):
+            stage.contacts.append(PressPoint(tuple(np.array([c[0], c[1], p[2]]) @ turn), tuple(-turn[2]), hold.friction, name))
+        stage.patches.append((near @ turn, True))
+        stage.clamps[name] = hold.force
 
 
 def _proud(run) -> float:

@@ -35,6 +35,7 @@
   "solid": 1,
   "structure": 2,
   "thermal": 0,
+  "toolpath": 0,
   "vibration": 0,
   "weld": 1,
   "wing": 0,

@@ -78,7 +78,7 @@ def test_the_cam_index_names_each_made_parts_files(pack):
     assert "drawings/P01-plate.dxf" in plate["2d"] and plate["setups"]
     assert any(r["model"].endswith(".stl") for r in rows)
     text = (out / "cam.md").read_text()
-    assert "aicad writes no toolpaths" in text and "`cam.md`" in (out / "README.md").read_text()
+    assert "It holds no toolpaths" in text and "`cam.md`" in (out / "README.md").read_text()
 
 
 def test_the_bom_has_every_kind_and_every_row_a_source(pack):

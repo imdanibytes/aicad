@@ -3,7 +3,7 @@
 TEXT = """making: whether a part can really be made (from aicad.kits import making)
 
 The design states how it is made: what it starts from, each setup, its tools with their holders, and what holds the
-part. aicad carries that out on the part's body and checks it. It writes no toolpaths: the shop's CAM does.
+part. aicad carries that out on the part's body and checks it. G-code for a route: aicad help toolpath.
 
     def checks(self):
         yield from making.route_ok(self, making.route(
@@ -24,7 +24,8 @@ Tools (d, flute, out: how far it stands from its holder; holder: its steps from 
   making.mill(...)  corner=: its end's radius    making.twist_drill(...)  a drill, reamer or boring head of its size
   making.tap(...)
 
-What holds it: making.vise(fixed, moving, rest=, ...), making.straps(point, ..., rest=, away=, ...).
+What holds it: making.vise(fixed, moving, rest=, ...), making.straps(point, ..., rest=, away=, ...),
+  making.bolted(point, ..., rest=, washer=, seat=, ...): a screw through a hole it has by then, its outside left free (a gear).
 
 Welding: making.welding(making.torch("MIG torch"), making.weld_step("cheeks", adds=(...), seams=(
   making.fillet(self.left.plate.right, self.foot.plate.top, leg=6*mm), ...)), ...), in order.

@@ -468,11 +468,11 @@ What `Program.ask` settles, so that no kit has to:
 - **No settled answer.** `program-unsettled`, and never a pass: it ran out of time, it said so itself (`unsettled`), a number it gave is not finite, or the evidence does not hold. An `Answer` without a `Settled` is refused, so a kit has to say what shows that the program was done.
 - **Which version ran.** It is in the check's record (`answer.inputs`). A version not in `tried`, those the kit's benchmarks were run on, is marked as assumed to answer alike.
 
-The best evidence is worked out apart from the program. The overload kit adds up what holds the part and compares that with the loads the design put on it, so a load that reached a wrong face is caught even though CalculiX was content. The circuit kit adds up the currents at every junction and holds each component to its own law.
+The best evidence is worked out apart from the program. The overload kit adds up what holds the part and compares that with the loads the design put on it, so a load that reached a wrong face is caught even though CalculiX was content. The circuit kit adds up the currents at every junction and holds each component to its own law. The toolpath kit reads FreeCAD's G-code back as the machine would and cuts the blank with it, on none of FreeCAD's own geometry.
 
 An analysis plugin that asks a program names it, `program = OPTICS`, beside its `reads` and `writes`. Every facet it writes then carries the program and its version, and an answer kept from one version is not replayed for another.
 
-Test the kit twice. Stand in for the program with a hand formula, so its checks are tested on a machine without it, and hold the program itself to published answers in a test that is skipped where it is missing (`tests/overload/` and `tests/circuit/` do both).
+Test the kit twice. Stand in for the program with a hand formula, so its checks are tested on a machine without it, and hold the program itself to published answers in a test that is skipped where it is missing (`tests/overload/`, `tests/circuit/` and `tests/toolpath/` do both).
 
 ## Testing a kit
 

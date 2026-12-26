@@ -185,7 +185,7 @@ def test_fab_export_forces_heavy(tmp_path):
     ('[tasks.t]\noverrides = { x = true }\n', "tasks.t.overrides", "expected a table of params"),
     ('[tasks.t]\ndescription = 3\n', "tasks.t.description", "expected a string"),
     ('[tasks.t]\ntarget = ""\n', "tasks.t.target", "expected a string like target"),
-    ('[tasks.t]\nexport = "gcode"\n', "tasks.t.export", "unknown export format 'gcode' (formats: stl, 3mf, step"),
+    ('[tasks.t]\nexport = "amf"\n', "tasks.t.export", "unknown export format 'amf' (formats: stl, 3mf, step"),
     ('[tasks.Release]\nlevel = "fast"\n', "tasks.Release", "a task's name is lower-case letters"),
     ('[tasks."a b"]\nlevel = "fast"\n', "tasks.a b", "a task's name is lower-case letters"),
     ('[tasks.t]\ndepends = ["verfy"]\n', "tasks.t.depends", "no task 'verfy' (did you mean verify?)"),

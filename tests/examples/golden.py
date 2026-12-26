@@ -51,7 +51,8 @@ OVERRIDES = {"tire/parts/tire.py": {"tire.casing.pitch": "150mm"}}
 # a target's level: the rod's stress solve takes 44 minutes on 4 CPUs and the drone's arm's over ten, the snap clip's 25, so they stay
 # under heavy; the whole drone is built at heavy with its build order, which a target that is not here leaves out
 LEVELS = {"engine/parts/rod_strength.py": "medium", "drone/parts/arm.py": "medium", "snap_clip/parts/clip.py": "medium",
-          "drone/parts/drone.py": "heavy"}
+          "drone/parts/drone.py": "heavy",
+          "change_gear/parts/change_gear.py": "medium"}  # its G-code needs FreeCAD, which this may run without
 BINARY = {".step", ".stp", ".stl", ".3mf", ".png", ".pdf", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".webm", ".glb",
           ".zip", ".npz"}
 

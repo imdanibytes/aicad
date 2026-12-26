@@ -1,0 +1,139 @@
+"""Run inside FreeCAD (`freecadcmd job.py`), never by aicad: `given.json`'s operations as a job of FreeCAD's CAM workbench, and its
+post-processor's file for each program (`aicad.kits.toolpath.freecad_ask`)."""
+import json
+from pathlib import Path
+
+import FreeCAD
+import Part
+import Path.Main.Job as CamJob
+import Path.Main.Stock as CamStock
+import Path.Op.Adaptive as Adaptive
+import Path.Op.Drilling as Drilling
+import Path.Op.Profile as Profile
+import Path.Op.Tapping as Tapping
+import Path.Tool.Controller as Controller
+from Machine.models.machine import Machine, Toolhead, ToolheadType
+from Path.Post.Processor import PostProcessorFactory
+from Path.Tool.toolbit import ToolBit
+
+HERE = Path.cwd()
+given = json.loads((HERE / "given.json").read_text(encoding="utf-8"))
+SHAPES = {"mill": "endmill.fcstd", "drill": "drill.fcstd", "tap": "tap.fcstd"}
+FINE = 0.1  # Adaptive's own accuracy (its default); the finishing pass makes the size
+doc = FreeCAD.newDocument("aicad")
+
+
+def face(polygon, z):
+    rings = [Part.makePolygon([FreeCAD.Vector(x, y, z) for x, y in [*ring, ring[0]]]) for ring in (polygon[0], *polygon[1])]
+    return Part.Face(rings, "Part::FaceMakerBullseye")
+
+
+def solid(name, shape):
+    out = doc.addObject("Part::Feature", name)
+    out.Shape = shape
+    return out
+
+
+def say(op, **values):
+    """Each value set past the expression FreeCAD works it out by."""
+    for name, value in values.items():
+        op.setExpression(name, None)
+        setattr(op, name, value)
+
+
+stock = given["stock"]
+block = Part.makeCompound([face(p, stock["bottom"]).extrude(FreeCAD.Vector(0, 0, stock["top"] - stock["bottom"]))
+                           for p in stock["area"]])
+operations = [(p["name"], op) for p in given["programs"] for op in p["operations"]]
+areas = {k: solid(f"Area{k}", Part.makeCompound([face(p, op["bottom"]) for p in op["area"]]))
+         for k, (_, op) in enumerate(operations) if op["area"]}
+job = CamJob.Create("Job", [solid("Stock", block), *areas.values()], None)
+of_job = dict(zip(areas, job.Model.Group[1:]))
+bounds = block.BoundBox
+job.Stock = CamStock.CreateBox(job, FreeCAD.Vector(bounds.XLength, bounds.YLength, bounds.ZLength),
+                               FreeCAD.Placement(FreeCAD.Vector(bounds.XMin, bounds.YMin, bounds.ZMin), FreeCAD.Rotation()))
+stocks = {"[]": job.Stock}  # by what stands beside it
+
+
+def stock_with(beside):
+    """The stock and what stands `beside` it as one: FreeCAD brings a tool down anywhere outside its stock."""
+    key = json.dumps(beside)
+    if key not in stocks:
+        up = FreeCAD.Vector(0, 0, stock["top"] - stock["bottom"])
+        more = [face(p, stock["bottom"]).extrude(up) for p in beside]
+        stocks[key] = solid(f"Stock{len(stocks)}", block.fuse(more).removeSplitter())
+    return stocks[key]
+
+
+controllers = {}
+for t in given["tools"]:
+    bit = ToolBit.from_shape_id(SHAPES[t["kind"]]).attach_to_doc(doc=doc)
+    bit.Label = t["name"]
+    bit.Diameter = t["d"]
+    if hasattr(bit, "Length"):
+        bit.Length = t["length"]
+    if hasattr(bit, "CuttingEdgeHeight"):
+        bit.CuttingEdgeHeight = t["flute"]
+    if t["kind"] == "tap":
+        bit.Pitch = t["pitch"]
+    tc = Controller.Create(t["name"], bit, t["number"])
+    say(tc, SpindleSpeed=t["rpm"], HorizFeed=t["feed"] / 60, VertFeed=t["plunge"] / 60, RampFeed=t["plunge"] / 60,
+        LeadInFeed=t["feed"] / 60, LeadOutFeed=t["feed"] / 60)
+    controllers[t["number"]] = (tc, t)
+job.Tools.Group = [tc for tc, _ in controllers.values()]
+
+made, moves = {}, {}
+for k, (program, op) in enumerate(operations):
+    tc, t = controllers[op["tool"]]
+    module = {"rough": Adaptive, "finish": Profile, "drill": Drilling, "tap": Tapping}[op["kind"]]
+    o = module.Create(f"Op{k}", parentJob=job)
+    o.Label, o.ToolController = op["name"], tc
+    heights = dict(StartDepth=op["top"], FinalDepth=op["bottom"], SafeHeight=given["safe"], ClearanceHeight=given["safe"])
+    if op["area"]:
+        faces = of_job[k]
+        o.Base = [(faces, [f"Face{i + 1}" for i in range(len(faces.Shape.Faces))])]
+    if op["kind"] == "rough":
+        say(o, StepDown=t["down"], **heights)
+        o.Side, o.OperationType, o.StepOverPercent = "Inside", "Clearing", max(100 * t["over"] / t["d"], 1)
+        o.StockToLeave, o.Tolerance, o.FinishingProfile = t["leave"], FINE, True
+        o.HelixMaxRampAngle = 3
+    elif op["kind"] == "finish":
+        say(o, StepDown=t["finish"], **heights)
+        o.Side, o.processHoles, o.processPerimeter, o.processCircles = "Inside", True, True, True
+        o.Direction = "CCW"  # climbing round the inside of an area
+    else:
+        o.Locations = [FreeCAD.Vector(x, y, 0) for x, y in op["at"]]
+        say(o, **heights)
+        if op["kind"] == "drill":
+            say(o, PeckRetract=op["top"] + 2)
+            o.PeckEnabled, o.PeckDepth = True, t["peck"]
+        else:
+            say(o, RetractHeight=op["top"] + 2)
+    job.Stock = stock_with(op["beside"])
+    o.Proxy.execute(o)
+    made.setdefault(program, []).append(o)
+    moves[f"{k + 1}, {program}: {op['name']}"] = sum(c.Name in ("G1", "G2", "G3", "G73", "G81", "G82", "G83", "G84") for c in o.Path.Commands)
+
+files, everything = {}, list(job.Operations.Group)
+for n, p in enumerate(given["programs"]):
+    if not made.get(p["name"]):
+        continue
+    job.Operations.Group = made[p["name"]]
+    post = PostProcessorFactory.get_post_processor(job, given["control"])
+    machine = post._machine = Machine.create_3axis_config()
+    machine.name = p["name"]
+    machine.output.header.include_date = False
+    machine.output.header.include_document_name = False
+    if given["control"] == "grbl":
+        machine.processing.translate_drill_cycles = True
+        machine.processing.tool_change_format = type(machine.processing.tool_change_format)("no_tool_change")
+        machine.output.output_tool_length_offset = False
+        machine.postprocessor_properties.update(preamble="G17 G21 G90 G94 G54", postamble="M5\nM2")
+    else:
+        machine.postprocessor_properties.update(blend_mode="BLEND", blend_tolerance=given["blend"], pre_tool_change="M5")
+    post.apply_configuration_bundle()
+    machine.toolheads = [Toolhead(name="Spindle", toolhead_type=ToolheadType.ROTARY, min_rpm=0, max_rpm=1e6, max_power_kw=1)]
+    text = "\n".join(g for _, g in post.export2())
+    files[p["name"]] = f"program{n}.nc"
+    (HERE / files[p["name"]]).write_text(text, encoding="utf-8")
+(HERE / "done.json").write_text(json.dumps({"files": files, "moves": moves}), encoding="utf-8")

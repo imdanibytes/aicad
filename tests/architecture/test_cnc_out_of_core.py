@@ -54,6 +54,9 @@ ALLOWED = {
     "aicad.kits.machining.machining_process": (1, "the cnc hole-depth lint's source (an end mill's 4 x D)"),
     "aicad.kits.machining.cnc_rules": (2, "the cnc process's hole depth (an end mill's 4 x D), a stepped cavity's "
                                        "collet nut"),
+    "aicad.kits.toolpath.gcode_reader": (8, "G-code for a milled part: what a file says of its spindle, and grbl's own rules"),
+    "aicad.kits.toolpath.kernel.gcode_checks": (2, "G-code for a milled part: the force of an end mill's cut"),
+    "aicad.kits.toolpath.toolpath_help": (2, "G-code for a milled part: grbl named as a control it writes for"),
     "aicad.kits.machining.kernel.cnc_lints": (1, "the cnc hole-depth lint's message (an end mill's 4 x D)"),
 }
 

@@ -85,6 +85,8 @@ Rules in `resources/decisions.md`; numbers in `resources/numbers.md`.
    program sets the work's zero. The shop's files: `aicad export FILE
    --format fab` (a STEP per part in its shop frame, hole tables, the BOM with
    every screw's length; `buy(...)` in `checks()` adds what has no body).
+   Asked for G-code: `aicad help toolpath` (a route, then FreeCAD's files,
+   checked in simulation; say that no machine has run them).
 
 ## Sounds like
 

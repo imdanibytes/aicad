@@ -46,7 +46,7 @@ self.machined(self.foot.plate.bottom, allowance=3 * mm, varies=2 * mm)
 self.machined(self.left.bore, self.right.bore)
 ```
 
-Whether the shop can really cut what is left, in these setups, with these tools and clamps, is `making.route_ok`'s to prove: it reads the same steps (`uv run aicad help making`), for a casting, a forging, a bent part or a weldment. [examples/bearing_stand](../../examples/bearing_stand/) is one.
+Whether the shop can really cut what is left, in these setups, with these tools and clamps, is `making.route_ok`'s to prove: it reads the same steps (`uv run aicad help making`), and `toolpath.gcode_ok` has FreeCAD write the G-code for that route and checks it (`uv run aicad help toolpath`), for a casting, a forging, a bent part or a weldment. [examples/bearing_stand](../../examples/bearing_stand/) is one.
 
 ## The processes that make a blank
 

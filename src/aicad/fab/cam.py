@@ -1,6 +1,6 @@
 """The fab pack's CAM index (fab gaps 2026-11-08): what a CAM program and its programmer take for each made part, so
 the pack goes to any CAM package (Fusion, FreeCAD Path, Carbide Create, a slicer, a laser's nester) with nothing to
-ask. aicad writes no toolpaths or G-code: the shop's CAM does, from these files.
+ask. The toolpaths are the shop's CAM's, from these files, or the toolpath kit's (`gcode/`).
 
 `cam_rows(made, tables, files, yield_of)` one row per made BOM row: its process, material (with the yield the model read, where
 it reads one: the temper the checks assumed), blank, the 3D model to program from, the 2D files (a sheet part's flat,
@@ -17,8 +17,7 @@ CAM_CSV = "cam.csv"
 CAM_COLUMNS = ("id", "designation", "qty", "process", "material", "blank", "model", "2d", "holes", "setups",
                "threads", "note")
 README = [(CAM_FILE, "the CAM index: for each made part its process, material, blank, the 3D model to program "
-                     "from, its 2D files, hole table, setups and threads to tap (`cam.csv` the same as data); aicad "
-                     "writes no toolpaths, the shop's CAM does"),
+                     "from, its 2D files, hole table, setups and threads to tap (`cam.csv` the same as data)"),
           (CAM_CSV, "the CAM index as CSV, one row per made part")]
 
 MODEL_SUFFIXES = (".step", ".stp", ".stl", ".3mf")
@@ -83,8 +82,8 @@ def _cell(text: str) -> str:
 
 def cam_md(rows, root: str, tolerance: str) -> str:
     lines = [f"# CAM index of {root}", "",
-             "Everything a CAM program needs for each made part. aicad writes no toolpaths or G-code: program each "
-             "part in the shop's CAM (Fusion, FreeCAD Path, Carbide Create, VCarve; a slicer for a printed part; a "
+             "Everything a CAM program needs for each made part. It holds no toolpaths (a design that asks the "
+             "toolpath kit for G-code has it under `gcode/`): program each part in the shop's CAM (Fusion, FreeCAD Path, Carbide Create, VCarve; a slicer for a printed part; a "
              "laser's or press brake's own software for a sheet part) from the files named here.", "",
              "- Units are mm. Each model is in its part's shop frame (`bom.json` gives the frame for each part): "
              "+Z is the first setup's spindle side, and the origin is the blank's corner.",

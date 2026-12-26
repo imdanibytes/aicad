@@ -23,8 +23,9 @@ axes (the machining STEP is in the part's own axes).
   which `cnc-setups` counts (`required_setups`; the study's verdict 6). Past the depth rule along it, the corner stays
   a sharp corner, its message naming that reach. A fillet beside such a floor is that floor's edge too
   (`_fillet_floor`, final review I2: a deep channel's r1 floor fillets read as corners along the channel, "round it
-  to r ≥ 20mm" in a 3mm channel): within the depth rule its setup is needed; past it, where the pocket rule reports
-  the floor, that is the one message. `Holes` faces are never corners: holes come from their specs.
+  to r ≥ 20mm" in a 3mm channel): within the depth rule its setup is needed, or the fillet's own axis where a cutter along it
+  makes a corner as tight and as deep elsewhere (a spur gear's roots, all cut from its end); past it, where the pocket rule reports the
+  floor, that is the one message. `Holes` faces are never corners: holes come from their specs.
 - **Pockets** (`pockets`, `cnc-pocket-depth`, a warning past the reach's ratio, 4 x): a floor is a planar face facing a setup axis,
   below the part's top along it, some of whose samples (of 5 x 5) leave along it (a floor partly under a lip is one),
   not made by `Holes`. Its cavity is read in the section halfway between the floor and the next level facing the axis
@@ -537,22 +538,28 @@ def corners(body: CncBody) -> list:
     floor edges need are `required_setups`."""
     if "_corners" in body.__dict__:
         return body.__dict__["_corners"]
-    out, required, by = [], [], []
+    out, required, by, edges = [], [], [], []
     for f in body.faces:
         if f.kind == "cyl" and f.concave and not f.hole:
             k = _along(f.axis)
-            if k is None or not {k, k + 1} & set(reached(body, f)):
+            along = () if k is None else {k, k + 1} & set(reached(body, f))
+            if not along:
                 continue  # a floor's fillet along another axis: the tool along this one never meets it
             if _turn(body, f) >= math.pi - 1e-6:
                 continue  # a slot's end or a bore (half a turn or more, over its whole surface): the depth rule's
             beside = _fillet_floor(body, f, k)  # a floor's fillet is that floor's edge
-            if beside is not None:
-                if beside:
-                    required.append(beside)
-                    by.append((f.face,))
-                continue
             _, _, v0, v1 = BRepTools.UVBounds_s(f.face)  # a cylinder's v runs along its axis, in mm: its own height
-            out.append((f.r, abs(v1 - v0), k, (f.face,), f.centre, None))
+            if beside is None:
+                out.append((f.r, abs(v1 - v0), k, (f.face,), f.centre, None))
+            elif beside:
+                edges.append((beside, along, f.r, abs(v1 - v0), k, f.face))
+    # a cutter along its axis that makes another corner as tight and as deep can make this one too, and save its setup (a
+    # spur gear's root fillets: those facing an axis are the same as the rest)
+    for beside, along, r, h, k, face in edges:
+        if any(k == k2 and r2 <= r + 1e-6 and h2 >= h - 1e-6 for r2, h2, k2, *_ in out):
+            beside = tuple(sorted({*beside, *along}))
+        required.append(beside)
+        by.append((face,))
     for edge in body.edges:
         curve = BRepAdaptor_Curve(edge)
         if curve.GetType() != GeomAbs_Line:

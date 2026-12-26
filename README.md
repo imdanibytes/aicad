@@ -195,6 +195,7 @@ Whole machines and products:
 - [examples/router/](examples/router/): a machined desktop CNC router with three ball-screw axes, its cables, its electrics checked by `electrics_ok` and `wiring_ok`, and its fab pack.
 - [examples/floor_fan/](examples/floor_fan/): a 16in oscillating floor fan in moulded plastic, cast iron, machined aluminium and steel tube.
 - [examples/housing/](examples/housing/): a cast bearing housing, with the tools, clamps and setups that machine it proved.
+- [examples/change_gear/](examples/change_gear/): a gear milled from plate, and the G-code for it, written by FreeCAD and checked by cutting it in simulation.
 - [examples/plotter/](examples/plotter/): an A6 pen plotter, one belt-driven axis sub-assembly placed twice.
 - [examples/pc_case/](examples/pc_case/): a mini-ITX case in 1mm steel sheet, its flat patterns and bend order.
 - [examples/chair/](examples/chair/): a folding camp chair of welded steel frames, a four-bar linkage swept through its fold.

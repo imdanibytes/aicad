@@ -547,7 +547,7 @@ class ThermalNetwork:
     insulated: tuple = ()  # paths, whose skin gives nothing off
     covers: tuple = ()  # `Cover`s: faces that give nothing off
     name: ClassVar[str] = "thermal.network"
-    version: ClassVar[int] = 8
+    version: ClassVar[int] = 9
     reads: ClassVar[tuple] = ("heat",)
     writes: ClassVar[tuple] = ("temperature", "mean_temperature", "air")
     starts_as: ClassVar[dict] = {"mean_temperature": "temperature"}

@@ -4,7 +4,7 @@
   the way air runs up it and gravity the share along it (published to 60° from upright; on to 80°, assumed); level skin by McAdams, Nu = 0.54·Ra^(1/4), or 0.15·Ra^(1/3) where that is more (published from 1e7 up),
   where the air leaves it (warm skin facing up, cold skin facing down) and 0.27·Ra^(1/4) where it is held against it, its length its
   area over its rim. Ra = g·β·ΔT·L³/(ν·α), h = Nu·k/L.
-- **Skin across a gap from its own part** (fins, a slot, a hollow). Air between two upright faces a gap s apart rises by its own
+- **Skin across a gap from its own part** (fins and the base between them, a slot, a hollow). Air between two upright faces a gap s apart rises by its own
   warmth and is held back by both. Bar-Cohen and Rohsenow (1984) join the two limits of Elenbaas' plates at one temperature: a
   narrow gap's Nu = El/24 and an open plate's Nu = 0.59·El^(1/4), as Nu = (576/El² + 2.873/El^(1/2))^(-1/2), where
   El = g·β·ΔT·s⁴/(ν·α·L), L the way the air goes. Over the open plate's alone that is `passing`: the share a gap leaves of what

@@ -19,8 +19,8 @@ profile_reads: ContextVar["set[str] | None"] = ContextVar("profile_reads", defau
 # The profile in force (`profile.using`), None for the project's own.
 active_profile: ContextVar["object | None"] = ContextVar("active_profile", default=None)
 # Each project file read while a part records (`project.read_project_file` appends): `[root, path, sha256]`, the
-# path joined to the root but not resolved, None for a file outside the root or that could not be read
-# (`verdicts`).
+# path joined to the root but not resolved, None for a file outside the root or that could not be read; and each
+# outside program asked, `["", command, which one]` (`verdicts`).
 verdict_reads: ContextVar[list[list[str | None]] | None] = ContextVar("verdict_reads", default=None)
 
 # --- recording a part (core) ----------------------------------------------------------------------------------------

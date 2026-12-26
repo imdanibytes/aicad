@@ -25,6 +25,9 @@ not be read), and loads only while every listed path still reads the same
 as `read_project_file` would read it; any other is a miss. The paths are
 absolute, which is safe because each part key holds its load root: a
 project copied with its cache is keyed apart from the original.
+A check that asks an outside program (`aicad.analysis.program`) lists that
+too (`program_at`), `["", command, which one]`: a program put on the machine,
+updated or taken off is a miss, as a file that changed is.
 
 The check cache (`aicad.check_cache`) stores each check's result on its own
 in the same form (`dump_check`, `load_check`), with the project files that
@@ -33,6 +36,7 @@ check read, for a build whose whole verdicts miss.
 Pure Python: never imports OCP or the kernel."""
 import hashlib
 import json
+import shutil
 from dataclasses import astuple, replace
 from pathlib import Path
 
@@ -130,10 +134,34 @@ def dump(diagnostics: list[Diagnostic], checks: list[CheckResult], linted: bool,
         return None
 
 
+def _which(command: str) -> tuple[str | None, str | None]:
+    """`(where the program is, which one it is)`: its file's own path, size and time; None, None where there is none."""
+    path = shutil.which(command)
+    if path is None:
+        return None, None
+    file = Path(path).resolve()
+    stat = file.stat()
+    return path, f"{file} {stat.st_size} {stat.st_mtime_ns}"
+
+
+def program_at(command: str) -> str | None:
+    """Where the outside program `command` is on this machine, None where it is not: noted for the verdicts being worked
+    out, which hold only while it stays as it is."""
+    path, which = _which(command)
+    reads = _reads.get()
+    if reads is not None:
+        reads.append(["", command, which])
+    return path
+
+
 def _unchanged(reads: list[list[str | None]]) -> bool:
     """Whether every listed project file reads as it did, resolved now as
-    `read_project_file` resolves it (outside the root or unreadable: None)."""
+    `read_project_file` resolves it (outside the root or unreadable: None), and every program asked is the same."""
     for root, path, digest in reads:
+        if not root:
+            if _which(path)[1] != digest:
+                return False
+            continue
         full = Path(path).resolve()
         try:
             full.relative_to(root)

@@ -87,9 +87,9 @@ jobs:
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
       - run: uv sync
       - run: uv run python tools/test_map.py fetch --optional  # a fork has none: every test runs
-      - name: CalculiX and ngspice, for the tests that ask them (skipped without them)
+      - name: CalculiX, ngspice and PrusaSlicer, for the tests that ask them (skipped without them)
         if: env.TIER == 'full' || env.TIER == 'everything'
-        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends calculix-ccx ngspice
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends calculix-ccx ngspice prusa-slicer
       - name: The tests the change can affect
         if: github.event_name == 'pull_request'
         run: uv run python tools/shard_tests.py $SHARD --affected --base "origin/$GITHUB_BASE_REF" -- -m "not budget and not golden" -q

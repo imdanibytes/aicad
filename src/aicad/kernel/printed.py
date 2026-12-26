@@ -8,18 +8,14 @@ from functools import lru_cache
 import numpy as np
 import shapely
 from OCP.gp import gp_Pnt
-from scipy.sparse import coo_matrix
-from scipy.sparse.csgraph import connected_components
-from scipy.spatial import cKDTree
 
 from aicad.kernel.faces import FaceKey, volume_props
 from aicad.kernel.integrals import Properties
+from aicad.kernel.plan_sections import joined, sections_at
 from aicad.kernel.triangulate import body_mesh
 from aicad.process import print_direction_of, printer_settings, process_of, processes
 
 CHORD, TURN = 0.05, 0.35  # mm, rad: the triangles sliced
-JOIN = 1e-3  # mm: two faces' mesh points on the edge they share
-UPRIGHT = 1e-6  # the most a triangle's unit normal leans up or down for the layers it crosses to be alike
 LAYERS = 400  # the most layers a body is sliced into; a taller one's are thicker than the printer's
 
 
@@ -64,12 +60,12 @@ def _core(key: FaceKey, up: tuple, wall: float, skin: float, layer: float) -> Pr
     """The part of a body (`key`'s shape) that its slicer fills sparsely, printed along `up`; None where there is none."""
     nodes, corners, _ = body_mesh(key.face, CHORD, TURN)
     across = _axes(np.asarray(up, float))
-    nodes = _joined(nodes) @ across.T
+    nodes = joined(nodes) @ across.T
     low, high = nodes[:, 2].min(), nodes[:, 2].max()
     count = int(min(LAYERS, max(1, np.ceil((high - low) / layer))))
     step = (high - low) / count
     heights = low + (np.arange(count) + 0.5) * step
-    sections = _sections(nodes[corners], heights)
+    sections = sections_at(nodes[corners], heights)
     deep = round(skin / step)
     size, first, second = 0.0, np.zeros(3), np.zeros((3, 3))
     seen = moments = None
@@ -102,44 +98,6 @@ def _axes(up: np.ndarray) -> np.ndarray:
     u = np.cross(n, np.eye(3)[np.argmin(np.abs(n))])
     u /= np.linalg.norm(u)
     return np.array([u, np.cross(n, u), n])
-
-
-def _joined(nodes: np.ndarray) -> np.ndarray:
-    """`nodes` with those within `JOIN` of one another made one point: each face brings its own of a shared edge."""
-    pairs = cKDTree(nodes).query_pairs(JOIN, output_type="ndarray")
-    links = coo_matrix((np.ones(len(pairs)), (pairs[:, 0], pairs[:, 1])), shape=(len(nodes),) * 2)
-    _, group = connected_components(links, directed=False)
-    _, first = np.unique(group, return_index=True)
-    return nodes[first][group]
-
-
-def _sections(triangles: np.ndarray, heights: np.ndarray) -> list:
-    """The body's section at each of `heights`, a polygon with its holes: the one object for the heights between which
-    the body goes straight up."""
-    by_height = np.take_along_axis(triangles, np.argsort(triangles[:, :, 2], axis=1, kind="stable")[:, :, None], axis=1)
-    z = by_height[:, :, 2]
-    normals = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
-    upright = np.abs(normals[:, 2]) <= UPRIGHT * np.linalg.norm(normals, axis=1)
-    found, before = [], None
-    for h in heights:
-        met = (z[:, 0] < h) & (z[:, 2] >= h)
-        if before is not None and np.array_equal(met, before) and upright[met].all():
-            found.append(found[-1])
-            continue
-        before = met
-        a, b, c = np.moveaxis(by_height[met], 1, 0)
-        below = (b[:, 2] < h)[:, None]
-        ends = np.stack([_crossing(a, c, h), _crossing(np.where(below, b, a), np.where(below, c, b), h)], axis=1)
-        ends = ends[(ends[:, 0] != ends[:, 1]).any(axis=1)]
-        found.append(shapely.build_area(shapely.multilinestrings(ends)) if len(ends) else shapely.Polygon())
-    return found
-
-
-def _crossing(low: np.ndarray, high: np.ndarray, h: float) -> np.ndarray:
-    """Where the lines from `low` to `high` pass height `h`, in plan: just the end itself where it lies at `h`, as every
-    triangle that shares it must say the same."""
-    t = ((h - low[:, 2]) / (high[:, 2] - low[:, 2]))[:, None]
-    return (1 - t) * low[:, :2] + t * high[:, :2]
 
 
 def _moments(region) -> tuple[float, np.ndarray, np.ndarray]:

@@ -24,7 +24,6 @@ Pure Python and numpy: never imports OCP or `aicad.kernel`."""
 import dataclasses
 import os
 import re
-import shutil
 import subprocess
 import tempfile
 import time
@@ -37,6 +36,7 @@ import numpy as np
 
 from aicad.analysis.facets import AnalysisError
 from aicad.checks import Input
+from aicad.verdicts import program_at
 
 GRACE = 5.0  # s a program told to stop has to stop those it started (mpirun its ranks), before it is killed
 SAID = 800  # characters of what a program said last, where none of it is known for an error
@@ -142,7 +142,7 @@ class Program:
 
     def found(self, command: str | None = None) -> str:
         """Where `command` (the program's own, unless given) is on this machine, else `program-missing`."""
-        path = shutil.which(command or self.command)
+        path = program_at(command or self.command)
         if path is None:
             raise ProgramError(f"{self.name} is not on this machine (no {command or self.command}): it is a separate "
                                f"program. {self.install}", code="program-missing")
@@ -151,7 +151,8 @@ class Program:
     @property
     def version(self) -> str:
         """Its version, as it says it; `program-missing` where it is not installed."""
-        return _version(self, self.found())
+        path = self.found()
+        return _version(self, path, os.stat(path).st_mtime_ns)
 
     def used(self) -> Input:
         """The program and its version, as a check's record has them."""
@@ -180,8 +181,8 @@ class Program:
 
 
 @lru_cache(maxsize=None)
-def _version(program: Program, path: str) -> str:
-    """The version `path` says it is: asked once a process."""
+def _version(program: Program, path: str, put: int) -> str:
+    """The version `path`, a file `put` there at that time, says it is: asked once a process."""
     try:
         done = subprocess.run([path, *program.asks], stdin=subprocess.DEVNULL, capture_output=True, text=True,
                               errors="replace", timeout=60, env=program.surroundings)

@@ -117,7 +117,7 @@ def test_one_that_did_not_settle_is_a_failed_check_at_its_line(monkeypatch):
 
 
 def test_without_the_program_the_check_fails_and_says_how_to_get_it(monkeypatch):
-    monkeypatch.setattr("aicad.analysis.program.shutil.which", lambda name: None)
+    monkeypatch.setattr("shutil.which", lambda name: None)
     check = holds()
     assert not check.passed and check.code == "program-missing" and "calculix-ccx" in check.message
 

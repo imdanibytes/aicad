@@ -172,6 +172,49 @@ def test_a_project_file_a_check_reads_is_read_again_from_a_disk_cache(tmp_path, 
     assert lints == ["fins", "fins"] and _reply(again) == _reply(changed)
 
 
+ASKS = """
+from aicad import Box, Part, check, mm
+from aicad.analysis.program import Program, ProgramError
+
+
+class Fins(Part):
+    def build(self):
+        self.base = Box(60 * mm, 20 * mm, 5 * mm)
+
+    def checks(self):
+        try:
+            found = Program("Beamline", "aicad-beamline", install="").version
+        except ProgramError:
+            found = ""
+        yield check("asked", found == "3.1", measured=found or "none")
+"""
+
+
+def test_a_program_put_on_the_machine_or_updated_is_asked_again(tmp_path, monkeypatch):
+    root, cache, tools = _project(tmp_path / "p", ASKS), BuildCache(None), tmp_path / "tools"
+    tools.mkdir()
+    monkeypatch.setenv("PATH", f"{tools}{os.pathsep}{os.environ['PATH']}")
+
+    def asked():
+        [c] = build_file("parts/fins.py", root=root, cache=cache).checks
+        return c.passed
+
+    def put(name, version):
+        real = tools / name
+        real.write_text(f"#!/bin/sh\necho beamline {version}\n")
+        real.chmod(0o755)
+        (tools / "aicad-beamline").unlink(missing_ok=True)
+        (tools / "aicad-beamline").symlink_to(real)
+    assert not asked()
+    put("one", "3.1")
+    assert asked()
+    monkeypatch.setattr("aicad.verdicts.load", lambda data, load=verdicts.load: load(data) or pytest.fail("not kept"))
+    assert asked()  # the same program: replayed
+    monkeypatch.setattr("aicad.verdicts.load", load)
+    put("two", "4.0")
+    assert not asked()  # updated
+
+
 def test_a_copied_project_reads_its_own_project_files(tmp_path, lints):
     """A project copied with its `.aicad/cache` and then edited only in the
     copy checks again there: the copy's entry never re-reads the

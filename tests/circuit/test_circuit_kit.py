@@ -333,13 +333,13 @@ def test_a_core_gives_up_what_its_maker_says():
 
 
 def test_without_ngspice_the_check_fails_and_says_how_to_get_it(monkeypatch, ngspice):
-    monkeypatch.setattr("aicad.analysis.program.shutil.which", lambda name: None)
+    monkeypatch.setattr("shutil.which", lambda name: None)
     check = one(Divider())
     assert not check.passed and check.code == "program-missing" and "apt install ngspice" in check.message
 
 
 def test_without_ngspice_analyse_says_so_and_still_gives_the_rest(monkeypatch, ngspice, tmp_path):
-    monkeypatch.setattr("aicad.analysis.program.shutil.which", lambda name: None)
+    monkeypatch.setattr("shutil.which", lambda name: None)
     out = analyse("divider.py", divider_project(tmp_path))
     assert [r.code for r in out.results] == ["program-missing"] and not out.errors
 

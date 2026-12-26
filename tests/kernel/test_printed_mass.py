@@ -130,7 +130,7 @@ def test_a_round_body_is_weighed_within_a_hundredth():
 def test_a_layer_cut_at_the_height_of_a_corner_is_whole():
     """A pocket's floor at a layer's own middle: each triangle that met at its corners gave the corner a last digit of
     its own, the outline did not close and the layer was lost (`examples/plotter_axis`)."""
-    from aicad.kernel.printed import _sections
+    from aicad.kernel.plan_sections import sections_at
 
     rng = np.random.default_rng(332)
     for _ in range(50):
@@ -140,5 +140,5 @@ def test_a_layer_cut_at_the_height_of_a_corner_is_whole():
         ring = [(k, (k + 1) % 4) for k in range(4)]
         sides = [t for low in (0, 4) for a, b in ring
                  for t in ((low + a, low + b, low + 4 + b), (low + a, low + 4 + b, low + 4 + a))]
-        [region] = _sections(corners[np.array(sides)], np.array([h]))
+        [region] = sections_at(corners[np.array(sides)], np.array([h]))
         assert region.area == pytest.approx(600)

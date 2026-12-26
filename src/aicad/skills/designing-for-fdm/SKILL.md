@@ -72,7 +72,9 @@ Rules in `resources/decisions.md`; the numbers in `resources/numbers.md`.
 6. **Check and look.** `min_wall()` in `checks()`; a `check()` for what aicad
    cannot measure (a bridge's span, a snap's strain). Render it as it
    prints (`--views along-y` looks down on a part printed along +y, as the
-   nozzle sees it) and through each hole that matters (`--section`).
+   nozzle sees it) and through each hole that matters (`--section`). Where
+   PrusaSlicer is installed, `slicing.prints_ok(self)` slices it, supports
+   and all, and reads the file back (`aicad help slicing`).
 
 ## Sounds like
 

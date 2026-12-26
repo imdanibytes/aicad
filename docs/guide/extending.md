@@ -76,7 +76,7 @@ An analysis that solves inside a part (its stress, the heat through it) reads th
 
 A kit declares its facets and their analyses in the same `Kit(...)` call as the rest. `aicad help analyses` lists every facet, what writes it and which checks read it.
 
-**Outside programs.** A kit may have a separate program do the sums. `flow.past` runs OpenFOAM for the air round a part, `overload.carries_ok` runs CalculiX for a part that yields or bends far, `overload.push` for one pushed by a distance (a clip snapped home, a bracket crushed), and the `circuit` kit runs ngspice for [electronic circuits](electrics.md#8-electronic-circuits):
+**Outside programs.** A kit may have a separate program do the sums. `flow.past` runs OpenFOAM for the air round a part, `overload.carries_ok` runs CalculiX for a part that yields or bends far, `overload.push` for one pushed by a distance (a clip snapped home, a bracket crushed), the `circuit` kit runs ngspice for [electronic circuits](electrics.md#8-electronic-circuits), and `slicing.prints_ok` runs PrusaSlicer for [printed parts](slicing.md):
 
 ```toml project.toml
 [project]

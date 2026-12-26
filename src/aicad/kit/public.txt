@@ -137,6 +137,7 @@ aicad.kernel.nondestructive
 aicad.kernel.occt_errors
 aicad.kernel.op_guards
 aicad.kernel.ops
+aicad.kernel.plan_sections
 aicad.kernel.pmi
 aicad.kernel.related
 aicad.kernel.serialize
@@ -151,6 +152,7 @@ aicad.kernel.units
 # the fab pack
 aicad.fab.tables
 aicad.fab.gaps
+aicad.fab.gcode_words
 aicad.fab.pack
 aicad.fab.bom
 aicad.kernel.fab_screws

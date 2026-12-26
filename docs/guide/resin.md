@@ -69,6 +69,6 @@ class Cover(Part):
 
 ## Files
 
-`uv run aicad export <file> --each` writes each part under `print/`, already turned the way it prints. `--format fab` adds `resin.md`: each part's way up, what stands on supports, its layer count and its largest layer ([The fab pack](fab.md)).
+[Slicing](slicing.md) adds the supports and writes the printer's own file. `uv run aicad export <file> --each` writes each part under `print/`, already turned the way it prints. `--format fab` adds `resin.md`: each part's way up, what stands on supports, its layer count and its largest layer ([The fab pack](fab.md)).
 
 aicad does not read the supports themselves, the exposure, the resin's temperature or its shrinkage, and it can miss a gap narrower than 1/320 of the part's longest side. Slice the file and look through its layers before printing.

@@ -450,3 +450,16 @@ def test_a_drilled_plate_is_checked_against_its_drills_once_a_hole(monkeypatch):
     counted(monkeypatch, steps, equal_rounds.InSolid, "inside")
     assert volume(nondestructive.nd_common(drilled, *drills).Shape()) == pytest.approx(0, abs=1e-6)
     assert steps["inside"] == 2 * 36  # the plate and the one drill, a hole; nothing left to ask in the empty result
+
+
+def test_the_lands_of_one_shaft_are_one_round(monkeypatch):
+    """#387: a slotted shaft's lands lie on one cylinder, and so share its centre line: one point says whether a boolean
+    kept them. Each land paired with every other asked 2,700 points of a 36-tooth ring gear, 19,800 of a 99-tooth one."""
+    shaft = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), 10, 8).Shape()
+    slots = [BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(10 * math.cos(a), 10 * math.sin(a), -1), gp_Dir(0, 0, 1)), 1, 10).Shape()
+             for a in (math.tau * k / 12 for k in range(12))]
+    slotted = nondestructive.nd_cut(shaft, *slots).Shape()
+    steps = Counter()
+    counted(monkeypatch, steps, equal_rounds.InSolid, "inside")
+    assert volume(nondestructive.nd_common(slotted, shaft).Shape()) == pytest.approx(volume(slotted), rel=1e-6)
+    assert steps["inside"] == 3  # the slotted shaft, the whole one, and what they share

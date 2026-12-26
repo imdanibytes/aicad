@@ -40,9 +40,10 @@ def _rounds(shapes) -> list[tuple]:
 
 
 def _centre_lines(rounds, others) -> list[tuple]:
-    """`(radius, edge, box)` of each of `rounds` with one of `others` of its radius: its centre line, as long as it."""
+    """`(radius, edge, box)` of each centre line of those of `rounds` with one of `others` of their radius, as long as
+    they are. Faces of one round body (a gear's tooth lands, a slotted shaft's) share one, given once."""
     radii = {r for r, _ in others}
-    out = []
+    out = {}
     for r, s in rounds:
         if not any(abs(r - q) <= SAME for q in radii):
             continue
@@ -56,11 +57,16 @@ def _centre_lines(rounds, others) -> list[tuple]:
             lo, hi = s.FirstUParameter(), s.LastUParameter()
         edge = BRepBuilderAPI_MakeEdge(axis, lo, hi)
         if edge.IsDone():
-            box = Bnd_Box()
-            BRepBndLib.Add_s(edge.Edge(), box)
-            box.Enlarge(r / 4)
-            out.append((r, edge.Edge(), box))
-    return out
+            curve = BRepAdaptor_Curve(edge.Edge())
+            start, middle, end = (tuple(round(c / SAME) for c in (p.X(), p.Y(), p.Z()))
+                                  for p in map(curve.Value, (lo, (lo + hi) / 2, hi)))
+            key = (round(r / SAME), min(start, end), middle, max(start, end))
+            if key not in out:
+                box = Bnd_Box()
+                BRepBndLib.Add_s(edge.Edge(), box)
+                box.Enlarge(r / 4)
+                out[key] = (r, edge.Edge(), box)
+    return list(out.values())
 
 
 def _along(edge):

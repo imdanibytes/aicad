@@ -225,3 +225,12 @@ RATED = mech.Rating(STAGE, torque=200 * N * m, speed=2000 * rpm, width=40 * mm, 
 
 The oil's base matters most: teeth slide several times easier in an ester turbine oil than in a mineral oil, so say so, `mech.Oil("turbine oil", 26.4, 5.1, 0.98, base="ester")`; the named oils are mineral. `LOSS.power` is the teeth's sliding and rolling and the gears' windage, by NASA's method (TP-1622), and `LOSS.least` to `LOSS.most` is the range the tests it was compared with fell in, 0.32 to 1.29 times that in a mineral oil and wider in an ester. `RATED` passes on the torque that is left; without an oil it takes a typical 0.98. `mech.BearingLoss` is a rolling bearing's loss, and `mech.PlanetaryLoss` a planetary stage's with its ring held. On NASA's helicopter stage with three planets the measured efficiency is within the range at 122 of 124 duties; the two outside are at a tenth of full torque, where the real gears lost less. `LOSS.power` reads low there, 0.65 times the measured loss on average at full torque, so size a cooler from `LOSS.most`. Oil churned by a gear that dips into it is not counted, and a helical pair is refused.
 
+A planetary stage is rated whole, its ring held and its sun driven:
+
+```python fragment
+STAGE = GB.rating(torque=30 * N * m, speed=1500 * rpm, width=20 * mm, material="18CrNiMo7-6")
+yield from STAGE.checks()
+```
+
+`STAGE.sun_mesh` and `STAGE.ring_mesh` are the busiest planet's two `Rating`s. Up to three planets share the load evenly; with four the busiest is taken to carry 1.2 times its share, with five 1.3 and with more 1.4 (IACS UR M56), unless `load_sharing=` says what yours do. A planet's teeth are pushed both ways each turn, so they are held to 0.7 of the bending limit. A thin rim raises the root stress, the ring's by its `ring_wall` and the planets' by `planet_rim=`, the metal between their teeth and their bore; a rim too thin for the method fails its check. `STAGE.carrier_torque`, `STAGE.ring_torque` and `STAGE.planet_bearing_load` size the carrier, the ring's fixing and the planets' bearings. At the root of a Black Hawk helicopter's ring gear the method's stress, with the load shared evenly, is 455MPa; NASA's strain gauges read 410MPa. That ring's fillet is not published, so a usual one was assumed.
+

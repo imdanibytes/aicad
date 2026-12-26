@@ -285,6 +285,21 @@ def _fillet(spec: GearSpec, backlash: float) -> tuple[float, float]:
     return (_ring_fillet if spec.internal else _gear_fillet)(spec, None)
 
 
+def ring_root_section(spec: GearSpec, slope: float) -> tuple[float, float, float]:
+    """(x, y, rho) in mm of a ring tooth's root where its drawn fillet's tangent leans `slope` (radians) from the tooth's
+    centre line: half the tooth's thickness there, the distance from the ring's centre along that line, and the fillet's
+    radius. `bad-gear` for a ring with no fillet: a sharp corner has no such section."""
+    _, rb, _, _ = spec.radii()
+    rho, t = _fillet(spec, spec.backlash.value)
+    if rho <= 0:
+        raise GearError(f"{spec.label} has no root fillet (root_fillet 0mm), so no root stress can be worked out: give "
+                        f"it one, or leave root_fillet out for {ROOT_FILLET:g} x module", source=caller_source())
+    _, c = _fillet_centre(rb, t, 0.0, spec.space_half_angle(rb), -1, rho, +1)
+    turn = math.atan2(c[1], c[0]) + math.pi / spec.teeth  # from the middle of the tooth beside space 0
+    r = math.hypot(*c)
+    return r * math.sin(turn) - rho * math.cos(slope), r * math.cos(turn) + rho * math.sin(slope), rho
+
+
 def fillet_for_start(spec: GearSpec, r: float) -> float:
     """The root fillet (mm) whose involute starts at radius r mm (above the base circle, inside the root): the
     circle tangent to the flank at r and to the root circle. An external gear's centre lies on the flank's normal

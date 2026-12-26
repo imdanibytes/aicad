@@ -191,7 +191,7 @@ and the pull-off clears its release band. `turns` leaves the switch's actuator t
     yield mech.trips_ok(self.x_switch, self.x.travel, "low", speed=Stage.speed, accel=Stage.accel,
                         homing=cnc.GRBL)
 
-Load capacity (the helical reducer): `mech.Rating(mesh, torque=, speed=, width=)` rates an external pair to ISO
+Load capacity (the helical reducer): `mech.Rating(mesh, torque=, speed=, width=)` rates a pair to ISO
 6336 (pitting and each gear's root bending as safety factors; the forces at the mesh; `torque_b` and `speed_b` for
 the next stage); `mech.ShaftLoads.of(self, self.shaft, train=, ratings=, bearings=[part, part])` reads a shaft's gears
 (their places along it, toward their mates, its turning sense), bearings and steps from the model and solves its
@@ -205,6 +205,9 @@ frame of the assembly (`train.place(poses)`); and `mech.parallel_key(d)` is DIN 
     yield from R1.checks()
     yield from mech.ShaftLoads.of(self, self.input, train=self.train(), ratings=[R1],
                              bearings=[self.bearing_a, self.bearing_b]).checks()
+
+A planetary stage's strength: `GB.rating(torque=, speed=, width=)` (`mech.PlanetaryRating`) rates both meshes at the
+busiest planet, and gives the torque on the carrier and the ring and each planet's bearing load.
 
 Power lost: `mech.MeshLoss(mesh, torque=, speed=, width=, oil=, oil_temp=)` is a spur pair's from its load, speed and
 oil (sliding, rolling, windage; `power`, `least` to `most`, `efficiency`), `mech.BearingLoss(kind, ...)` a rolling
@@ -343,8 +346,8 @@ from aicad.kits.mech.parts import Rack, RackPiece, RingGear, SpurGear, Worm, Wor
 from aicad.kits.mech.planetary import MODULES, Options, Planetary, Rejected
 from aicad.kits.mech.rack import RackSpec
 from aicad.kits.mech.gear_loss import BearingLoss, MeshLoss, PlanetaryLoss
-from aicad.kits.mech.rating import (GEAR_MATERIALS, PARALLEL_KEYS, GearMaterial, Key, ParallelKey, Rating,
-                                     ShaftLoads, key_checks, parallel_key)
+from aicad.kits.mech.rating import (GEAR_MATERIALS, PARALLEL_KEYS, GearMaterial, Key, ParallelKey, PlanetaryRating,
+                                     Rating, ShaftLoads, key_checks, parallel_key)
 from aicad.kits.mech.shaft_strength import SHAFT_STEELS, ShaftSteel
 from aicad.kits.mech.sizing import drives_ok, lifts_ok, sag_ok
 from aicad.kits.mech.balance import BalanceOk, DrivesAny, FanLaw, balance_ok
@@ -369,7 +372,7 @@ from aicad.kits.mech.worm import WormPair, WormSpec
 
 __all__ = ["Cam", "CamDrive", "CamError", "CamFollower", "Camshaft", "CamshaftSpec", "LiftCurve", "Lobe", "BalanceOk", "DrivesAny", "FanLaw", "balance_ok", "Catch", "Folds", "folds_ok", "catches_ok", "transmission_ok", "Along", "Avoid", "FourBar", "Synthesis", "synthesise", "CoilSpring", "CompressionSpring", "SpringError", "OILS", "BearingShell", "EndFloat", "Film", "Oil",
            "PlainBearing", "PlainBearingError", "BearingShellSpec", "OilHolesOk", "oil_holes_ok", "tang_notch", "side_flow", "ThrustSpec", "ThrustWasher", "ExtensionSpec", "ExtensionSpring", "SpringBetween", "SpringsOk", "springs_ok", "BallScrewPair", "Belt", "BeltError", "Follower", "GEAR_MATERIALS", "GearError", "GearMaterial",
-           "BearingLoss", "GearSpec", "IdlerStack", "MeshLoss", "PlanetaryLoss", "Key", "PARALLEL_KEYS", "ParallelKey", "Rating", "SHAFT_STEELS", "ShaftLoads", "ShaftSteel",
+           "BearingLoss", "GearSpec", "IdlerStack", "MeshLoss", "PlanetaryLoss", "Key", "PARALLEL_KEYS", "ParallelKey", "PlanetaryRating", "Rating", "SHAFT_STEELS", "ShaftLoads", "ShaftSteel",
            "key_checks",
            "parallel_key", "LeadScrewPair", "Linkage", "LinkageError", "MODULES", "Mesh", "Options", "LinkPin", "LinkSlide", "Planetary", "Push", "Rack", "RackPiece", "RackSpec",
            "Rejected", "RingGear", "Sling", "Slide", "SliderCrank", "slider_crank",

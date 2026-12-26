@@ -16,6 +16,7 @@ class Tracker(rf.PatchArray):
     substrate = "ro4003c"  # project.toml gives its density; the rf kit its εr and TCεr
     taper = rf.taylor(-30, nbar=4)
     phase_bits = 6
+    feed = rf.feed_loss(0.3, 0.8)  # a transmit/receive module behind each patch: only its joint and the patch (assumed)
 
 
 class Search(rf.PatchArray):
@@ -23,6 +24,7 @@ class Search(rf.PatchArray):
     band = (9.95 * rf.GHz, 10.05 * rf.GHz)  # a pulse's 100 MHz: the beam squints at its ends
     elements = (8, 2)
     substrate = "ro4003c"
+    feed = rf.printed_feed("tree", "tree", board="ro4003c", thickness=0.508 * mm)  # one connector, printed splitters
 
 
 class Plate(Part):

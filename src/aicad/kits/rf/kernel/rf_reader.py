@@ -9,6 +9,7 @@ makers and the rf declarations' measurements.
   it in), and nothing here imports that kit.
 - `measure_*`: each declaration's line."""
 import math
+from dataclasses import replace
 
 from aicad.analysis.entity_keys import EntityKey
 from aicad.analysis.facets import FACETS, AnalysisError
@@ -23,6 +24,7 @@ from aicad.kits.rf import (
     RfPattern,
 )
 from aicad.kits.rf.array import ElementPattern
+from aicad.kits.rf.feed import PrintedFeed
 from aicad.kits.rf.patch import radiating_length
 from aicad.kits.rf.rf_solve import ArrayView, grating_lobe, moved_report
 
@@ -49,6 +51,18 @@ def _material_figure(name: str, material: str, profile) -> tuple:
     return float(found[0]), str(found[1])
 
 
+def _feed(part, profile):
+    """The antenna's feed, a printed one with its board's εr and loss tangent read; and why it can't be, else None."""
+    feed = part.feed_design()
+    if not isinstance(feed, PrintedFeed):
+        return feed, None
+    er, er_source = _material_figure("permittivity", feed.board, profile)
+    tan_d, tan_source = _material_figure("loss_tangent", feed.board, profile)
+    if er is None or tan_d is None:
+        return None, er_source if er is None else tan_source
+    return replace(feed, er=er, tan_d=tan_d, sources=f"{er_source}; {tan_source}"), None
+
+
 def arrays(sub) -> tuple:
     """The view `rf_arrays`: each antenna's `ArrayView`."""
     out, errors = {}, {}
@@ -66,6 +80,10 @@ def arrays(sub) -> tuple:
             errors[key] = er_source
             continue
         tc, tc_source = _material_figure("permittivity_tc", part.substrate, sub.profile)
+        feed, why = _feed(part, sub.profile)
+        if why is not None:
+            errors[key] = why
+            continue
         if part.element == "patch":
             element = ElementPattern("patch", radiating_length(length, width, h, er), width)
         elif part.element in ("aperture", "isotropic"):
@@ -80,7 +98,7 @@ def arrays(sub) -> tuple:
                                 path=part.path, code="bad-part")
         view = ArrayView(part.frequencies(), nx, ny, dx, dy, element, part.tapers(), bits, feeds, _rotation(b),
                          part.board.path, (length, width, h), part.substrate, er, er_source, tc,
-                         tc_source if tc is not None else "none known for this substrate")
+                         tc_source if tc is not None else "none known for this substrate", feed)
         out[key] = (view, part.path)
     return out, errors
 
@@ -92,7 +110,16 @@ def _known(facet: str, what: str, decl) -> None:
                             source=decl.source, code="missing-input")
 
 
+def _readable(decl, backbone) -> None:
+    """Refused, with why, where the view couldn't read the antenna (a board with no εr or loss tangent)."""
+    why = backbone.attribute_error("rf_arrays", EntityKey("antenna", decl.antenna.path))
+    if why is not None:
+        raise AnalysisError(f"{decl.label}: {decl.antenna.path}: {why}", path=decl.antenna.path, source=decl.source,
+                            code="missing-input")
+
+
 def pattern_plugin(node, decl, profile, backbone) -> RfPattern:
+    _readable(decl, backbone)
     reads = ()
     if decl.deform:
         _known("shift", "each element's displacement", decl)
@@ -101,6 +128,7 @@ def pattern_plugin(node, decl, profile, backbone) -> RfPattern:
 
 
 def patch_plugin(node, decl, profile, backbone) -> RfPatch:
+    _readable(decl, backbone)
     reads = ("temperature",)
     if decl.strain:
         _known("strain", "the board's strain", decl)
@@ -129,7 +157,7 @@ def _spec(node, decl, call) -> ArrayView:
 
 
 def measure_pattern(node, decl, call):
-    """The pattern's report: its gain, beamwidths, sidelobe and pointing, each with its band; warns
+    """The pattern's report: its directivity, gain, beamwidths, sidelobe and pointing, each with its band; warns
     `rf-grating-lobe` when one enters visible space at some frequency of the band."""
     got = solved(node, decl, call)
     key = EntityKey("antenna", decl.antenna.path)
@@ -143,8 +171,14 @@ def measure_pattern(node, decl, call):
         f"{spec.tapers[0].text} x {spec.tapers[1].text}"
     moved = " with its elements moved by their shift" if decl.deform else ""
     kind = {"patch": "patches", "aperture": "aperture cells", "isotropic": "isotropic elements"}[spec.element.kind]
+    d = _rng(*_band(got["directivity"], key))
+    if spec.feed is None:
+        gain = f"directivity {d} dBi (its losses not stated, so its gain is less)"
+    else:
+        gain = (f"gain {_rng(*_band(g, key))} dBi, its directivity {d} dBi less {_rng(*_band(got['loss'], key))} dB in its "
+                f"feed ({spec.feed.text})")
     msg = (f"{spec.nx}x{spec.ny} {kind} at {spec.dx:.2f} x {spec.dy:.2f} mm, {taper}, "
-           f"{f / 1e9:g} GHz{over}{moved}: gain {_rng(*_band(g, key))} dBi, beamwidth {_rng(bxl, bxh)}° x "
+           f"{f / 1e9:g} GHz{over}{moved}: {gain}, beamwidth {_rng(bxl, bxh)}° x "
            f"{_rng(byl, byh)}°, sidelobes {_rng(*_band(sl, key))} dB, pointing θ {_rng(tl, thh, '{:.3f}')}° "
            f"φ {_rng(pl, phh, '{:.1f}')}°")
     inputs = tuple(g.assumed)
@@ -173,7 +207,7 @@ def _pattern_of(node, decl, call):
 
 def measure_beam(node, decl, call):
     """Each limit against its figure's band: missed at every end (fail `rf-beam`), met at every end (pass), else a
-    pass warning `rf-beam-band`. Said: the worst one."""
+    pass warning `rf-beam-band`; a gain met with no losses known warns `rf-loss-unknown`. Said: the worst one."""
     pat = _pattern_of(node, decl, call)
     got = solved(node, pat, call)
     key = EntityKey("antenna", decl.antenna.path)
@@ -215,7 +249,12 @@ def measure_beam(node, decl, call):
         said = "; ".join(r[3] for r in straddle)
         return check_result(node, decl, PASS, f"met at some ends of its band only: {said}: the band's edges decide it",
                        warns="rf-beam-band", inputs=inputs)
-    return check_result(node, decl, PASS, "; ".join(r[3] for r in rows), inputs=inputs)
+    said = "; ".join(r[3] for r in rows)
+    if decl.gain is not None and _spec(node, decl, call).feed is None:
+        return check_result(node, decl, PASS, f"{said}: met before any loss: {decl.antenna.name}'s feed is not stated (feed = "
+                            f"rf.printed_feed(...) or rf.feed_loss(...)), so its gain is less than this",
+                            warns="rf-loss-unknown", inputs=inputs)
+    return check_result(node, decl, PASS, said, inputs=inputs)
 
 
 def _off(pointing, steer) -> float:

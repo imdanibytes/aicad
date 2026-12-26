@@ -42,7 +42,7 @@ def _analyse(project, target, **kw):
 
 def _figures(out) -> dict:
     got = {}
-    for facet in ("gain", "beamwidth", "sidelobe", "pointing", "f_res"):
+    for facet in ("directivity", "loss", "gain", "beamwidth", "sidelobe", "pointing", "f_res"):
         for _, fv in out.of(facet):
             for k, v in fv.values.items():
                 name = k.path.rsplit(".", 1)[-1]
@@ -83,6 +83,8 @@ def test_the_radar_heads_beams_against_their_golden(project):
     assert max(got["tracker.beamwidth"][0]) < 6.0 and min(got["search.beamwidth"][0]) > 10.0
     assert got["search.beamwidth"][0][1] > 40.0
     assert got["tracker.gain"][0] > got["search.gain"][0] + 12.0
+    # each gain is its directivity less its feed's loss
+    assert all(got[f"{a}.gain"][0] < got[f"{a}.directivity"][0] for a in ("tracker", "search"))
     assert fs.COUNTS["solves"]["rf.pattern"] >= 2
     if RECORD:
         GOLDEN.parent.mkdir(exist_ok=True)
@@ -181,4 +183,4 @@ def test_help_rf_and_the_kits_listing():
                  "grating lobe", "no mutual coupling" if "no mutual coupling" in text else "mutual coupling"):
         assert said in text, said
     rf_kit = next(k for k in registry.every_kit() if k.name == "rf")
-    assert {f.name for f in rf_kit.facets} == {"pattern", "gain", "beamwidth", "sidelobe", "pointing", "f_res"}
+    assert {f.name for f in rf_kit.facets} == {"pattern", "directivity", "loss", "gain", "beamwidth", "sidelobe", "pointing", "f_res"}

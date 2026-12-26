@@ -21,7 +21,8 @@ patterns and resonance as analyses, registered as the `rf` analysis kit (`KIT`).
   and `mount` is the board's underside. Each patch is sized for `freq` by the transmission-line model (`rf.patch`'s
   maths, `aicad.kits.rf.patch`) at its substrate's εr, unless `patch = (L, W)` says.
 - `pattern(antenna, steer=, deform=)`: element pattern x array factor at `freq` (and the ends of `band`), written
-  as facets of the antenna: `pattern` (dBi over θ 0..90° x φ 0..355°), `gain` (directivity, dBi, lossless),
+  as facets of the antenna: `pattern` (dBi over θ 0..90° x φ 0..355°), `directivity`, `loss` (its `feed`'s, dB),
+  `gain` (the one less the other, dBi),
   `beamwidth` (half-power, along x and along y), `sidelobe` (the highest lobe outside the main one, dB under it) and
   `pointing` (θ, φ). `deform=True` also reads each element's `shift[port]` (a growth analysis of the same checks()
   writes it, by facet name) as where the element really is.
@@ -49,7 +50,8 @@ from aicad.core.graph import ModelError
 from aicad.core.part import Assembly, Part
 from aicad.core.units import Hz, Length, Quantity, deg, mm, value_text
 from aicad.errors import caller_source
-from aicad.kits.rf.array import GRID_PHI, GRID_THETA, Taper, wavelength
+from aicad.kits.rf.array import GRID_PHI, GRID_THETA, Taper, TaperRange, wavelength
+from aicad.kits.rf.feed import ROUTES, PrintedFeed, StatedLoss, loss_tangent_of, parse_loss_tangent
 from aicad.kits.rf.patch import (
     design,
     parse_permittivity,
@@ -78,6 +80,46 @@ def chebyshev(sll: float = -30) -> Taper:
         return Taper("chebyshev", float(sll))
     except (TypeError, ValueError) as e:
         raise ModelError(f"rf.chebyshev(sll): {e}", code="bad-check-args", source=caller_source()) from None
+
+
+def between(one: Taper, other: Taper, *, likely: Taper) -> TaperRange:
+    """A taper not known exactly: `taper = rf.between(rf.uniform, rf.taylor(-30), likely=rf.taylor(-25))`. All three are
+    solved, and every figure of the beam is banded over them."""
+    if not all(isinstance(t, Taper) for t in (one, other, likely)):
+        raise ModelError("rf.between(one, other, likely=) takes three tapers: rf.uniform, rf.taylor(...) or "
+                         "rf.chebyshev(...)", code="bad-check-args", source=caller_source())
+    return TaperRange(likely, (one, other))
+
+
+def feed_loss(least: float, most: float | None = None) -> StatedLoss:
+    """An antenna's losses as known or measured, in dB: `feed = rf.feed_loss(0.5, 1.5)`, or one figure. All between its
+    connector and the air: lines, splitters, mismatch, the patches' own."""
+    line = caller_source()
+    lo = _db(least, "rf.feed_loss(least)", line, 0, 60)
+    hi = lo if most is None else _db(most, "rf.feed_loss(most)", line, 0, 60)
+    if lo is None or hi < lo:
+        raise ModelError(f"rf.feed_loss(least, most) is a loss in dB from the least to the most, got "
+                         f"{value_text(least)}, {value_text(most)}", code="bad-check-args", source=line)
+    return StatedLoss(lo, hi)
+
+
+def printed_feed(along_x: str, along_y: str, *, board: str, thickness, impedance: float = 50,
+                 roughness=None) -> PrintedFeed:
+    """An antenna's printed feed lines, their loss worked out: `feed = rf.printed_feed("series", "tree", board="ro4003c",
+    thickness=0.508 * mm)`. The lines run from the array's middle along y, then along x. "series": one line past each
+    element in turn; "tree": the same length to every element. `board`: the lines' laminate (its `permittivity` and
+    `loss_tangent`); `impedance` in Ω; `roughness`: its foil's RMS roughness (None: the laminate's standard foil).
+    The loss is the lines' alone, by the shortest way: splitters, mismatch and the patches' own come on top."""
+    line = caller_source()
+    if along_x not in ROUTES or along_y not in ROUTES:
+        raise ModelError(f"rf.printed_feed(along_x, along_y): each is 'series' or 'tree', got {value_text(along_x)}, "
+                         f"{value_text(along_y)}", code="bad-check-args", source=line)
+    if isinstance(impedance, bool) or not isinstance(impedance, (int, float)) or not 10 <= impedance <= 200:
+        raise ModelError(f"rf.printed_feed(impedance=) is in Ω, a plain number from 10 to 200, got "
+                         f"{value_text(impedance)}", code="bad-check-args", source=line)
+    rough = None if roughness is None else _quantity(roughness, "length", "rf.printed_feed(roughness=)", "2.8 * um") * 1e3
+    return PrintedFeed((along_x, along_y), board,
+                       _quantity(thickness, "length", "rf.printed_feed(thickness=)", "0.508 * mm"), float(impedance), rough)
 
 
 # --- the parts ------------------------------------------------------------------------------------------------------
@@ -142,8 +184,12 @@ class PatchArray(Assembly):
     - `freq`: its design frequency (`10 * rf.GHz`); `band`: `(f_lo, f_hi)` it works over, or None;
     - `elements`: `(nx, ny)`; `spacing`: a length or `(dx, dy)`, None for λ/2 at `freq`;
     - `substrate`: its board's material (εr from `[materials.<name>] permittivity`, else the kit's table);
-      `thickness`: the board's; `margin`: the board past the outer patches' centres (None: one spacing);
-    - `taper`: `rf.uniform`, `rf.taylor(...)`, `rf.chebyshev(...)` or a pair (along x, along y);
+      `thickness`: the board's; `margin`: the board past the outer patches' centres, a length or `(along x, along y)`
+      (None: one spacing);
+    - `taper`: `rf.uniform`, `rf.taylor(...)`, `rf.chebyshev(...)` , `rf.between(...)` or a pair
+      (along x, along y);
+    - `feed`: its losses, `rf.printed_feed(...)` or `rf.feed_loss(...)`; None: not known, and its gain is then only its
+      directivity;
     - `phase_bits`: its phase shifters' resolution (None: exact); `patch`: `(L, W)` lengths, None for designed;
     - `element`: "patch" (the cavity model, sized as drawn), "aperture" (an ideal cell, √cos θ) or "isotropic"."""
 
@@ -156,6 +202,7 @@ class PatchArray(Assembly):
     thickness: Length = 0.813 * mm
     margin = None
     taper = uniform
+    feed = None
     phase_bits = None
     patch = None
     element = "patch"
@@ -175,22 +222,32 @@ class PatchArray(Assembly):
 
     def pitch(self) -> tuple:
         """(dx, dy) in mm."""
-        s = self.spacing
-        if s is None:
+        if self.spacing is None:
             half = wavelength(self.frequency()) / 2
             return half, half
+        return self._lengths("spacing")
+
+    def _lengths(self, name: str) -> tuple:
+        """The attribute `name`, a length or (along x, along y), as a pair in mm."""
+        s = getattr(self, name)
         pair = s if isinstance(s, tuple) else (s, s)
         if len(pair) != 2:
-            raise ModelError(f"{type(self).__name__}.spacing is a length or (dx, dy), got {value_text(s)}",
+            raise ModelError(f"{type(self).__name__}.{name} is a length or (along x, along y), got {value_text(s)}",
                              code="bad-part", source=None)
-        return tuple(_quantity(x, "length", f"{type(self).__name__}.spacing", "15 * mm") for x in pair)
+        return tuple(_quantity(x, "length", f"{type(self).__name__}.{name}", "15 * mm") for x in pair)
+
+    def feed_design(self) -> PrintedFeed | StatedLoss | None:
+        if self.feed is not None and not isinstance(self.feed, (PrintedFeed, StatedLoss)):
+            raise ModelError(f"{type(self).__name__}.feed is rf.printed_feed(...), rf.feed_loss(...) or None, got "
+                             f"{value_text(self.feed)}", code="bad-part", source=None)
+        return self.feed
 
     def tapers(self) -> tuple:
         t = self.taper
         pair = t if isinstance(t, tuple) else (t, t)
-        if len(pair) != 2 or not all(isinstance(x, Taper) for x in pair):
-            raise ModelError(f"{type(self).__name__}.taper is rf.uniform, rf.taylor(...), rf.chebyshev(...) or a pair "
-                             f"of them (along x, along y), got {value_text(t)}", code="bad-part", source=None)
+        if len(pair) != 2 or not all(isinstance(x, (Taper, TaperRange)) for x in pair):
+            raise ModelError(f"{type(self).__name__}.taper is rf.uniform, rf.taylor(...), rf.chebyshev(...), rf.between(...) or a "
+                             f"pair of them (along x, along y), got {value_text(t)}", code="bad-part", source=None)
         return pair
 
     def frequencies(self) -> tuple:
@@ -236,7 +293,7 @@ class PatchArray(Assembly):
             raise ModelError(f"{type(self).__name__}: its patches ({length:.2f} x {width:.2f} mm) overlap at its spacing "
                              f"({dx:.2f} x {dy:.2f} mm): space them wider or give a smaller patch", code="bad-part",
                              source=None)
-        mx, my = (dx, dy) if self.margin is None else (_quantity(self.margin, "length", "margin", "10 * mm"),) * 2
+        mx, my = (dx, dy) if self.margin is None else self._lengths("margin")
         self.board = substrate_class(self.substrate)(width=((nx - 1) * dx + 2 * mx) * mm,
                                                      depth=((ny - 1) * dy + 2 * my) * mm, thickness=self.thickness)
         self.patches = [PatchPad(length=length * mm, width=width * mm).at(
@@ -354,9 +411,10 @@ def beam_ok(antenna, *, beamwidth=None, coverage=None, gain=None, sidelobes=None
             pattern: str | None = None, name: str | None = None, runs_at: str | None = None) -> BeamOk:
     """`antenna`'s beam, read from this checks()' `rf.pattern` of it (`pattern=`: the one of that name): each
     half-power width at most `beamwidth` (a narrow beam: an angle, or (along x, along y)) and at least `coverage` (a
-    wide one), its directivity at least `gain` dBi, every sidelobe at most `sidelobes` dB under the peak (a grating
+    wide one), its gain, losses and all, at least `gain` dBi, every sidelobe at most `sidelobes` dB under the peak (a grating
     lobe among them), its peak within `pointing` of where it is steered. Over the band: pass when every end meets
-    them, fail (`rf-beam`) when one is missed at every end, else a pass that warns `rf-beam-band`."""
+    them, fail (`rf-beam`) when one is missed at every end, else a pass that warns `rf-beam-band`. A gain met by an
+    antenna whose `feed` isn't stated warns `rf-loss-unknown`: its losses are still to come off."""
     line = caller_source()
     target = _antenna(antenna, "rf.beam_ok", line)
     bw, cov = _pair(beamwidth, "rf.beam_ok(beamwidth=)", line), _pair(coverage, "rf.beam_ok(coverage=)", line)
@@ -446,7 +504,7 @@ def detune_ok(antenna, *, within, patch: str | None = None, name: str | None = N
 @dataclass(frozen=True)
 class RfPattern:
     """`rf.pattern`'s solve: the antenna `antenna` (its path) steered to `steer`, its elements moved by `shift` when
-    `reads` has it. Writes the antenna's `pattern`, `gain`, `beamwidth`, `sidelobe` and `pointing`, each banded over
+    `reads` has it. Writes the antenna's `pattern`, `directivity`, `loss`, `gain`, `beamwidth`, `sidelobe` and `pointing`, each banded over
     the band's ends (and the shifts' bands)."""
 
     scope: str
@@ -455,9 +513,9 @@ class RfPattern:
     reads: tuple = ()
     source: str | None = None
     name: ClassVar[str] = "rf.pattern"
-    version: ClassVar[int] = 1
+    version: ClassVar[int] = 2
     carries_bands: ClassVar[bool] = True
-    writes: ClassVar[tuple] = ("pattern", "gain", "beamwidth", "sidelobe", "pointing")
+    writes: ClassVar[tuple] = ("pattern", "directivity", "loss", "gain", "beamwidth", "sidelobe", "pointing")
     views: ClassVar[tuple] = ("rf_arrays",)
 
     def solve(self, view) -> dict:
@@ -514,7 +572,9 @@ KIT = register(Kit(
     entities={"antenna": f"{_KERNEL}:antennas"},
     facets=(Facet("pattern", ("antenna",), "dBi", shape=("array", (len(GRID_THETA), len(GRID_PHI))),
                   means="an antenna's directive gain over θ 0..90° x φ 0..355° (its own frame)"),
-            Facet("gain", ("antenna",), "dBi", means="an antenna's directivity at its peak (lossless)"),
+            Facet("directivity", ("antenna",), "dBi", means="an antenna's directivity at its peak, before any loss"),
+            Facet("loss", ("antenna",), "dB", means="an antenna's loss in its feed (0 when its feed isn't stated)"),
+            Facet("gain", ("antenna",), "dBi", means="an antenna's gain at its peak: its directivity less its loss"),
             Facet("beamwidth", ("antenna",), "deg", shape=("array", (2,)),
                   means="an antenna's half-power widths along its x and along its y"),
             Facet("sidelobe", ("antenna",), "dB", means="an antenna's highest lobe outside its main one, under it"),
@@ -523,9 +583,9 @@ KIT = register(Kit(
     plugins=(RfPattern, RfPatch),
     views=(KitView("rf_arrays", f"{_KERNEL}:arrays"),),
     solvers=(Solver(PatternAnalysis, f"{_KERNEL}:pattern_plugin",
-                    writes=("pattern", "gain", "beamwidth", "sidelobe", "pointing"), reads=("temperature", "shift"),
+                    writes=("pattern", "directivity", "loss", "gain", "beamwidth", "sidelobe", "pointing"), reads=("temperature", "shift"),
                     plugins=("rf.pattern",),
-                    tables=("gain", "beamwidth", "sidelobe", "pointing", "pattern"), kind="antenna",
+                    tables=("directivity", "loss", "gain", "beamwidth", "sidelobe", "pointing", "pattern"), kind="antenna",
                     json_key="rf_patterns",
                     absent="no rf.pattern in any checks(): yield rf.pattern(self.antenna) (aicad help rf)"),
              Solver(PatchAnalysis, f"{_KERNEL}:patch_plugin", writes=("f_res",), reads=("temperature", "strain"), plugins=("rf.patch",),
@@ -536,6 +596,7 @@ KIT = register(Kit(
              Reader("rf.detune_ok", ("f_res[antenna]",), "the patches' resonance against the antenna's freq")),
     codes=(Code("rf-beam", "rf.beam_ok: a figure misses its limit at every end of the band"),
            Code("rf-beam-band", "rf.beam_ok: a figure meets its limit at some ends of the band and not others"),
+           Code("rf-loss-unknown", "rf.beam_ok: a gain met by an antenna whose feed's losses aren't stated"),
            Code("rf-grating-lobe", "rf.pattern: a grating lobe in visible space (spacing over λ/(1 + |sin θ₀|))"),
            Code("rf-detuned", "rf.detune_ok: the patches' resonance outside its limit across its band"),
            Code("rf-detune-band", "rf.detune_ok: the resonance's band straddles the limit")),
@@ -545,8 +606,12 @@ KIT = register(Kit(
                 Property("permittivity_tc", "1/K", "its permittivity's temperature coefficient (TCDk): rf.patch's "
                          "drift with temperature", "rf", parse=parse_tc,
                          default="aicad.kits.rf.patch:permittivity_tc_of",
-                         example="40e-6")),
+                         example="40e-6"),
+                Property("loss_tangent", "", "its loss tangent (Df) near the antenna's frequency: rf.printed_feed's loss",
+                         "rf", parse=parse_loss_tangent, default="aicad.kits.rf.feed:loss_tangent_of",
+                         example="0.0027")),
     tables=(Table("pattern", hide_zero=False, cell=_pattern_cell), Table("gain", hide_zero=False, cell=_db_cell),
+            Table("directivity", hide_zero=False, cell=_db_cell), Table("loss", hide_zero=False, cell=_db_cell),
             Table("beamwidth", hide_zero=False, cell=_pair_cell), Table("sidelobe", hide_zero=False, cell=_db_cell),
             Table("pointing", hide_zero=False, cell=_pair_cell), Table("f_res", hide_zero=False, cell=_ghz_cell)),
     asking="An antenna's beam is yielded from checks(): yield rf.pattern(self.antenna, steer=(θ, φ)) with "
@@ -562,10 +627,13 @@ __all__ = [
     "PatchPad",
     "Substrate",
     "beam_ok",
+    "between",
     "chebyshev",
     "detune_ok",
+    "feed_loss",
     "patch",
     "pattern",
+    "printed_feed",
     "taylor",
     "uniform",
 ]

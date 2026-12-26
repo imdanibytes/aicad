@@ -14,6 +14,7 @@ from aicad.checks import Input
 from aicad.kits.rf.array import (
     Array,
     ElementPattern,
+    TaperRange,
     beam,
     direction,
     grating_limit,
@@ -29,7 +30,7 @@ class ArrayView:
     `element`, `tapers`, `bits`, `feeds` (each element's feed port, x fastest), `rotation` (its frame's axes in world
     coordinates, rows x, y, z: a world vector v is (R·v) in its frame), its board's `board` path, the patch as drawn
     `patch` (L, W, h mm), its substrate's `material`, `er` (with `er_source`) and `tc` (1/K, with `tc_source`, or
-    None)."""
+    None), and its `feed` (a `PrintedFeed` or `StatedLoss`, None when its losses aren't known)."""
 
     freqs: tuple
     nx: int
@@ -48,14 +49,29 @@ class ArrayView:
     er_source: str
     tc: float | None
     tc_source: str
+    feed: object = None
 
-    def array(self, freq: float, steer: tuple, shifts: tuple = ()) -> Array:
-        return Array(freq, self.nx, self.ny, self.dx, self.dy, self.element, self.tapers[0], self.tapers[1],
-                     steer, self.bits, shifts)
+    def taper_pairs(self) -> list:
+        """The (along x, along y) tapers to solve, the likely pair first."""
+        each = [(t.likely, *t.ends) if isinstance(t, TaperRange) else (t,) for t in self.tapers]
+        return list(dict.fromkeys(itertools.product(*each)))
+
+    def array(self, freq: float, steer: tuple, shifts: tuple = (), tapers: tuple | None = None) -> Array:
+        tx, ty = tapers or self.taper_pairs()[0]
+        return Array(freq, self.nx, self.ny, self.dx, self.dy, self.element, tx, ty, steer, self.bits, shifts)
+
+    def losses(self, freq: float, tapers: tuple) -> tuple:
+        """Its feed's (least, likely, most) loss in dB at `freq`; none known: 0, so its gain is the most it can be."""
+        if self.feed is None:
+            return 0.0, 0.0, 0.0
+        arr = self.array(self.freqs[1], (0.0, 0.0), tapers=tapers)
+        return self.feed.losses(freq, *arr.lattice(), arr.excitation())
 
 
 MODEL = Input("model", "array factor x isolated element pattern (no mutual coupling, no scan blindness)", "typical",
               "aicad.kits.rf.array")
+UNKNOWN_LOSS = Input("losses", "not stated: its gain is its directivity, the most it can be", "typical",
+                     "rf.PatchArray.feed")
 
 
 def _local(rotation, v) -> tuple:
@@ -90,7 +106,8 @@ def solve_pattern(plugin, view) -> dict:
                             source=plugin.source, code="missing-input")
     spec = found[0]
     lo, f0, hi = spec.freqs
-    assumed = [MODEL]
+    assumed = [MODEL, UNKNOWN_LOSS if spec.feed is None else
+               Input("losses", spec.feed.text, "declared", "rf.PatchArray.feed")]
     shifts = [()]
     if "shift" in plugin.reads:
         shift = view.read("shift")
@@ -98,7 +115,9 @@ def solve_pattern(plugin, view) -> dict:
         assumed.extend(shift.assumed)
     # its phase shifters are set at f0: at the band's ends the beam squints, and its elements' shifts add to that
     freqs = [f0, *sorted({lo, hi} - {f0})]  # the nominal first
-    runs = [beam(spec.array(f0, plugin.steer, s), f) for f, s in itertools.product(freqs, shifts)]
+    cases = list(itertools.product(freqs, shifts, spec.taper_pairs()))
+    runs = [beam(spec.array(f0, plugin.steer, s, t), f) for f, s, t in cases]
+    lost = [spec.losses(f, t) for f, _, t in cases]
     nominal = runs[0]
     grid = np.asarray(nominal.grid)
     stack = np.stack([np.asarray(r.grid) for r in runs])
@@ -116,8 +135,10 @@ def solve_pattern(plugin, view) -> dict:
         return get(nominal), (min(vals), max(vals))
 
     out = {}
-    v, b = scalar(lambda r: r.gain)
-    out["gain"] = (v, b)
+    out["directivity"] = scalar(lambda r: r.gain)
+    out["loss"] = lost[0][1], (min(x[0] for x in lost), max(x[2] for x in lost))
+    out["gain"] = nominal.gain - lost[0][1], (min(r.gain - x[2] for r, x in zip(runs, lost)),
+                                              max(r.gain - x[0] for r, x in zip(runs, lost)))
     out["beamwidth"] = pair(lambda r: r.beamwidth)
     out["sidelobe"] = scalar(lambda r: max(r.sidelobe, -300.0))
     # φ banded about the nominal's, unwrapped (a band across 0° reads -0.2 to 0.3, not 0.3 to 359.8)

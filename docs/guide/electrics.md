@@ -341,6 +341,13 @@ __main_part__ = Warmer
 
 `aicad analyse` prints every pin's voltage and every component's current and heat, each with its range over what `within=` and `celsius=` allow. A `limit` holds them at rest and in every sim: one that is past its limit all over its range fails, and one whose range crosses it warns `limit-band`. A component made in a part's `build()` gives its heat to that part, so a `thermal.network` has it; `circuit.temps_ok()` then holds the part to the temperatures its circuit was solved at. `circuit.starts_ok` holds the first moments after the supplies come on: by when a voltage is there, how far it overshoots, how large the inrush is.
 
-An answer is held to two tests of aicad's own before it is used: the currents at every junction add up, and every component follows its own law. A circuit that ngspice finds no answer for, or that never settles, is a failed check (`program-unsettled`).
+A switching converter is held by its ripple (`limit(self.load.plus, "voltage_swing", at_most=0.05 * V)`, peak to peak) and by `circuit.loses_ok(self.load, at_most=5 * W, efficiency=0.9)`, what the circuit turns into heat on the way to its loads. Both rest on four things that a schematic leaves out:
 
-It does not say how a circuit answers to frequency, and it has no transformers, no noise and no board copper. `aicad help circuit` lists the components and the rest of what is not read.
+- **The coil under load.** A coil's datasheet inductance is the one at no current. Give its curve, `circuit.Inductor(henries=50e-6, falls=((5 * A, 0.9), (10 * A, 0.7)))`, or what it is wound on, `circuit.Inductor(turns=23, core=circuit.T106_26)`, which adds the core's loss by its maker's curve. With neither, the inductance is taken as the same at any current and the check's record says so. A coil that carries more than its curve is known to has no answer.
+- **What is known loosely.** `circuit.Between(0.011, 0.02, 0.045)` is a value's least, likely and most, for a capacitor's `ohms=` as for its `farads=`; a `Device`'s goes by its model's own name, `values={"RS": circuit.Between(0.03, 0.04, 0.056)}`.
+- **Both transistors off.** `circuit.SquareWave(every=, on=, after=)` comes on late, so that two gates of one period leave a dead time between them.
+- **Where it begins.** A converter that feeds its own driver can run or stay off. `circuit.Capacitor(begins=12 * V)` says which; without it, the circuit is found off.
+
+An answer is held to three tests of aicad's own before it is used: no coil is past its curve, the currents at every junction add up, and every component follows its own law. A circuit that ngspice finds no answer for, or that never settles, is a failed check (`program-unsettled`).
+
+It does not say how a circuit answers to frequency, and it has no control loop (a converter's `on=` is found by hand), no transformers, no noise and no board copper. `aicad help circuit` lists the components and the rest of what is not read.

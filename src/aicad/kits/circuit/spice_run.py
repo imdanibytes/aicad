@@ -40,6 +40,7 @@ RETURNED = 2e-3  # the share of what a capacitor or an inductor takes in that it
 STEADY = 5e-3  # how much a voltage or a current may still change from one half of what is read to the other: a highest one
 # comes out that much apart by where the steps fall
 STEPPED = 2e-2  # how much a step half as long may change a highest or a lowest
+FLUX = 1e-3  # A into the capacitor that stands for a coil's flux, a volt across the coil
 LEAST_AMPS, LEAST_VOLTS = 1e-6, 1e-4  # under these a share is taken of these
 
 
@@ -55,6 +56,10 @@ class CircuitCase:
     @property
     def count(self) -> int:
         return 1 + max(n for pins in self.nodes for n in pins)
+
+    @property
+    def waved(self) -> bool:
+        return any(e.wave for e in self.elements)
 
     def name_of(self, node: int) -> str:
         """A junction in the design's words: a pin at it."""
@@ -82,14 +87,35 @@ class CircuitRun:
             return values[..., 0]
         return np.trapezoid(values, self.times, axis=-1) / (self.times[-1] - self.times[0])
 
+    def swing(self, values: np.ndarray) -> np.ndarray:
+        """How far `values` (..., times) go from their lowest to their highest each time round, on average over the times it goes
+        round: what a solver's steps let the whole wave drift by, over many, is not its swing."""
+        waves = periods(self.case)
+        if waves is None:
+            return np.ptp(values, axis=-1)
+        rounds = max(round((self.times[-1] - self.times[0]) / waves[1]), 1)
+        begins = np.searchsorted(self.times, np.linspace(self.times[0], self.times[-1], rounds + 1)[:-1])
+        return (np.maximum.reduceat(values, begins, axis=-1) - np.minimum.reduceat(values, begins, axis=-1)).mean(axis=-1)
+
     def heat(self, i: int) -> float:
         """What element `i` turns into heat, W: its resistance's, for one that stores or supplies; the power it takes, for
         one that uses it."""
         e, amps = self.case.elements[i], self.amps[i]
         if e.kind in ("capacitor", "inductor", "supply"):
-            return float(self.mean(amps[0] ** 2)) * e.ohms
-        taken = sum(self.volts[n] * amps[k] for k, n in enumerate(self.case.nodes[i]))
-        return e.heats * float(self.mean(taken))
+            return float(self.mean(amps[0] ** 2)) * e.ohms + self.core_heat(i)
+        return e.heats * self.taken(i)
+
+    def taken(self, i: int) -> float:
+        """The power element `i` takes in at its pins, on average, W."""
+        return float(self.mean(sum(self.volts[n] * self.amps[i][k] for k, n in enumerate(self.case.nodes[i]))))
+
+    def core_heat(self, i: int) -> float:
+        """What the core of element `i`, an inductor, turns into heat, W, by its maker's curve: its whole swing, once every shortest
+        wave of the circuit's. The curves are for a sine; and nothing in the circuit gives this heat, which is reckoned after it."""
+        e, waves = self.case.elements[i], periods(self.case)
+        if e.coil is None or waves is None:
+            return 0.0
+        return e.core_share * e.coil.watts(e.value * float(self.swing(e.coil.flux_at(self.amps[i][0]))), 1 / waves[0])
 
     def part(self, begin: float, end: float) -> "CircuitRun":
         """It from `begin` to `end` (shares of its time)."""
@@ -105,10 +131,13 @@ def _supplied(e, steady: bool) -> str:
     """A supply's volts as ngspice takes them: what they are on average, where the answer sought is `steady`."""
     if steady or not e.wave:
         return f"DC {e.value * wave_mean(e.wave):.12g}"
-    kind, period, edge, stays = e.wave
+    kind, period, edge, stays, after = e.wave
     if kind == "sine":
         return f"SIN(0 {e.value:.12g} {1 / period:.15g})"
-    return f"PULSE(0 {e.value:.12g} 0 {edge:.12g} {edge:.12g} {stays:.12g} {period:.15g})"
+    if after + 2 * edge + stays > period * (1 + 1e-9):  # on as its period begins: the same wave, by when it is off
+        off = period - 2 * edge - stays
+        return f"PULSE({e.value:.12g} 0 {after - off - edge:.12g} {edge:.12g} {edge:.12g} {off:.12g} {period:.15g})"
+    return f"PULSE(0 {e.value:.12g} {after:.12g} {edge:.12g} {edge:.12g} {stays:.12g} {period:.15g})"
 
 
 def _lines(i: int, e, steady: bool, stored: float | None) -> list:
@@ -116,17 +145,23 @@ def _lines(i: int, e, steady: bool, stored: float | None) -> list:
     pins = [f"p{i}_{k}" for k in range(len(e.pins))]
     if e.kind == "device":
         letter, name, settings, _ = e.model
-        return [f"{letter}{i} {' '.join(pins)} {name} {settings}".rstrip()]
+        given = " ".join(f"{n}={v:.12g}" for n, v in e.values)
+        return [f"{letter}{i} {' '.join(pins)} {name} {settings} {given}".rstrip()]
     a, b = pins
     if e.kind == "resistor":
         return [f"R{i} {a} {b} {e.value:.12g}"]
     if e.kind == "draw":
         return [f"B{i} {a} {b} I={e.value:.12g}*max(0,min(1,V({a},{b})*10))"]
+    inner, more = f"q{i}" if e.ohms else b, [f"RS{i} q{i} {b} {e.ohms:.12g}"] if e.ohms else []
+    if e.coil:  # its flux, in amps of the inductance it begins with, is the volts of a capacitor its own volts charge
+        begun = "" if stored is None else f" IC={float(e.coil.flux_at(stored)):.12g}"
+        curve = ", ".join(f"{x:.9g}, {y:.9g}" for y, x in zip(*e.coil.both_ways))
+        return [f"BF{i} 0 f{i} I=V({a},{inner})*{FLUX:g}", f"CF{i} f{i} 0 {e.value * FLUX:.12g}{begun}",
+                f"BL{i} {a} {inner} I=pwl(V(f{i}), {curve})", *more]
     begun = "" if stored is None else f" IC={stored:.12g}"
-    inner = f"q{i}" if e.ohms else b
     what = {"capacitor": f"C{i} {a} {inner} {e.value:.12g}{begun}", "inductor": f"L{i} {a} {inner} {e.value:.12g}{begun}",
             "supply": f"V{i} {a} {inner} {_supplied(e, steady)}"}[e.kind]
-    return [what, *([f"RS{i} {inner} {b} {e.ohms:.12g}"] if e.ohms else [])]
+    return [what, *more]
 
 
 def _node(n: int) -> str:
@@ -225,7 +260,8 @@ def _law(got: CircuitRun, i: int) -> float:
     kept = volts - amps * e.ohms  # over a capacitor itself, or an inductor itself
     if len(got.times) == 1:
         return float(abs(amps[0])) / LEAST_AMPS if e.kind == "capacitor" else float(abs(kept[0])) / most
-    rate, state, floor = (amps, kept, LEAST_VOLTS) if e.kind == "capacitor" else (kept, amps, LEAST_AMPS)
+    held = e.coil.flux_at(amps) if e.coil else amps
+    rate, state, floor = (amps, kept, LEAST_VOLTS) if e.kind == "capacitor" else (kept, held, LEAST_AMPS)
     steps = np.diff(got.times)
     taken = np.concatenate([[0.0], np.cumsum((rate[1:] + rate[:-1]) / 2 * steps)]) / e.value
     moved = state - state[0]
@@ -249,9 +285,9 @@ def _kept(got: CircuitRun) -> float:
 
 
 def figures(got: CircuitRun) -> np.ndarray:
-    """What a circuit is judged by, one after another: the mean, the least and the most of each junction's voltage; the mean
-    current into each pin; each element's heat, the most volts across its pins and the most amps in one."""
-    out = [got.mean(got.volts), got.volts.min(axis=1), got.volts.max(axis=1), *(got.mean(a) for a in got.amps)]
+    """What a circuit is judged by, one after another: the mean, the least, the most and the swing of each junction's
+    voltage; the mean current into each pin; each element's heat, the most volts across its pins and the most amps in one."""
+    out = [got.mean(got.volts), got.volts.min(axis=1), got.volts.max(axis=1), got.swing(got.volts), *(got.mean(a) for a in got.amps)]
     for i, (at, amps) in enumerate(zip(got.case.nodes, got.amps)):
         own = got.volts[list(at)]
         out.append(np.array([got.heat(i), float((own.max(axis=0) - own.min(axis=0)).max()), float(np.abs(amps).max())]))
@@ -260,15 +296,16 @@ def figures(got: CircuitRun) -> np.ndarray:
 
 def scales(got: CircuitRun) -> np.ndarray:
     """How large each of `figures` is counted as, for a change in it to be a share: a mean, as what it is the mean of (a
-    capacitor's current comes to nothing, but is no better known for that); none less than a thousandth of the most in the circuit."""
+    capacitor's current comes to nothing, but is no better known for that); none less than a thousandth of the most in the circuit, a swing
+    than a tenth of that."""
     volts = max(float(np.abs(got.volts).max()), LEAST_VOLTS)
     amps = max(max(float(np.abs(a).max()) for a in got.amps), LEAST_AMPS)
     n = sum(len(at) for at in got.case.nodes)
-    floor = np.concatenate([np.full(3 * got.case.count, volts), np.full(n, amps),
+    floor = np.concatenate([np.full(3 * got.case.count, volts), np.full(got.case.count, 0.1 * volts), np.full(n, amps),
                             np.tile((volts * amps, volts, amps), len(got.case.nodes))]) * 1e-3
     size = np.abs(figures(got))
     size[:got.case.count] = got.mean(np.abs(got.volts))
-    size[3 * got.case.count:3 * got.case.count + n] = np.concatenate([got.mean(np.abs(a)) for a in got.amps])
+    size[4 * got.case.count:4 * got.case.count + n] = np.concatenate([got.mean(np.abs(a)) for a in got.amps])
     return np.maximum(size, floor)
 
 
@@ -278,9 +315,15 @@ def _change(a: CircuitRun, b: CircuitRun, read=figures, scale=scales) -> float:
     return float((np.abs(read(a) - read(b)) / np.maximum(scale(a), scale(b))).max())
 
 
+def _past(got: CircuitRun) -> float:
+    """The most current in any coil with a curve, as a share of the curve's last."""
+    return max((float(np.abs(a[0]).max()) / e.coil.amps[-1] for e, a in zip(got.case.elements, got.amps) if e.coil), default=0.0)
+
+
 def _signs(got: CircuitRun) -> tuple:
     return (Settled("the share of the current at a junction that does not add up:", _unbalanced(got), BALANCED),
-            Settled("how far a component is from its own law:", max(_law(got, i) for i in range(len(got.case.elements))), LAWFUL))
+            Settled("how far a component is from its own law:", max(_law(got, i) for i in range(len(got.case.elements))), LAWFUL),
+            Settled("a coil's current, as a share of the most its curve is known to:", _past(got), 1.0))
 
 
 # --- the state it goes on in ----------------------------------------------------------------------------------------
@@ -317,6 +360,7 @@ def _repeating(run: ProgramRun, case: CircuitCase, label: str, begun: tuple | No
     short, whole = periods(case)
     if begun is None:
         begun = stored_in(_run(run, case, f"{label}-mean", ".op", steady=True)[0])
+        begun = tuple(b if e.begins is None else e.begins for b, e in zip(begun, case.elements))
     count, done = FIRST, 0
     while True:
         length, read = count * whole, max(count // 4, 2) * whole
@@ -343,6 +387,9 @@ def _repeating(run: ProgramRun, case: CircuitCase, label: str, begun: tuple | No
 def _settled(run: ProgramRun, case: CircuitCase, label: str, begun: tuple | None = None) -> tuple:
     if periods(case) is not None:
         return _repeating(run, case, label, begun)
+    if first := next((e.path for e in case.elements if e.begins is not None), None):
+        raise AnalysisError(f"{first}: begins= is for a circuit with a wave in it: a steady one is solved as it stands", path=first,
+                            code="bad-call-args")
     got, said = _run(run, case, label, ".op")
     return got, _signs(got), said
 

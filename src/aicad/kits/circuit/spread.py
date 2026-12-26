@@ -18,11 +18,12 @@ TIMEOUT = 900.0  # s, for all the trials of one circuit
 
 @dataclass(frozen=True)
 class ValueRange:
-    """A value from `low` to `high`: of element `of`, or how warm the circuit is (`of` None)."""
+    """A value from `low` to `high`: `field` of element `of` (`CircuitElement.put`), or how warm the circuit is (`of` None)."""
 
     of: int | None
     low: float
     high: float
+    field: str = "value"
 
     def put(self, case: CircuitCase, share: float) -> CircuitCase:
         """`case` with it at `share` of the way from its low end to its high."""
@@ -30,7 +31,7 @@ class ValueRange:
         if self.of is None:
             return replace(case, celsius=value)
         elements = list(case.elements)
-        elements[self.of] = replace(elements[self.of], value=value)
+        elements[self.of] = elements[self.of].put(self.field, value)
         return replace(case, elements=tuple(elements))
 
 

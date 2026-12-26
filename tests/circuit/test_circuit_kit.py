@@ -261,6 +261,15 @@ def test_a_loose_pin_and_a_circuit_with_no_ground_are_refused(by_hand):
     (lambda: circuit.Capacitor(farads=-1.0), "farads="),
     (lambda: circuit.CurrentDraw(), "amps="),
     (lambda: circuit.Diode(drop=0.7 * V), "amps="),
+    (lambda: circuit.Diode(drop=0.7 * V, amps=1 * A, within=0.1), "would do nothing"),
+    (lambda: circuit.Device(pins=("a", "b"), model="X", text=".subckt X a b\n.ends", within=0.1), "values="),
+    (lambda: circuit.Device(pins=("a", "b"), model="X", text=".subckt X a b\n.ends", values={"RS": 1.0}), "does not take RS"),
+    (lambda: circuit.Resistor(ohms=circuit.Between(3.0, 2.0, 4.0)), "its least"),
+    (lambda: circuit.Resistor(ohms=circuit.Between(1.0, 2.0, 4.0), within=0.1), "two ranges"),
+    (lambda: circuit.Capacitor(farads=1e-6, begins=12), "begins="),
+    (lambda: circuit.Inductor(henries=1e-6, falls=((5 * A, 0.7), (3 * A, 0.5))), "falls="),
+    (lambda: circuit.Inductor(henries=1e-6, turns=20), "core="),
+    (lambda: circuit.Inductor(henries=1e-6, turns=20, core=circuit.T106_26), "leave out henries="),
     (lambda: circuit.Supply(volts=5 * V, wave="square"), "SquareWave"),
     (lambda: circuit.Lead(of="feed"), "a cable of the design"),
     (lambda: circuit.Device(pins=("a", "b"), kind="diode", model="DX", text=".model DY D()"), "no .model DX"),
@@ -275,7 +284,7 @@ def test_a_component_said_wrongly_is_refused(make, words):
 
 
 def test_waves_are_checked_where_they_are_made():
-    for wrong in ({"on": 1.0}, {"edge": 0.6 * s}, {"every": 5}):
+    for wrong in ({"on": 1.0}, {"edge": 0.6 * s}, {"every": 5}, {"after": 1 * s}, {"after": 0.4995 * s}):
         with pytest.raises(ModelError):
             circuit.SquareWave(**{"every": 1 * s, **wrong})
 
@@ -287,6 +296,40 @@ def test_starts_ok_is_told_what_it_can_hold():
                                 (rig, {"never_over": 1 * A}, "takes a pin")):
         with pytest.raises(ModelError, match=words):
             circuit.starts_ok(subject, by=1 * s, **how)
+
+
+def test_what_a_circuit_loses_is_all_but_what_its_loads_take(by_hand):
+    """12V over 2k and 10k: a sixth of it is lost in the 2k."""
+    class Feed(Divider):
+        asks = {"at_most": 12 * V}
+        how = {}
+
+        def checks(self):
+            yield circuit.loses_ok(self.top, **self.how, name="losses")
+    for how, holds in (({"at_most": 0.0021 * W}, True), ({"at_most": 0.0019 * W}, False), ({"efficiency": 0.83}, True),
+                       ({"efficiency": 0.8334}, False)):
+        check = results(made(Feed, how=how)())["losses"]
+        assert check.passed is holds and check.code == (None if holds else "circuit-losses"), check.message
+    assert "0.002W" in check.message and "83.3% efficient (83.1% to 83.6%)" in check.message, check.message
+
+
+def test_a_value_s_ends_need_not_be_even(by_hand):
+    class Uneven(Divider):
+        def build(self):
+            super().build()
+            self.more = circuit.Resistor(ohms=circuit.Between(1e3, 2e3, 6e3))
+            connect(self.more.a, self.supply.plus)
+            connect(self.more.b, self.ground.pin)
+            limit(self.more, "peak_amps", at_most=0.011 * A)
+    check = next(c for c in results(Uneven()).values() if "more" in c.message)
+    assert "0.006" in check.message and "0.002" in check.message and "0.012" in check.message, check.message
+
+
+def test_a_core_gives_up_what_its_maker_says():
+    core = circuit.T106_26
+    amps = 50 * 64.9 / (0.4 * np.pi / 0.1 * 20)
+    assert core.share(20, amps) == pytest.approx(0.552, abs=1e-3)
+    assert core.loss.density(0.014, 1e5) == pytest.approx(83, rel=5e-3)
 
 
 def test_without_ngspice_the_check_fails_and_says_how_to_get_it(monkeypatch, ngspice):

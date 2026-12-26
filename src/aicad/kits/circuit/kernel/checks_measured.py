@@ -1,4 +1,4 @@
-"""`circuit.starts_ok` and `circuit.temps_ok` measured."""
+"""`circuit.starts_ok`, `circuit.loses_ok` and `circuit.temps_ok` measured."""
 import numpy as np
 
 from aicad.analysis.entity_keys import PartKey
@@ -7,7 +7,7 @@ from aicad.analysis.kernel.backbone_reader import reading
 from aicad.checks import FAIL, PASS
 from aicad.core.connect import FlowPort
 from aicad.core.graph import ModelError, root_of
-from aicad.core.units import A, V
+from aicad.core.units import A, V, W
 from aicad.kernel.measure.base import check_result
 from aicad.kits.circuit.kernel.circuit_reader import circuits_of, components
 from aicad.kits.circuit.solved import assumed, case_of
@@ -33,6 +33,14 @@ def _amps_figures(i: int):
     return read, lambda got: np.maximum(read(got), 1e-9)
 
 
+def _said(circuit, root, call) -> tuple:
+    """`(its CircuitCase, its ranges)`, of what the design or the sim says of each component."""
+    def said(facet: str, key) -> tuple:
+        got = reading(key, facet, root, call.profile)
+        return got.values[key], got.bands.get(key)
+    return case_of(circuit, said)
+
+
 def measure_starts(node, decl, call):
     subject, root = decl.subject, root_of(node.part)
     pin = isinstance(subject, FlowPort)
@@ -48,11 +56,7 @@ def measure_starts(node, decl, call):
     if found is None:
         raise ModelError(f"{decl.label}: {subject.path} is in no circuit of {root.path}", code="bad-check-args", source=decl.source)
     circuit, which = found
-
-    def said(facet: str, key) -> tuple:
-        got = reading(key, facet, root, call.profile)
-        return got.values[key], got.bands.get(key)
-    case, ranges = case_of(circuit, said)
+    case, ranges = _said(circuit, root, call)
     by = decl.by.value
     read, scale = _pin_figures(which, by) if pin else _amps_figures(which)
     answer = solve_over(case, ranges, over=2 * by, read=read, scale=scale)
@@ -74,6 +78,36 @@ def measure_starts(node, decl, call):
     words = f"takes at most {most:.4g}A as it starts"
     wrong = most > decl.never_over.value
     return result(FAIL if wrong else PASS, words, most * A, decl.never_over, "circuit-start" if wrong else None)
+
+
+def _loss_figures(loads: set):
+    """What is read of a circuit: the watts it loses, and the share its `loads` (the numbers of their elements) get."""
+    def read(got) -> np.ndarray:
+        kinds = [e.kind for e in got.case.elements]
+        lost = sum(got.heat(i) if k in ("capacitor", "inductor", "supply") else got.taken(i) for i, k in enumerate(kinds) if i not in loads)
+        used = sum(got.taken(i) for i in loads)
+        return np.array([lost, used / (used + lost) if used + lost > 0 else 0.0])
+    return read, lambda got: np.maximum(np.abs(read(got)), 1e-9)
+
+
+def measure_loses(node, decl, call):
+    root, paths = root_of(node.part), {c.path for c in decl.loads}
+    fed = [c for c in circuits_of(root) if paths & {e.path for e in c.elements}]
+    if len(fed) != 1 or not paths <= {e.path for e in fed[0].elements}:
+        raise ModelError(f"{decl.label}: its loads are in {len(fed) or 'no'} circuits of {root.path}, not in one: give each circuit a "
+                         f"check of its own", code="bad-check-args", source=decl.source)
+    case, ranges = _said(fed[0], root, call)
+    read, scale = _loss_figures({i for i, e in enumerate(case.elements) if e.path in paths})
+    answer = solve_over(case, ranges, read=read, scale=scale)
+    (lost, share), (least, low), (most, high) = (map(float, one) for one in (answer.value.figures, answer.value.low, answer.value.high))
+    words = f"loses {lost:.4g}W ({least:.4g} to {most:.4g}W), {share:.1%} efficient ({low:.1%} to {high:.1%})"
+    wasteful = decl.at_most is not None and most > decl.at_most.value
+    poor = decl.efficiency is not None and low < decl.efficiency
+    inputs = (*(i for i in answer.inputs if i.name == "program"), *assumed(case, answer.value, ranges, answer.inputs))
+    past = " and ".join(([f"over the {decl.at_most}"] if wasteful else []) + ([f"under the {decl.efficiency:.1%} asked"] if poor else []))
+    value, limit = (most * W, decl.at_most) if decl.at_most is not None else (low, decl.efficiency)
+    return check_result(node, decl, FAIL if past else PASS, f"{words}: {past}" if past else words, value, limit,
+                        code="circuit-losses" if past else None, inputs=inputs)
 
 
 def measure_temps(node, decl, call):
@@ -99,4 +133,4 @@ def measure_temps(node, decl, call):
     return check_result(node, decl, PASS, words, round(high, 2), hot)
 
 
-__all__ = ["measure_starts", "measure_temps"]
+__all__ = ["measure_loses", "measure_starts", "measure_temps"]

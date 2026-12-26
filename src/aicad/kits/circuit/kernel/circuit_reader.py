@@ -82,7 +82,7 @@ def circuits(sub) -> tuple:
     return {EntityKey("thing", c.elements[0].path): (c, "") for c in circuits_of(sub.top)}, {}
 
 
-SHOWN = ("voltage", "voltage_least", "voltage_most", "current_in", "peak_volts", "peak_amps")
+SHOWN = ("voltage", "voltage_least", "voltage_most", "voltage_swing", "current_in", "peak_volts", "peak_amps")
 
 
 def shown(node, profile) -> dict:

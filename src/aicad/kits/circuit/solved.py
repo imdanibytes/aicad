@@ -52,8 +52,8 @@ class DeclaredCircuit:
                 if e.facet in values:
                     key = EntityKey("thing", e.path)
                     values[e.facet][key] = e.value
-                    if e.within and e.value and e.facet != "closed":
-                        bands[e.facet][key] = tuple(sorted(e.value * (1 + sign * e.within) for sign in (-1, 1)))
+                    if e.span("value"):
+                        bands[e.facet][key] = e.span("value")
         return {f: FacetValue(values[f], self.name, {k: f"{k.path}'s own" for k in values[f]}, bands=bands[f]) for f in GIVEN}
 
 
@@ -71,11 +71,12 @@ def case_of(circuit: CircuitOf, read) -> tuple:
             e, value = replace(e, ohms=0.0), e.ohms if value >= 0.5 else OPEN
         if e.facet == "resistance" and not value > 0:
             raise AnalysisError(f"{e.path}: {e.cable} has no resistance to solve with", path=e.path, code="missing-input")
-        if band is None and e.within and e.facet not in GIVEN and value:
-            band = (value * (1 - e.within), value * (1 + e.within))
+        if band is None and e.facet not in GIVEN:
+            band = e.span("value")
         elements.append(replace(e, value=float(value)))
         if band is not None and band[1] > band[0]:
             ranges.append(ValueRange(i, *map(float, band)))
+        ranges += [ValueRange(i, low, high, field) for field, low, high in e.spans if field != "value"]
     cold, hot = min(e.celsius[0] for e in elements), max(e.celsius[1] for e in elements)
     if hot > cold:
         ranges.append(ValueRange(None, cold, hot))
@@ -96,6 +97,13 @@ def assumed(case: CircuitCase, got: CircuitSpread, ranges: tuple, settled: tuple
     if ranges:
         out.append(Input("circuit range", f"{len(ranges)} values that may differ, in {got.trials} trials", "derived", "each at both "
                          "its ends, then all at the ends that raise and lower each result: tried, not proven"))
+    if case.waved and (flat := [e.path for e in case.elements if e.kind == "inductor" and e.coil is None]):
+        out.append(Input("circuit coil", ", ".join(flat), "assumed", "the same inductance at any current and no loss in its core: "
+                         "falls= gives its datasheet's curve, turns= and core= both"))
+    if bare := [e.path for e in case.elements if e.coil and e.coil.core is None]:
+        out.append(Input("circuit core", ", ".join(bare), "assumed", "no loss in its core: turns= and core= give it"))
+    if begun := [f"{e.path} at {e.begins:g}" for e in case.elements if e.begins is not None]:
+        out.append(Input("circuit begins", ", ".join(begun), "assumed", "of the states it could go on in, the one it comes to from there"))
     if got.left_out:
         out.append(Input("circuit model", f"ngspice does not know {got.left_out}", "assumed", "left out of the model"))
     return (*out, *(i for i in settled if i.name != "program"))
@@ -107,10 +115,10 @@ class CircuitSolve:
 
     source: str | None = None
     name: ClassVar[str] = "circuit.solve"
-    version: ClassVar[int] = 1
+    version: ClassVar[int] = 2
     reads: ClassVar[tuple] = (*GIVEN, "resistance")
-    writes: ClassVar[tuple] = ("voltage", "voltage_least", "voltage_most", "current_in", "peak_volts", "peak_amps", "heat",
-                               "current")
+    writes: ClassVar[tuple] = ("voltage", "voltage_least", "voltage_most", "voltage_swing", "current_in", "peak_volts",
+                               "peak_amps", "heat", "current")
     views: ClassVar[tuple] = ("circuits",)
     carries_bands: ClassVar[bool] = True
     program: ClassVar = NGSPICE
@@ -144,15 +152,15 @@ class _Written:
 
         def next_rows(n: int) -> list:
             return [next(rows) for _ in range(n)]
-        volts = [next_rows(case.count) for _ in range(3)]  # each junction's mean, least and most
+        volts = [next_rows(case.count) for _ in range(4)]  # each junction's mean, least, most and swing
         most = max(float(np.abs(got.nominal.volts).max()), 1e-9)
         for path, n in (*taps, *((f"{e.path}.{pin}", n) for e, at in zip(case.elements, case.nodes) for pin, n in zip(e.pins, at))):
             key = EntityKey("flow_port", path)
-            for facet, one in zip(("voltage", "voltage_least", "voltage_most"), volts):
+            for facet, one in zip(("voltage", "voltage_least", "voltage_most", "voltage_swing"), volts):
                 self._put(facet, key, one[n])
             if volts[2][n][0] - volts[1][n][0] > SWINGS * most:
                 self.doubts[key] = (f"its voltage goes from {volts[1][n][0]:.4g}V to {volts[2][n][0]:.4g}V and back, and voltage is "
-                                    f"its mean: limit voltage_least and voltage_most")
+                                    f"its mean: limit voltage_least, voltage_most or voltage_swing")
         for e in case.elements:
             for pin, amps in zip(e.pins, next_rows(len(e.pins))):
                 self._put("current_in", EntityKey("flow_port", f"{e.path}.{pin}"), amps)

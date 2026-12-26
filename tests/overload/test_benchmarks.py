@@ -9,8 +9,9 @@ from scipy.optimize import brentq
 
 from aicad.analysis.program import ProgramError
 from aicad.kits.overload import ccx_run
-from aicad.kits.overload.ccx_run import OFF, OVER, WORKING, OverloadCase, overloaded
-from aicad.kits.solid.solid_loads import ForceLoad, PressureLoad
+from aicad.kits.overload.ccx_run import OFF, OVER, WORKING, OverloadCase, followed, overloaded
+from aicad.kits.overload.pushing import read_push
+from aicad.kits.solid.solid_loads import ForceLoad, MovedFace, PressureLoad
 from tests.solid.shapes import box, meshed, model, pulled
 
 pytestmark = pytest.mark.skipif(shutil.which("ccx") is None, reason="needs CalculiX")
@@ -25,8 +26,9 @@ def face_at(mesh, axis, end) -> int:
 
 
 def bar(size, long, wide, deep):
+    """A bar along x and its freedoms, the end at x = 0 fast."""
     mesh = meshed(box((0, 0, 0), (long, wide, deep)), size=size)
-    return mesh, np.flatnonzero(np.abs(mesh.points[:, 0]) < 1e-6)
+    return mesh, np.repeat(np.abs(mesh.points[:, :1]) < 1e-6, 3, axis=1)
 
 
 def elastica(k: float) -> tuple:
@@ -50,13 +52,55 @@ def test_a_strip_bends_as_the_elastica():
     assert -moved[0] / long == pytest.approx(inward, rel=0.01)
 
 
+def test_a_strip_pushed_by_a_distance_takes_the_elastica_s_force():
+    """Its end pushed evenly, free to turn and to come in: the force at each distance, and the work done on the way."""
+    long, wide, deep, k = 100.0, 5.0, 2.0, 1.5
+    mesh, held = bar(3.0, long, wide, deep)
+    unit = E * wide * deep ** 3 / 12 / long ** 2
+    ks = np.linspace(0, k, 16)
+    down = np.array([0.0, *(elastica(x)[1] for x in ks[1:])]) * long
+    way = np.array((0, 0, -down[-1]))
+    case = OverloadCase(mesh, held, (MovedFace(0, (face_at(mesh, 0, 1),), tuple(way), free=True),), E, 0.0, NEVER)
+    got = read_push(case, way, followed(case).value)
+    assert got.peak == pytest.approx(k * unit, rel=0.02) and got.at == pytest.approx(down[-1])
+    assert got.energy * 1000 == pytest.approx(np.trapezoid(ks * unit, down), rel=0.02)
+    assert got.clear is None
+
+
+def test_a_bar_pulled_past_its_peak_shows_considere_s():
+    """A metal that hardens as K strain^n, pulled evenly, carries K ln(1 + e)^n / (1 + e) of its first section stretched by e:
+    the most, K n^n e^-n, at e^n - 1, and less from there on, where no force put on it reaches."""
+    long, side, strength, n = 30.0, 6.0, 500.0, 0.15
+    mesh, _ = bar(4.0, long, side, side)
+    held = np.abs(mesh.points) < 1e-6  # each axis stopped on its own plane alone, so that the bar thins as it stretches
+    strains = np.concatenate([(0, 0.0005, 0.002, 0.005, 0.01, 0.02), np.linspace(0.04, 0.4, 19)])
+    curve = tuple(zip(np.maximum(strength * strains ** n, 100.0), strains))
+    way = np.array((0.3 * long, 0, 0))
+    case = OverloadCase(mesh, held, (MovedFace(0, (face_at(mesh, 0, 1),), tuple(way), free=True),), E, 0.3, curve)
+    gone = followed(case).value
+    got = read_push(case, way, gone)
+    assert got.peak == pytest.approx(strength * n ** n * np.exp(-n) * side ** 2, rel=0.01)
+    assert got.at == pytest.approx((np.exp(n) - 1) * long, rel=0.1)
+    e = 0.3 * gone.shares[gone.shares > 0.2]
+    assert gone.force[gone.shares > 0.2, 0] == pytest.approx(strength * np.log(1 + e) ** n / (1 + e) * side ** 2, rel=0.01)
+
+
+@pytest.mark.parametrize("free", [False, True])
+def test_a_face_let_go_springs_back(free):
+    """Moved, let go, moved again and further: elastic, so nothing is left of it, and the force is as the distance."""
+    mesh, held = bar(5.0, 80.0, 10.0, 12.0)
+    by = (0.0, 0.0, -0.2)
+    got = overloaded(OverloadCase(mesh, held, (MovedFace(0, (face_at(mesh, 0, 1),), by, free),), E, 0.3, NEVER, margin=1.5)).value
+    end = np.abs(mesh.points[:, 0] - 80) < 1e-6
+    assert np.abs(got[OFF].moved).max() < 1e-5
+    assert got[OVER].moved[end, 2].mean() == pytest.approx(1.5 * by[2], rel=0.05 if free else 1e-4)
+
+
 def test_small_loads_move_a_part_as_the_solid_kit_s_own_solver_does():
     """The same mesh and loads through two solvers: what goes out says what was meant, a pressure and a force alike."""
     mesh, held = bar(5.0, 80.0, 10.0, 12.0)
     loads = (PressureLoad(0, (face_at(mesh, 2, 1),), 0.02), ForceLoad(0, (face_at(mesh, 0, 1),), (3.0, 5.0, -4.0)))
-    fast = np.zeros((len(mesh.points), 3), bool)
-    fast[held] = True
-    ours = model(mesh, fast, e=E).settle(sum(load.forces(mesh, None) for load in loads)).u
+    ours = model(mesh, held, e=E).settle(sum(load.forces(mesh, None) for load in loads)).u
     got = overloaded(OverloadCase(mesh, held, loads, E, 0.3, NEVER, margin=2.0)).value
     assert np.abs(got[WORKING].moved - ours).max() < 2e-3 * np.abs(ours).max()
     assert np.abs(got[OVER].moved - 2 * ours).max() < 5e-3 * np.abs(ours).max()
@@ -107,6 +151,16 @@ def test_a_load_that_went_astray_is_no_answer(monkeypatch):
     with pytest.raises(ProgramError, match="holds do not carry") as err:
         overloaded(case)
     assert err.value.code == "program-unsettled"
+
+
+def test_loads_on_a_face_that_meets_a_mirror_are_all_carried():
+    """A corner of a block, stopped on each of three planes that way alone: some of the load goes straight into them."""
+    mesh, _ = bar(5.0, 10.0, 10.0, 12.0)
+    top = (face_at(mesh, 2, 1),)
+    held = np.abs(mesh.points) < 1e-6
+    for load in (ForceLoad(0, top, (5.0, 0.0, -10.0)), PressureLoad(0, top, 1.0)):
+        got = overloaded(OverloadCase(mesh, held, (load,), E, 0.3, NEVER))
+        assert got.settled[0].left < 1e-5
 
 
 def test_a_warm_bar_grows():

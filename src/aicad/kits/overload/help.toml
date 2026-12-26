@@ -5,5 +5,5 @@ prefix = "overload"
 [[topic]]
 name = "overload"
 page = "aicad.kits.overload.help:overload_text"
-summary = "a part loaded past its elastic limit, solved by CalculiX: overload.carries_ok, yielding, large bending, permanent set"
-resource = "a part loaded past its elastic limit, solved by CalculiX: yielding, large bending, permanent set (the text of aicad help overload)"
+summary = "a part loaded past its elastic limit, solved by CalculiX: overload.carries_ok, overload.push (clips, snap fits, crushing: force and energy of a push), yielding, large bending, permanent set"
+resource = "a part loaded past its elastic limit, solved by CalculiX: yielding, large bending, permanent set, the force and energy a push takes (the text of aicad help overload)"

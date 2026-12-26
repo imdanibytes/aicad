@@ -3,7 +3,8 @@
 and place, its pins' forces and its own inertia; everything the linkage carries is weighed from the build.
 
 Read in each case: a linkage's `turn` and `speed` (`travel` and `travel_speed`, driven by a slide); a face port's
-`pressure` and `force`, on these parts or on what the linkage carries; and each part's `temperature`, whether the sim
+`pressure` and `force`, on these parts or on what the linkage carries; how far a face port of these parts is `moved`, for an
+analysis that follows one (`asked.Joined.follows`); and each part's `temperature`, whether the sim
 gives it, an analysis solves it or the part declares it."""
 from dataclasses import dataclass, replace
 from itertools import combinations
@@ -25,7 +26,7 @@ from aicad.kits.mech.linkage import Drawn, Linkage
 from aicad.kits.solid.kernel.joint import read_bodies
 from aicad.kits.solid.kernel.pressed import pressed
 from aicad.kits.solid.kernel.study import SolidCase
-from aicad.kits.solid.solid_loads import ForceLoad, Moving, PinLoad, PressureLoad
+from aicad.kits.solid.solid_loads import ForceLoad, MovedFace, Moving, PinLoad, PressureLoad
 from aicad.process import stated_of
 from aicad.run_context import active_case
 from aicad.strength.data import ROOM_TEMP
@@ -84,10 +85,12 @@ def _round(turn: float, v) -> np.ndarray:
 
 class LoadReader:
     """Reads the situations of the checking assembly `node` as loads on `parts` (`kernel.joint.SolidBody`s of them in the
-    frame of the evaluated part `frame`), which move with linkage `lk` as its link `link`, or stand still (None)."""
+    frame of the evaluated part `frame`), which move with linkage `lk` as its link `link`, or stand still (None);
+    `follows`: for an analysis that takes a face moved by a distance."""
 
-    def __init__(self, node, frame, parts: list, profile, lk: Linkage | None = None, link=None):
+    def __init__(self, node, frame, parts: list, profile, lk: Linkage | None = None, link=None, follows: bool = False):
         self.node, self.frame, self.parts, self.profile, self.lk, self.link = node, frame, parts, profile, lk, link
+        self.follows = follows
         self.weights = {} if lk is None else self._weigh()
 
     def _weigh(self) -> dict:
@@ -138,14 +141,20 @@ class LoadReader:
 
     def _case(self, sim: str, name: str, givens) -> tuple:
         loads, said, elsewhere = [], [], []
-        for g in (g for g in givens if isinstance(g.subject, Port) and g.facet in ("pressure", "force")):
+        for g in (g for g in givens if isinstance(g.subject, Port) and g.facet in ("pressure", "force", "moved")):
             on, value = self.numbers(g.subject), facet_named(g.facet).value_of(g.value)
+            if g.facet == "moved" and (self.lk is not None or on is not None and not self.follows):
+                raise ModelError(f"{g.subject} is moved by a distance, which this analysis cannot follow: give the force on it "
+                                 f"(force=), or ask overload.push how much it takes", code="bad-check-args")
             if on is None:
                 if self.lk is not None:
                     elsewhere.append((g, value))
             elif g.facet == "pressure":
                 loads.append(PressureLoad(*on, value))
                 said.append(f"{value:g}MPa on {g.subject}")
+            elif g.facet == "moved":
+                loads.append(MovedFace(*on, tuple(map(float, local_way(self.frame, value)))))
+                said.append(f"{g.subject} moved {np.linalg.norm(value):g}mm")
             else:
                 force = tuple(local_way(self.frame, value))
                 loads.append(ForceLoad(*on, force))
@@ -257,7 +266,7 @@ def read_joint(node, decl, profile, where: str, endurance: float | None = None) 
     as_one |= {frozenset(number[id(p)] for p in two): () for group in decl.as_one for two in combinations(group, 2)}
     bodies = [replace(b, fine=tuple((*map(float, p), r.out / ACROSS) for two, rings in as_one.items() if i in two
                                     for r in rings or () for p in r.edge())) for i, b in enumerate(bodies)]
-    reader = LoadReader(node, frame, order, profile, lk, link)
+    reader = LoadReader(node, frame, order, profile, lk, link, decl.follows)
     held = tuple((i, f) for p in decl.held for i, faces in [_on(reader, p, where, "held")] for f in faces)
     planes = {(k, round(at, 3)): at for (_, _, k), at in _facing(reader, bodies, decl.mirrors, where, "mirrors")}
     return AskedJoint(bodies, bolted, [decl.preload.value for _ in bolted], held, decl.friction, as_one, reader,

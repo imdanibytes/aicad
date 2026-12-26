@@ -103,6 +103,8 @@ KIT = register(Kit(
     facets=(Facet("pressure", ("port",), "MPa", means="what presses on a face, into it"),
             Facet("force", ("port",), "N", shape="vec3", mapping="conservative",
                   means="the whole push on a face, as (x, y, z)"),
+            Facet("moved", ("port",), "mm", shape="vec3",
+                  means="how far a face is moved from where it is drawn, gripped, whatever force that takes, as (x, y, z)"),
             Facet("turn", ("linkage",), "deg", means="where a linkage driven by a pin stands: its drive's turn"),
             Facet("travel", ("linkage",), "mm", means="where a linkage driven by a slide stands: its drive's travel"),
             Facet("speed", ("linkage",), "rpm", means="how fast a linkage driven by a pin turns"),

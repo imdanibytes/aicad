@@ -38,6 +38,22 @@ class ForceLoad:
 
 
 @dataclass(frozen=True)
+class MovedFace:
+    """Faces `faces` of body `body` moved `by` (mm, a vector) from where they were drawn, whatever force it takes: gripped,
+    every point of them alike, or `free`, pushed evenly as a `ForceLoad` pushes, on average that far along that way, to turn
+    and slide across it as they will. Only a solve that follows the part puts one on (`solid`'s own does not)."""
+
+    body: int
+    faces: tuple
+    by: tuple
+    free: bool = False
+
+    def pull(self, mesh) -> np.ndarray:
+        """The node forces (n, 3) of 1N along the way, spread evenly: each node's share in how far the faces have moved."""
+        return ForceLoad(self.body, self.faces, tuple(np.asarray(self.by) / np.linalg.norm(self.by))).forces(mesh, None)
+
+
+@dataclass(frozen=True)
 class PinLoad:
     """A pin through `point` along `axis` pushing with `force` (N, square to the axis) on the bore round it: pressed on
     the half it bears on, as the cosine of the angle from the push, along the whole of the bore's length. A film's or
@@ -101,4 +117,4 @@ class WeightLoad:
         return el.body_forces(mesh, density, lambda x: np.broadcast_to(np.asarray(self.pull, float), x.shape))
 
 
-__all__ = ["PinLoad", "Moving", "WeightLoad", "PressureLoad", "ForceLoad"]
+__all__ = ["PinLoad", "Moving", "WeightLoad", "PressureLoad", "ForceLoad", "MovedFace"]

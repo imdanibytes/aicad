@@ -8,13 +8,14 @@
             yield overload.carries_ok(self.hook, held=[self.hook.foot], margin=1.5, strain=0.05, sets=0.5 * mm)
 
 `solid.strong_ok` is the check for a part that must never yield, and the quicker one. This one is for a part that may: a
-hook, a crash bracket, a clip that bends by its own length. The loads are the design's, as `solid`'s are.
+hook, a crash bracket, a clip that bends by its own length. The loads are the design's, as `solid`'s are. `overload.push`
+moves a face by a distance instead, and says what force and energy that takes.
 
 Pure Python: the kernel side is `aicad.kits.overload.kernel`."""
 from dataclasses import dataclass
 
-from aicad.analysis.facets import Reader
-from aicad.analysis.kits import Code
+from aicad.analysis.facets import Facet, Reader
+from aicad.analysis.kits import Code, Solver
 from aicad.checks import Declaration, Measured, moved
 from aicad.core.graph import ModelError
 from aicad.core.surroundings import HEAVY
@@ -22,7 +23,10 @@ from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
 from aicad.kit import Kit, register
 from aicad.kits.overload.ccx_run import CALCULIX
-from aicad.kits.solid.asked import Joined, joined_parts, number
+from aicad.kits.overload.hardening import hardens
+from aicad.kits.overload.pushing import ENERGY, MEAN, PEAK, WRITES, Pushed, PushSolve, push
+from aicad.kits.solid.asked import READS, Joined, faces_of_part, joined_parts, number
+from aicad.kits.vibration import KIND
 
 
 @dataclass(frozen=True, eq=False)
@@ -37,51 +41,48 @@ class CarriesOk(Joined, Declaration):
     curve: tuple = ()
     moves: Quantity | None = None
     sets: Quantity | None = None
+    free: tuple = ()
     across_cases = True
+    follows = True
     typical_seconds = 120.0
 
     def default_name(self) -> str:
         return f"overload.carries_ok({self.parts[0].name})"
 
 
-def _curve(curve, line) -> tuple:
-    """`((MPa, plastic strain), ...)` as given, refused where it is no curve a metal hardens on."""
-    try:
-        points = tuple((require(s, "stress", "overload.carries_ok curve", line).value, float(e)) for s, e in curve)
-    except (TypeError, ValueError):
-        points = ()
-    if (not points or points[0][0] <= 0 or points[0][1] != 0
-            or any(b[0] < a[0] or not b[1] > a[1] for a, b in zip(points, points[1:]))):
-        raise ModelError("overload.carries_ok(curve=) is true stresses at rising plastic strains from 0, none under the "
-                         "one before: ((250 * MPa, 0), (400 * MPa, 0.15))", code="bad-check-args", source=line)
-    return points
-
-
-def carries_ok(part, *, held, strain, margin=1.5, curve=None, moves=None, sets=None, name: str | None = None,
-             runs_at: str | None = None) -> CarriesOk:
+def carries_ok(part, *, held, strain, margin=1.5, curve=None, moves=None, sets=None, free=(), mirrors=(), slides=(),
+             name: str | None = None, runs_at: str | None = None) -> CarriesOk:
     """`part`, `held` fast by those of its face ports, carries `margin` times the loads of every settled state of this
     assembly's `sims()`, however it yields and moves, with no more than the plastic `strain` anywhere (0.05 is 5%, what
     EN 1993-1-5 recommends for structural steel; a brittle metal bears far less). `moves`: the furthest any point goes
     under the loads themselves; `sets`: the furthest any stays out once they are taken off. `curve`: how the metal
     hardens, true stresses at plastic strains, ((250 * MPa, 0), (400 * MPa, 0.15)); without it it carries its yield
-    and never more."""
+    and never more. A face a sim says is `moved=` goes that far, `margin` times it, and is let go where the loads are
+    taken off; gripped, or one of those `free` to turn, as `overload.push`'s. `mirrors`, `slides`: `solid.strong_ok`'s."""
     line = caller_source()
     where = "overload.carries_ok"
-    asked = joined_parts(where, (part,), None, held, None, 0.0, (), (), line)
+    asked = joined_parts(where, (part,), None, held, None, 0.0, (), (), line, mirrors, slides)
     if isinstance(strain, bool) or not isinstance(strain, (int, float)) or not 0 < strain < 1:
         raise ModelError(f"{where}(strain=) is the plastic strain the metal may take, a share: 0.05 for 5%; got "
                          f"{value_text(strain)}", code="bad-check-args", source=line)
     moves, sets = (None if v is None else require(v, "length", f"{where} {n}", line)
                    for n, v in (("moves", moves), ("sets", sets)))
     return moved(CarriesOk(**asked, margin=number(where, margin, "margin", 1.0, line), strain=float(strain),
-                         curve=() if curve is None else _curve(curve, line), moves=moves, sets=sets, name=name,
+                         curve=hardens(where, curve, line), moves=moves, sets=sets, name=name,
+                         free=faces_of_part(where, "free", free, "that may turn and slide as they are moved", line),
                          source=line, function=where), runs_at)
 
 
 KIT = register(Kit(
-    name="overload", module=__name__, requires=("solid",),
-    summary="a part loaded past its elastic limit, solved by CalculiX: yielding, large bending, what stays bent",
-    readers=(Reader("overload.carries_ok", ("pressure[port]", "force[port]", "temperature[part]"),
+    name="overload", module=__name__, requires=("solid", "vibration"),
+    summary="a part loaded past its elastic limit, solved by CalculiX: yielding, large bending, what stays bent, the force and energy a push takes",
+    facets=(Facet(PEAK, (KIND,), "N", means="the most force it takes to move a part's face as far as a sim says; overload.push"),
+            Facet(MEAN, (KIND,), "N", means="the average force along that way; overload.push"),
+            Facet(ENERGY, (KIND,), "J", means="the work that push takes, what springs back among it; overload.push")),
+    plugins=(PushSolve,),
+    solvers=(Solver(Pushed, "aicad.kits.overload.kernel.pushed:push_plugin", writes=WRITES, reads=READS,
+                    plugins=("overload.push",), tables=WRITES, kind=KIND, json_key="overload_push"),),
+    readers=(Reader("overload.carries_ok", ("pressure[port]", "force[port]", "moved[port]", "temperature[part]"),
                     "every sim's loads on the part, from which it solves how far it yields and moves"),),
     codes=(Code("over-strained", "overload.carries_ok: the metal yields by more than it may"),
            Code("strain-unresolved", "overload.carries_ok: a strain that decides the check is not settled between two "
@@ -91,4 +92,4 @@ KIT = register(Kit(
     programs=(CALCULIX,),
 ))
 
-__all__ = ["KIT", "CarriesOk", "carries_ok"]
+__all__ = ["KIT", "CarriesOk", "Pushed", "carries_ok", "push"]

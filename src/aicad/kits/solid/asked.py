@@ -10,7 +10,7 @@ from aicad.core.units import Quantity, require, value_text
 from aicad.kits.mech.linkage import Linkage
 
 # what a case says that loads the parts, or moves them
-READS = ("pressure", "force", "temperature", "turn", "travel", "speed", "travel_speed")
+READS = ("pressure", "force", "moved", "temperature", "turn", "travel", "speed", "travel_speed")
 # the first mesh of a part: a solve that needs a finer one makes it from that (`PartMesh.finer`)
 FIRST = Sizing(walls=1.0, curvature=1.0)
 
@@ -31,6 +31,7 @@ class Joined:
     friction: float = 0.15
     as_one: tuple = ()
     gripped: tuple = ()
+    follows = False  # whether its solve follows a face `moved` by a distance, past the most the part carries
     levels = ("heavy",)
     keyed = False
 
@@ -64,7 +65,8 @@ def _groups(where: str, name: str, groups, parts: tuple, how: str, line) -> tupl
     return groups
 
 
-def _faces(where: str, name: str, ports, what: str, line) -> tuple:
+def faces_of_part(where: str, name: str, ports, what: str, line) -> tuple:
+    """`ports` as `where(name=)` was given them, one or several, refused where one is no face port."""
     ports = tuple(ports) if isinstance(ports, (list, tuple)) else (ports,)
     if not all(isinstance(p, Port) and p.kind == "face" for p in ports):
         raise ModelError(f"{where}({name}=) is the face ports {what}: {name}=[self.arm.foot]", code="bad-check-args", source=line)
@@ -81,9 +83,9 @@ def joined_parts(where: str, parts: tuple, moves_with, held, preload, friction, 
     if moves_with is not None and not isinstance(moves_with, Linkage):
         raise ModelError(f"{where}(moves_with=) is a mech.Linkage, got {value_text(moves_with)}",
                          code="bad-check-args", source=line)
-    held = _faces(where, "held", held, "the parts are held by", line)
-    mirrors = _faces(where, "mirrors", mirrors, "that lie on a plane the whole is alike across", line)
-    slides = _faces(where, "slides", slides, "that move only straight out of themselves", line)
+    held = faces_of_part(where, "held", held, "the parts are held by", line)
+    mirrors = faces_of_part(where, "mirrors", mirrors, "that lie on a plane the whole is alike across", line)
+    slides = faces_of_part(where, "slides", slides, "that move only straight out of themselves", line)
     if (moves_with is None) != bool(held or mirrors or slides):
         raise ModelError(f"{where} says how the parts are held: moves_with= the linkage they move with, or held= the "
                          f"faces that stand still, one of them", code="bad-check-args", source=line)

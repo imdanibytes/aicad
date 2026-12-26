@@ -14,8 +14,10 @@ from aicad.checks import FAIL, PASS, Input
 from aicad.core.graph import ModelError
 from aicad.core.units import mm
 from aicad.kernel.measure.base import check_result
-from aicad.kits.overload.ccx_run import OFF, OVER, WORKING, OverloadCase, overloaded
-from aicad.kits.solid.kernel.running import DRAWN_AT, built_of, cases_of, read_joint
+from aicad.kits.overload.ccx_run import OFF, OVER, WORKING, overloaded
+from aicad.kits.overload.hardening import said_of
+from aicad.kits.overload.kernel.pushed import gripped, not_printed, posed, too_hot
+from aicad.kits.solid.kernel.running import built_of, cases_of, read_joint
 from aicad.kits.solid.kernel.study import MORE
 from aicad.kits.solid.peaks import highest, unread
 from aicad.materials import value
@@ -58,15 +60,11 @@ def _furthest(mesh, moved: np.ndarray) -> tuple:
 
 def _on_a_mesh(asked, case, decl, share: float) -> tuple:
     """`(strain, moves, sets, corners, the program's inputs)` on one mesh, the first three `(value, place)`."""
-    [body] = asked.bodies
-    body = body.at(case.data[0])
-    mesh = body.meshed(share=share)
-    held = np.unique(np.concatenate([mesh.tris[mesh.on(i, (face,))].ravel() for i, face in asked.held]))
-    answer = overloaded(OverloadCase(mesh, held, case.loads, body.e, body.nu, decl.curve or ((body.limit, 0.0),),
-                                     decl.margin, case.rises[0], body.expansion or 0.0))
+    asks = posed(decl, asked, case, share, margin=decl.margin)
+    mesh, answer = asks.mesh, overloaded(asks)
     got = answer.value
     strain = np.maximum(el.at_nodes(mesh, got[OVER if OVER in got else WORKING].strain[..., None])[:, 0], 0.0)
-    [peak], corners = highest(mesh, asked.bodies, strain, unread(mesh, asked.bodies, None, asked.held), "")
+    [peak], corners = highest(mesh, asked.bodies, strain, unread(mesh, asked.bodies, None, gripped(asked, case)), "")
     return ((peak.reading.value, peak.reading.at), _furthest(mesh, got[WORKING].moved), _furthest(mesh, got[OFF].moved),
             tuple(corners), answer.inputs)
 
@@ -89,15 +87,11 @@ def measure_carries(node, decl, call):
     asked = read_joint(node, decl, call.profile, "overload.carries_ok")
     [body] = asked.bodies
     _bears(decl, body, call.profile)
-    if body.layers:
-        raise ModelError(f"{decl.label}: {body.name} is printed, and how a print yields across its layers is not known: hold it "
-                         f"under its strength with solid.strong_ok", code="bad-check-args", source=decl.source)
+    not_printed(decl, body)
     running = cases_of(asked.reader, sims_of(node.part))
     for case in running.cases:
-        [data] = case.data
-        if data.melted:
-            return check_result(node, decl, FAIL, f"\"{case.name}\": {body.material} has no strength at {body.name}'s "
-                                f"{case.rises[0] + DRAWN_AT:g}°C: its figures hold to {data.heat.gone}", code="over-strained")
+        if why := too_hot(body, case):
+            return check_result(node, decl, FAIL, f"\"{case.name}\": {why}", code="over-strained")
     if not any(case.loads or any(case.rises) for case in running.cases):
         raise ModelError(f"{decl.label}: no sim of {node.part.path} loads {body.name}: say what pushes on it, Sim(\"dropped\", "
                          f"given(self.hook.eye, force=(0 * N, 0 * N, -9000 * N)))", code="bad-check-args", source=decl.source)
@@ -120,12 +114,9 @@ def _verdict(node, decl, call, body, running, found: list):
     s, m, t = strained.strain, moving.moves, setting.sets
     said = (f"yields by up to {s.value:.2%} at {decl.margin:g} times \"{strained.name}\"; moves {m.value:.3g}mm under "
             f"\"{moving.name}\" itself, {round(t.value, 4):.2g}mm of it left after \"{setting.name}\"")
-    hardens = (Input("curve", ", ".join(f"{a:g}MPa at {e:g}" for a, e in decl.curve), "declared", "curve=") if decl.curve else
-               Input("curve", f"{body.limit:g}MPa and no more, however far it yields", "assumed",
-                     f"{body.material}'s yield_strength: metals harden, so it carries at least this"))
     inputs = (*(Input(f"loads: {k}", "; ".join(v) or "none", "derived", "this assembly's sims() and the build")
                 for k, v in running.said.items()),
-              hardens, *(Input("assumed", a, "assumed", "aicad") for a in body.assumed),
+              said_of(decl.curve, body), *(Input("assumed", a, "assumed", "aicad") for a in body.assumed),
               Input("range", f"strain {s.moved:.2%}, movement {m.moved:.2g}mm, set {round(t.moved, 4):.2g}mm", "derived",
                     "how far each moved from one mesh to a finer one"),
               *strained.inputs)

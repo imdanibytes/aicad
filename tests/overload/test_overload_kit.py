@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from aicad import Assembly, Box, MPa, N, Part, Sim, build, degC, given, mm
-from aicad.analysis.program import Answer, ProgramError, Settled
+from aicad.analysis.program import Answer, Program, ProgramError, ProgramRun, Settled
 from aicad.checks import Input
 from aicad.core.graph import ModelError
 from aicad.kits import overload
@@ -98,7 +98,7 @@ def test_what_goes_out_is_the_design_s(monkeypatch):
     assert len(fine.mesh.tets) > len(coarse.mesh.tets)
     assert fine.curve == ((260, 0), (400, 0.15)) and fine.margin == 1.1
     assert fine.dead.sum(axis=0) == pytest.approx((0, 0, -Rig.load))
-    assert np.ptp(fine.mesh.points[fine.held, 0]) < 1e-6  # the root's face and nothing else
+    assert np.ptp(fine.mesh.points[fine.fast.any(axis=1), 0]) < 1e-6  # the root's face and nothing else
     assert "curve = " in "\n".join(map(str, check.inputs))
 
 
@@ -156,3 +156,16 @@ def test_a_metal_too_hot_for_its_figures_and_a_print_are_never_passed(arm, code,
 
     [check] = build(Hot(), level="heavy", only=["holds"]).checks
     assert check.code == code and words in check.message, check.message
+
+
+def test_a_program_killed_on_the_way_says_how_far_it_got(monkeypatch):
+    """Stopped by the machine (out of memory), not by its own words: hours of a solve would else say nothing."""
+    monkeypatch.setattr(Program, "version", property(lambda self: "by hand"))
+
+    def killed(run, command, *args):
+        (run.folder / "run.sta").write_text("  STEP  INC  ATT  ITRS  TOT TIME  STEP TIME  INC TIME\n"
+                                            "     1         41     1     6  0.430000E+00  0.430000E+00  0.810915E-02\n")
+        raise ProgramError("CalculiX (ccx) stopped, exit -9", code="program-failed")
+    monkeypatch.setattr(ProgramRun, "do", killed)
+    check = holds()
+    assert check.code == "program-failed" and "It stopped at 43% of the load" in check.message

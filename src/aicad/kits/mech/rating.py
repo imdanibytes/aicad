@@ -34,6 +34,7 @@ from aicad.core.part import Part
 from aicad.core.sketch import Sketch
 from aicad.core.units import Length, N, Quantity, is_number, m, mm, require, s, um, value_text
 from aicad.errors import caller_source
+from aicad.kits.mech.gear_loss import NASA_TP_1622, MeshLoss
 from aicad.kits.mech.mesh import Mesh
 from aicad.kits.mech.shaft_strength import (MIN_SAFETY as DIN_743_MIN, SHAFT_STEELS, ShaftBeam, NotchResult, ShaftSteel,
                                              circumferential_betas, k1, keyseat_betas, notch_safety, section_at)
@@ -246,7 +247,8 @@ class Rating:
     """An external gear pair `mesh` carrying `torque` on its a at `speed`, over a common face `width` (ISO 6336,
     method B's tooth factors): `material` (both gears, or `material_b` for b; `GEAR_MATERIALS` or your own
     `GearMaterial`), `application` K_A (1.50: an electric motor driving moderate shocks), `accuracy` Q_v (8, hobbed),
-    `face_load` K_Hbeta (1.3), `efficiency` (0.98, passed on to b's torque), `life` (hours: its load cycles are
+    `face_load` K_Hbeta (1.3), `efficiency` (passed on to b's torque: 0.98 unless given, or a spur pair's own worked out
+    from its `oil` at `oil_temp` C, `MeshLoss`, kept as `loss`), `life` (hours: its load cycles are
     reported; the limits are the long-life ones, conservative for fewer cycles) and the minimum safety factors.
 
     `ft`, `fr`, `fa`: the tangential, radial and axial forces at the mesh (nominal, at the reference circle);
@@ -257,7 +259,7 @@ class Rating:
     (`bad-gear`)."""
 
     def __init__(self, mesh: Mesh, *, torque, speed, width, material="42CrMo4", material_b=None, application=1.5,
-                 accuracy=8, face_load=1.3, efficiency=0.98, life=20000 * HOUR, min_contact=1.0, min_bending=1.4):
+                 accuracy=8, face_load=1.3, efficiency=None, oil=None, oil_temp=None, life=20000 * HOUR, min_contact=1.0, min_bending=1.4):
         source = caller_source()
         if not isinstance(mesh, Mesh):
             raise GearError(f"Rating takes a mech.Mesh of two external gears, got {value_text(mesh)}", source=source)
@@ -281,6 +283,14 @@ class Rating:
                             f"{value_text(accuracy)}", source=source)
         self.accuracy = accuracy
         self.face_load = _factor(face_load, "Rating face_load (K_Hbeta)", 1, source)
+        if (oil is None and oil_temp is not None) or (oil is not None and efficiency is not None):
+            raise GearError("Rating takes efficiency=, or oil= with its oil_temp= to work it out, one of them",
+                            source=source)
+        self.loss = None if oil is None else MeshLoss(mesh, torque=self.torque, speed=self.speed, width=self.width,
+                                                      oil=oil, oil_temp=oil_temp)
+        self._efficiency_source = MESH_EFFICIENCY if self.loss is None else NASA_TP_1622
+        if efficiency is None:
+            efficiency = 0.98 if self.loss is None else self.loss.efficiency
         self.efficiency = _factor(efficiency, "Rating efficiency", 0, source)
         if self.efficiency > 1:
             raise GearError(f"Rating efficiency is at most 1, got {efficiency}", source=source)
@@ -367,7 +377,7 @@ class Rating:
             ("Y_F, Y_S (a)", tuple(round(f, 3) for f in forms[0]), ISO_6336_3),
             ("Y_F, Y_S (b)", tuple(round(f, 3) for f in forms[1]), ISO_6336_3),
             ("Y_beta", round(y_beta, 3), ISO_6336_3),
-            ("sigma_Hlim (a, b)", limits_h, self.material_a.source), ("efficiency", self.efficiency, MESH_EFFICIENCY),
+            ("sigma_Hlim (a, b)", limits_h, self.material_a.source), ("efficiency", round(self.efficiency, 4), self._efficiency_source),
             ("S_Hmin, S_Fmin", (self.min_contact, self.min_bending), MIN_SAFETY))
 
     def checks(self, name: str | None = None):

@@ -134,6 +134,19 @@ def _celsius(at, what: str) -> float:
     return float(at)
 
 
+def oil_at(oil, oil_temp, what: str, source) -> tuple[Oil, float]:
+    """The `Oil` (given, or named in `OILS`) and its temperature (C) that `what` runs in, refused at `source`."""
+    if isinstance(oil, str) and oil in OILS:
+        oil = OILS[oil]
+    if not isinstance(oil, Oil):
+        raise PlainBearingError(f"{what} oil is a mech.Oil or one of {', '.join(OILS)}, got {value_text(oil)}",
+                                source=source)
+    if oil_temp is None:
+        raise PlainBearingError(f"{what} oil {oil.name!r} needs oil_temp= (C, the film's: about 80 to 120 in an "
+                                f"engine)", source=source)
+    return oil, _celsius(oil_temp, f"{what} oil_temp")
+
+
 # --- the film ----------------------------------------------------------------------------------------------------
 
 def sommerfeld_number(r_over_c: float, viscosity: float, rev_per_s: float, pressure: float) -> float:
@@ -655,15 +668,7 @@ class PlainBearing:
             raise PlainBearingError("PlainBearing takes oil= (a mech.Oil or a name in mech.OILS, with oil_temp=) or "
                                     "viscosity= (Pa s), one of them", source=source)
         if oil is not None:
-            if isinstance(oil, str) and oil in OILS:
-                oil = OILS[oil]
-            if not isinstance(oil, Oil):
-                raise PlainBearingError(f"PlainBearing oil is a mech.Oil or one of {', '.join(OILS)}, got "
-                                        f"{value_text(oil)}", source=source)
-            if oil_temp is None:
-                raise PlainBearingError(f"PlainBearing oil {oil.name!r} needs oil_temp= (C, the film's: about 80 to "
-                                        f"120 in an engine)", source=source)
-            self.temp = _celsius(oil_temp, "PlainBearing oil_temp")
+            oil, self.temp = oil_at(oil, oil_temp, "PlainBearing", source)
             self.viscosity = oil.viscosity(self.temp)
             self.oil_text = f"{oil.name} at {num(self.temp, 1)}C, {num(self.viscosity * 1000, 2)}mPa s"
         else:

@@ -215,3 +215,13 @@ def checks(self):
 
 `mech.Rating` is ISO 6336 method B for an external pair (its forces, contact and root stresses, safeties against S_H 1.0 and S_F 1.4); `mech.ShaftLoads` solves one shaft's two bearing reactions from its gears' forces in the shaft's own axes and reads each bearing's L10 life and static safety; `mech.parallel_key` and `mech.key_checks` are DIN 6885-1's keys and their hub pressure, and `mech.Key` the key as a part, jointed by its `seat` to its keyseat's floor so the build order takes it off with its shaft. In the build order two gears in mesh slide out of mesh along their axis, a helical pair turning as it goes (a herringbone does not): `SpurGear` and `RingGear` say so with their "gear" trait, and a shaft with its pinion cut on it says it with `traits = frozenset({"gear"})` and `spec = P1`. The loads are typed numbers, not read from the model: the shaft's z positions and the `toward` angles are the layout's, so keep them beside it (`aicad help gears`).
 
+What gears lose depends on their load, speed and oil, and a spur stage can work it out:
+
+```python fragment
+STAGE = mech.Mesh(mech.GearSpec(48, 3 * mm), mech.GearSpec(80, 3 * mm))
+LOSS = mech.MeshLoss(STAGE, torque=200 * N * m, speed=2000 * rpm, width=40 * mm, oil="ISO VG 68", oil_temp=66)
+RATED = mech.Rating(STAGE, torque=200 * N * m, speed=2000 * rpm, width=40 * mm, oil="ISO VG 68", oil_temp=66)
+```
+
+`LOSS.power` is the teeth's sliding and rolling and the gears' windage, by NASA's method (TP-1622), and `LOSS.least` to `LOSS.most` is the range the tests it was compared with fell in, 0.32 to 1.29 times that. `RATED` passes on the torque that is left; without an oil it takes a typical 0.98. `mech.BearingLoss` is a rolling bearing's loss, and `mech.PlanetaryLoss` a planetary stage's with its ring held. On NASA's helicopter stage with three planets the measured efficiency is within the range at 121 of 124 duties; the three outside are at a tenth of full torque, where the real gears lost less. The middle of the range reads high there, 1.1 to 2.6 times the measured loss at a quarter of full torque and up. Oil churned by a gear that dips into it is not counted, and a helical pair is refused.
+

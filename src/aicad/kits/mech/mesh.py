@@ -195,21 +195,22 @@ class Mesh:
         passes a mate's interference point (where the line of action touches its base circle) is clipped there: no involute takes contact past it (the ring tip and flank checks fail those pairs).
         A rack pair's: [sqrt(r_a^2 - r_b^2) - r sin a_t + (h_a,rack - x) m_n / sin a_t] / (pi m_t cos a_t), its
         start clipped at the pinion's base tangency as a gear pair's is (the flank check fails such a pair)."""
-        if self.rack:  # from the rack's tip line, (h_a - x)m/sin a before P (at most to the pinion's base tangency),
-            _, rb1, ra1, _ = self.a.radii()  # to the pinion's tip, s1 from its base tangency
-            m, alpha = self.a._t()[:2]
-            s1 = math.sqrt(max(ra1 ** 2 - rb1 ** 2, 0))
-            return (s1 - max(self._rack_contact()[0], 0.0)) / (math.pi * m * math.cos(alpha))
-        (_, rb1, ra1, _), (_, rb2, ra2, _) = self.a.radii(), self.b.radii()
         m, alpha = self.a._t()[:2]
-        s1, s2 = math.sqrt(max(ra1 ** 2 - rb1 ** 2, 0)), math.sqrt(max(ra2 ** 2 - rb2 ** 2, 0))
-        line = self._line()
-        # positions along the line of action from a's base tangency: contact runs from the mate's tip to a's
+        start, end = self._path()
+        return (end - start) / (math.pi * m * math.cos(alpha))
+
+    def _path(self) -> tuple[float, float]:
+        """Where contact starts and ends on the line of action (mm from a's base tangency): from the mate's tip to
+        a's own, clipped at the base tangencies."""
+        _, rb1, ra1, _ = self.a.radii()
+        s1 = math.sqrt(max(ra1 ** 2 - rb1 ** 2, 0))
+        if self.rack:  # from the rack's tip line, (h_a - x)m/sin a before P (at most to the pinion's base tangency)
+            return max(self._rack_contact()[0], 0.0), s1
+        _, rb2, ra2, _ = self.b.radii()
+        s2, line = math.sqrt(max(ra2 ** 2 - rb2 ** 2, 0)), self._line()
         if self.internal:  # the ring's tip at s2 - line, a's tip at s1
-            length = s1 - max(s2 - line, 0.0)
-        else:  # b's tip at line - s2, a's tip at s1; b's base tangency at line
-            length = min(s1, line) - max(line - s2, 0.0)
-        return length / (math.pi * m * math.cos(alpha))
+            return max(s2 - line, 0.0), s1
+        return max(line - s2, 0.0), min(s1, line)  # b's tip at line - s2, a's at s1; b's base tangency at line
 
     @property
     def flank_gap(self) -> Quantity:

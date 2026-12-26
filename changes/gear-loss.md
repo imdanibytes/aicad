@@ -1,0 +1,2 @@
+### Added
+- What gears lose is worked out from their load, speed and oil (#388): `mech.MeshLoss` for a spur pair or a ring and its pinion (sliding, rolling and windage, by NASA TP-1622), `mech.BearingLoss` for a rolling bearing, and `mech.PlanetaryLoss` for a planetary stage. Each gives a `least` and a `most`, from tests of real gears. `mech.Rating(oil=, oil_temp=)` uses it in place of the typical 0.98.

@@ -99,6 +99,14 @@ _LINES = (
     "torque_b/speed_b (the next stage's input); yield from R.checks(): pitting (S_H >= 1), each gear's root bending "
     "(S_F >= 1.4), a helical pair's overlap ratio (a warning note under 1); external pairs only (a ring or rack "
     "refused)",
+    "  power lost, spur gears fed by a jet or a mist: L = mech.MeshLoss(STAGE, torque=271*N*m, speed=2000*rpm, "
+    "width=40*mm, oil=\"ISO VG 68\", oil_temp=66)   NASA TP-1622: L.sliding, L.rolling, L.windage, L.power, L.least to "
+    "L.most (0.32 to 1.29 of power: the spread of the tests it was compared with), L.efficiency, L.efficiency_range; "
+    "a ring pair too; helical refused; mech.Rating(..., oil=, oil_temp=) takes it in place of the typical 0.98",
+    "  mech.BearingLoss(\"cylindrical roller\", pitch_d=, load=, speed=, oil=, oil_temp=)   one bearing's (or \"deep "
+    "groove ball\", \"spherical roller\" with static_rating=); mech.PlanetaryLoss(GB.sun_planet, GB.planet_ring, "
+    "planets=4, torque=, speed=, width=, oil=, oil_temp=, bearing_kind=, bearing_d=)   a stage with its ring held, "
+    "the sun driven: .sun_mesh, .ring_mesh, .bearing of one planet, .power, .least, .most, .efficiency",
     "  materials: mech.GEAR_MATERIALS (42CrMo4, 34CrNiMo6 through hardened; 18CrNiMo7-6 case hardened) or "
     "mech.GearMaterial(...); application K_A 1.5, accuracy Q_v 8, face_load K_Hbeta 1.3 by default",
     "  yield from mech.ShaftLoads.of(self, self.shaft, train=train, ratings=[R1, R2], bearings=[self.bearing_a, "

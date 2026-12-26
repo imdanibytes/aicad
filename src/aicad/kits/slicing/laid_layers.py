@@ -194,7 +194,7 @@ def bead_layers(read: GcodeRead, grid: CellGrid, shift: tuple):
 class PictureRead:
     """A resin printer's file read: its `archive`, the `names` of its pictures from the first layer up, each `layer` mm thick; the
     `seconds` and the resin (mm³) its slicer `said` it takes; the screen's `size` and that of one `pixel` (x, y; mm), and
-    how its pictures are stored: `upright`, on their side; `mirrored` (x, y)."""
+    how its pictures are stored: `upright`, on their side; `mirrored` (x, y); the `exposure` (s) of a layer and of the first ones."""
 
     archive: bytes
     names: tuple
@@ -205,6 +205,7 @@ class PictureRead:
     size: tuple
     upright: bool
     mirrored: tuple
+    exposure: tuple
 
 
 def read_pictures(data: bytes) -> PictureRead:
@@ -217,7 +218,8 @@ def read_pictures(data: bytes) -> PictureRead:
     size = [float(said["display_width"]), float(said["display_height"])]
     return PictureRead(data, names, float(said["layerHeight"]), float(said["printTime"]), 1000 * float(said["usedMaterial"]),
                        (size[0] / dots[0], size[1] / dots[1]), tuple(size), said["display_orientation"] == "portrait",
-                       tuple(said[f"display_mirror_{a}"] == "1" for a in "xy"))
+                       tuple(said[f"display_mirror_{a}"] == "1" for a in "xy"),
+                       tuple(float(said.get(k, "0")) for k in ("expTime", "expTimeFirst")))
 
 
 def picture_layers(read: PictureRead, grid: CellGrid, shift: tuple, tally: list):
@@ -256,5 +258,17 @@ def _pictures(read: PictureRead):
             yield from pool.map(lit, [archive.read(n) for n in some])
 
 
-__all__ = ["BeadLines", "CellGrid", "GcodeRead", "LaidLayer", "PictureRead", "bead_layers", "picture_layers", "read_gcode", "read_pictures",
-           "seconds_of"]
+def pictures_apart(one: PictureRead, other: PictureRead) -> int:
+    """How many layers of two files have pictures that differ, by more than the grey some forms round off (1 in 255)."""
+    def same(a: tuple, b: tuple) -> bool:
+        (left, upper), (wide, high) = np.minimum(a[0], b[0]), np.maximum(*(np.add(at, cured.shape[::-1]) for at, cured, _ in (a, b)))
+        both = np.zeros((2, high - upper, wide - left), np.int16)  # what is lit least may be dark in the other, and out of its box
+        for whole, ((x, y), cured, _) in zip(both, (a, b)):
+            whole[y - upper:y - upper + cured.shape[0], x - left:x - left + cured.shape[1]] = cured
+        return np.abs(both[0] - both[1]).max() <= 1
+    alike = sum(same(a, b) for a, b in zip(_pictures(one), _pictures(other)))
+    return max(len(one.names), len(other.names)) - alike
+
+
+__all__ = ["BeadLines", "CellGrid", "GcodeRead", "LaidLayer", "PictureRead", "bead_layers", "picture_layers", "pictures_apart", "read_gcode",
+           "read_pictures", "seconds_of"]

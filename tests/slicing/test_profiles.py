@@ -59,6 +59,10 @@ BUNDLE = """
 
     [sla_material:Grey]
     exposure_time = 8
+    initial_exposure_time = 40
+
+    [sla_material:Unsaid]
+    exposure_time = 8
 """
 
 
@@ -112,6 +116,12 @@ def test_a_resin_exposed_for_another_layer_is_refused():
     assert resin(resin_printer="Maker Resin").middle == (61, 36)
     with pytest.raises(ModelError, match="set for layers of 0.05mm and .sla. layer_height is 0.1"):
         resin(0.1 * mm, resin_printer="Maker Resin")
+
+
+def test_a_resin_whose_exposure_is_not_said_is_refused():
+    """The program would take its own printer's, and a print would be torn off or cooked."""
+    with pytest.raises(ModelError, match="how long this resin is exposed: give it exposure_time and initial_exposure_time"):
+        resin(resin_printer="Maker Resin", resin="Unsaid")
 
 
 def test_a_configuration_exported_beside_the_project_is_read_and_noted(tmp_path):

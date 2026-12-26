@@ -35,7 +35,7 @@ def written(result, profile) -> tuple:
             if not wrong and not printing.ask.config.named:
                 wrong = [f"no printer is named: [slicing] {'resin_printer' if printing.ask.resin else 'printer'} in project.toml"]
             if not wrong:
-                data, suffix = printer_file(printing.ask, printing.part)
+                data, suffix, read = printer_file(printing.ask, printing.part)
         except AicadError as err:
             wrong = [str(err)]
         if wrong:
@@ -43,10 +43,9 @@ def written(result, profile) -> tuple:
                                                                                      "(aicad build --level heavy)"))
             continue
         files.append((f"{path}.{suffix}", data))
-        again = suffix != printing.part.suffix
         rows.append(f"| `{path}.{suffix}` | {material_of(node.part, profile).value} | {printing.ask.config.named} | "
                     f"({', '.join(f'{v:.4g}' for v in printing.direction)}) | {printing.said()} | "
-                    f"{'the same slice in PrusaSlicer’s own form; this file itself is not read back' if again else 'this file'} |")
+                    f"{'the same slice in PrusaSlicer’s own form; this file itself is not read back' if not read else 'this file'} |")
     if files:
         files.append((SHEET, _sheet(rows).encode()))
     return files, gaps

@@ -19,6 +19,7 @@ OWN = ("inherits", "renamed_from", "compatible_printers", "compatible_printers_c
 # a configuration may name programs to run on the file: none is ever run
 NEVER = {"post_process": "", "thumbnails": "", "output_filename_format": "sliced"}
 FILAMENTS = {"pla": "PLA", "petg": "PETG", "abs": "ABS", "asa": "ASA", "tpu": "FLEX", "nylon": "PA", "pc": "PC"}  # aicad's name: the program's
+EXPOSED = ("exposure_time", "initial_exposure_time")
 SCREEN = 0.05  # mm: a plain resin printer's dot
 
 
@@ -188,6 +189,9 @@ def resin_config(asked, sla, density: float, folder, program: str) -> PrinterCon
     if asked.resin_printer:
         keys = _of(asked.resin_printer, {"sla_print": (asked.resin_profile, "default_sla_print_profile"),
                                          "sla_material": (asked.resin, "default_sla_material_profile")}, folder, program)
+        if not all(float(keys.get(k, "0")) > 0 for k in EXPOSED):  # the program would take its own printer's, far too long or short
+            raise _bad(f"{asked.resin_printer!r} does not say how long this resin is exposed: give it {' and '.join(EXPOSED)} (s), from "
+                       "a print of this resin on this printer that came out right")
         theirs = float(keys.get("layer_height", layer))
         if abs(theirs - layer) > 1e-6:  # a resin's exposure is for one thickness
             raise _bad(f"{asked.resin_printer!r} is set for layers of {theirs:g}mm and [sla] layer_height is {sla.layer_height}: say one "

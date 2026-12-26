@@ -76,11 +76,36 @@ Layer height, walls, infill and skins are always `[fdm]`'s, over the profile's, 
 
 With no printer named, the part is sliced for a plain printer of `[fdm]`'s or `[sla]`'s size. The checks hold; the time is a guess, and no file is written.
 
+### A resin printer PrusaSlicer does not know
+
+Most resin printers read a form of their own that PrusaSlicer can't write, such as the encrypted `.ctb` of Elegoo's Saturn 2. [UVtools](https://github.com/sn4k3/UVtools), another separate program, can: with `UVtoolsCmd` on the PATH, aicad has it turn the checked slice into that form, turns the result back, and refuses it unless every layer's picture and the exposure are the ones sliced. The printer's notes name the form, as they do in the printer profiles UVtools brings, so a configuration set up from one of those works as it is. By hand, for the Saturn 2:
+
+```ini saturn2.ini
+printer_technology = SLA
+printer_settings_id = ELEGOO Saturn 2
+printer_notes = FILEFORMAT_ENCRYPTED.CTB\nSTART_CUSTOM_VALUES\nBottomLiftHeight_7\nLiftHeight_7\nBottomLiftSpeed_70\nLiftSpeed_70\nRetractSpeed_210\nEND_CUSTOM_VALUES
+bed_shape = 0x0,218.88x0,218.88x123.12,0x123.12
+max_print_height = 250
+display_width = 218.88
+display_height = 123.12
+display_pixels_x = 7680
+display_pixels_y = 4320
+display_orientation = landscape
+display_mirror_x = 1
+display_mirror_y = 0
+layer_height = 0.05
+exposure_time =
+initial_exposure_time =
+faded_layers = 5
+```
+
+Fill in the two exposures (s) for your resin from a print that came out right on that printer; `faded_layers` is how many first layers get the longer one. aicad refuses a resin with no exposure, and does not judge the one you give. The print time it tells is PrusaSlicer's, for a printer that tilts its vat; one that lifts takes longer.
+
 ## The files
 
 `aicad export parts/hook.py --format sliced` writes the printer's file and `PRINTS.md`, only where the check passes. The [fab pack](fab.md) has them too. Look through the layers in PrusaSlicer before you print: these files are checked in simulation only.
 
-A resin printer with a file form of its own (Anycubic's `.pwmx`) gets that form. The check reads the same slice in PrusaSlicer's own form.
+A resin printer with a file form of its own gets that form. One UVtools writes is read back; one PrusaSlicer writes (Anycubic's `.pwmx`) is not, and the check reads the same slice in PrusaSlicer's own form. Each file holds one part.
 
 ## What it does not read
 

@@ -1,17 +1,19 @@
 """PrusaSlicer asked to slice one part (`PRUSASLICER`, an outside program: `aicad.analysis.program`), and its file read back and held
 against the part (`sliced`). The program says that all is well when a part runs off the bed, spans thin air or is left out where it
-is too thin, so none of that is taken from it: the file itself is read (`laid_layers`, `laid_reading`). A part that doesn't fit the
+is too thin, so none of that is taken from it: the file itself is read (`laid_layers`, `laid_reading`). A resin printer's own form that it can't
+write is written by a second program, UVtools (`UVTOOLS`), and read back too. A part that doesn't fit the
 printer is told by its size, and never sliced: one version writes a file of it, the next none.
 
 Pure Python and numpy: never imports OCP or `aicad.kernel`."""
 import dataclasses
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
 
 from aicad.analysis.program import Answer, Program, ProgramError, ProgramRun, Settled
-from aicad.kits.slicing.laid_layers import CellGrid, bead_layers, picture_layers, read_gcode, read_pictures
+from aicad.kits.slicing.laid_layers import CellGrid, bead_layers, picture_layers, pictures_apart, read_gcode, read_pictures
 from aicad.kits.slicing.laid_reading import LaidFound, PrintRules, read_laid
 from aicad.kits.slicing.printer_profiles import PrinterConfig
 
@@ -19,6 +21,10 @@ PRUSASLICER = Program(
     "PrusaSlicer", "prusa-slicer", asks=("--help",), says=r"PrusaSlicer-(\d+(?:\.\d+)+)", tried=("2.7.2", "2.9.4"),
     install="Ubuntu: apt install prusa-slicer; others: https://www.prusa3d.com/prusaslicer, with prusa-slicer on the PATH",
     failed=r"[^\n]*(?:is not valid|exceeds the maximum build volume|[Ee]rror:)[^\n]*")
+UVTOOLS = Program(
+    "UVtools", "UVtoolsCmd", asks=("--core-version",), tried=("7.1.2",),
+    install="https://github.com/sn4k3/UVtools, with UVtoolsCmd on the PATH", failed=r"(?:Unable to|Invalid|[Ee]xception)[^\n]*")
+FORM = re.compile(r"FILEFORMAT_([\w.]+)")  # in a printer's notes: the form UVtools writes for it, as its own profiles say it
 PLAY = 0.01  # mm: a part this much over its bed still fits it
 MARGIN = 15.0  # mm round the part that its supports may stand in
 STANDS = {"support_object_elevation": "5", "pad_wall_thickness": "2", "pad_wall_height": "0"}  # mm: what lifts a supported resin
@@ -206,16 +212,36 @@ def sliced(ask: SliceAsk, timeout: float = 1800.0) -> SlicedPart:
 
 
 def printer_file(ask: SliceAsk, part: SlicedPart, timeout: float = 1800.0) -> tuple:
-    """`(data, suffix)` in the form the printer takes: `part`'s own file, or for a resin printer with a form of its own the same slice
-    written again in that one, which aicad can't read back."""
-    form = ask.config.keys.get("sla_archive_format", "SL1")
+    """`(data, suffix, whether it was read back)` in the form the printer takes: `part`'s own file; for a resin printer whose notes name a
+    form, that one written of it by UVtools (`_formed`); for one with another of PrusaSlicer's own, the same slice written again, which
+    aicad can't read back."""
+    form, named = ask.config.keys.get("sla_archive_format", "SL1"), FORM.search(ask.config.keys.get("printer_notes", ""))
+    if ask.resin and named and named[1].upper() != "SL1":
+        if ask.config.keys.get("display_orientation") != "landscape":  # UVtools turns those stored on their side, which no picture tells
+            raise ProgramError("UVtools' pictures can be held against the slice only where the printer's configuration says "
+                               "display_orientation = landscape")
+        return UVTOOLS.ask(lambda run: _formed(run, part.data, named[1].lower()), timeout=timeout).value
     if not ask.resin or form == "SL1":
-        return part.data, part.suffix
+        return part.data, part.suffix, True
 
     def work(run: ProgramRun) -> Answer:
         data = _run(run, ask, ask.config.but(**_resin_keys(ask)), form)
-        return Answer((data, form), (Settled("empty files:", float(not data), 0.0),))
+        return Answer((data, form, False), (Settled("empty files:", float(not data), 0.0),))
     return PRUSASLICER.ask(work, timeout=timeout).value
 
 
-__all__ = ["PLAY", "PRUSASLICER", "SUPPORTS", "SliceAsk", "SlicedPart", "printer_file", "sliced", "stl_of"]
+def _formed(run: ProgramRun, data: bytes, form: str) -> Answer:
+    """The SL1 file `data` in another `form`, "encrypted.ctb", turned back into an SL1 and held against the first."""
+    (run.folder / "sliced.sl1").write_bytes(data)
+    made, back = run.folder / f"sliced.{form}", run.folder / "back.sl1"
+    for args in (("sliced.sl1", "auto", made.name), (made.name, "sl1", back.name)):
+        said = run.do("UVtoolsCmd", "--no-progress", "convert", *args)
+        if not (run.folder / args[2]).is_file():
+            raise ProgramError(f"UVtools wrote no {args[2].split('.', 1)[1]}: {said.strip()[-300:]}")
+    ours, theirs = read_pictures(data), read_pictures(back.read_bytes())
+    signs = (Settled("layers whose picture is not the one sliced:", float(pictures_apart(ours, theirs)), 0.0),
+             Settled("s of exposure lost:", max(abs(a - b) for a, b in zip(ours.exposure, theirs.exposure)), 1e-3))
+    return Answer((made.read_bytes(), form.rsplit(".", 1)[-1], True), signs)
+
+
+__all__ = ["PLAY", "PRUSASLICER", "SUPPORTS", "SliceAsk", "SlicedPart", "UVTOOLS", "printer_file", "sliced", "stl_of"]

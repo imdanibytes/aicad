@@ -352,6 +352,9 @@ def test_an_insulated_split_part_warms_by_what_it_is_given():
     assert mean - AMBIENT == pytest.approx(20.0 * 90 / 180.0, rel=1e-9)
 
 
+ROOM_AIR = thermal.convection(5.0, 2.5, 10.0)
+
+
 class WarmingRod(Rod):
     """The bar of `Rod`, cold, and left on."""
 
@@ -363,7 +366,7 @@ class WarmingRod(Rod):
 
     def checks(self):
         yield thermal.source(self.heater, 0 * W)
-        yield thermal.network(ambient=AMBIENT)
+        yield thermal.network(ambient=AMBIENT, convection=ROOM_AIR)
 
     def sims(self):
         cold = given(self.bar, temperature=AMBIENT * degC) + given(self.heater, temperature=AMBIENT * degC)
@@ -373,7 +376,7 @@ class WarmingRod(Rod):
 class Settled(WarmingRod):
     def checks(self):
         yield thermal.source(self.heater, 2 * W)
-        yield thermal.network(ambient=AMBIENT)
+        yield thermal.network(ambient=AMBIENT, convection=ROOM_AIR)
 
     def sims(self):
         return ()

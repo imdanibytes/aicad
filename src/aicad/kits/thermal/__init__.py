@@ -35,7 +35,7 @@ from aicad.analysis.kits import Code, KitView, Solver, Table
 from aicad.kit import Kit, register
 from aicad.analysis.records import Stated
 from aicad.kits.thermal.thermal_paths import HEAT, DeclaredConductance, HeatMass, HeatPath, HeatPaths, Insulation
-from aicad.kits.thermal.thermal_data import FREE_AIR_H, VALUES as THERMAL_VALUES, ThermalFigure
+from aicad.kits.thermal.thermal_data import STILL_AIR_H, VALUES as THERMAL_VALUES, ThermalFigure
 from aicad.kits.thermal.thermal_network import ThermalNetwork
 from aicad.checks import part_in_checks, Declaration, Measured, moved
 from aicad.core.declaration import check_part, short_name
@@ -52,14 +52,16 @@ class Convection:
     """A convection coefficient for `thermal.network(convection=)`: `h` W/(m²·K) with its band and source words."""
 
     figure: ThermalFigure
-    still: bool = False  # still air's on open skin: what a part's own gaps leave of it is read
+    still: bool = False  # `figure` is what still air's own, by each part's skin and rise, is times
 
     @property
     def text(self) -> str:
+        if self.still:
+            return self.figure.source.title
         return f"{self.figure.nominal:g} W/m²K ({self.figure.low:g} to {self.figure.high:g}; {self.figure.source.title})"
 
 
-FREE_AIR = Convection(FREE_AIR_H, still=True)  # still room air on a desktop machine's parts: 5 (2.5 to 10) W/(m²·K)
+FREE_AIR = Convection(STILL_AIR_H, still=True)  # still room air (`thermal_still`)
 
 
 def convection(h: float, low: float | None = None, high: float | None = None, *, why: str = "declared") -> Convection:
@@ -187,7 +189,7 @@ def network(*, ambient=25, convection: Convection = FREE_AIR, enclosure=(), insu
     """The steady-state thermal network of this assembly's leaf parts, in `checks()`: `yield
     thermal.network(ambient=30)`. Each part one node (or several, where it is not at one temperature), its heat from `heat[part]` (the circuits, and `thermal.source`);
     contacts conduct h_c·A by their materials; each part sheds convection (`convection`, `thermal.FREE_AIR` by
-    default: 5 W/m²K, 2.5 to 10) and radiation (its emissivity) from its exposed area to `ambient`, °C or a
+    default: still air's, by how each part's skin stands, its size and its rise) and radiation (its emissivity) from its exposed area to `ambient`, °C or a
     `Thing` (`ambient=self.room`), whose temperature is its own at rest and each sim's there. Every
     temperature comes with a band: the assumed figures at their ends. `enclosure=` (a `thermal.enclosure`, or several)
     puts a box's inside air between its parts and the room. `insulated=`: what gives nothing off, under foam or against

@@ -10,8 +10,8 @@ its block) sheds to the cabinet air; the cabinet's panels (`WALLS`: its body, do
 and half to the room; the air leaves through the outlet by the filter fan's flow. The fan: the kit's FAN_120, 55m³/h
 free-blowing (typical); against a G3 mat in its own housing and the outlet's, a 120mm filter fan delivers about 60%
 of that (assumed: the class's published curves meet their outlet filter's at about half to two thirds of free
-flow), 33m³/h. Inside, the parts shed by free convection with the fan's stir taken as nothing more (assumed: the
-router's parts are far from the fan's jet; FREE_AIR's band, 2.5 to 10W/m²K, covers a draught's low end).
+flow), 33m³/h. Inside, the parts shed by free convection with the fan's stir taken as little more (assumed: the
+router's parts are far from the fan's jet; `STIRRED`, 2.5 to 10W/m²K, covers a draught's low end).
 
 Stated heats (each assumed, as variants/thermal_router.py, none from a datasheet): the board 1W, the LRS-50-24's
 loss 1.6W, the converter 0.5W; the interlock switch carries the hold-in current only (its contact's I²R: none
@@ -44,6 +44,7 @@ from parts.enclosed import EnclosedRouter
 
 FAN_FREE = 55.0          # m³/h: the kit's FAN_120, free-blowing (typical)
 FAN_SHARE = 0.6          # assumed: its working point against its own mat and the outlet's
+STIRRED = thermal.convection(5, 2.5, 10, why="still air and a draught's low end")  # W/m²K
 GASKET_GAP = (5.0, 7.5)  # mm: the door gasket's 10mm free height at 50% and 25% (the kit's DOOR_GASKET row)
 
 
@@ -56,7 +57,7 @@ class ThermalEnclosed(EnclosedRouter):
         yield thermal.source(r.board_feed, 0 * W)  # its current is not known (the board states no draw): mW
         walls = (s.body, s.frame, s.door, s.fan, s.outlet)
         yield thermal.network(ambient=25, enclosure=thermal.enclosure(
-            (r, self.interlock, self.ilk_block), walls=walls, flow=FAN_FREE * FAN_SHARE, name="cabinet air"))
+            (r, self.interlock, self.ilk_block), walls=walls, flow=FAN_FREE * FAN_SHARE, convection=STIRRED, name="cabinet air"))
         for part in (r.drv_x, r.drv_y, r.drv_z, r.psu, r.psu24):
             yield thermal.temps_ok(part, below=70)
         yield thermal.temps_ok(r.board, below=60)

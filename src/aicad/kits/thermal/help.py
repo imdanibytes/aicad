@@ -1,7 +1,7 @@
 """`aicad help thermal`: the thermal kit's page (`aicad.kits.thermal`), its figures read from the kit's own tables.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
-from aicad.kits.thermal.thermal_data import FREE_AIR_H, METAL_H_C, PLASTIC_H_C, UNKNOWN_H_C
+from aicad.kits.thermal.thermal_data import METAL_H_C, PLASTIC_H_C, STILL_AIR_H, UNKNOWN_H_C
 
 
 def thermal_text() -> str:
@@ -32,8 +32,9 @@ def thermal_text() -> str:
         "thermal.network(ambient=25, convection=thermal.FREE_AIR): one node per leaf part with a body (or several, below), plus",
         "the ambient. Contacts (the connection graph's planar patches) conduct h_c x area; each part sheds (h + 4εσT³)",
         "x its exposed area (its surface less its contacts) to the ambient. Skin that faces more of its own part, as fins and",
-        "hollows do, gives off less, and the report says how much: thermal.FREE_AIR is held back in a gap by its width, its",
-        "height and the part's rise (Bar-Cohen and Rohsenow 1984; up is +z), and radiation leaves by the share of the room the",
+        "hollows do, gives off less, and the report says how much. thermal.FREE_AIR is still air: its h is worked out for each part",
+        "from how its skin stands (up is +z), how tall or wide it is and the part's rise, and in a gap it is held back by the",
+        "gap's width and height (Bar-Cohen and Rohsenow 1984). Radiation leaves by the share of the room the",
         "skin sees. A thermal.convection(...) of your own is taken as it is. A gap between two parts is not read. What is",
         "under foam or against a wall gives nothing off: thermal.network(insulated=(self.wall, self.sink.body.bottom)), a part,",
         "an assembly or a face. Radiation is linearised at the ambient, so a",
@@ -43,7 +44,7 @@ def thermal_text() -> str:
         "contact conductance at 5 points across its band (one value per family, its joints together: a better joint",
         "cools one side and warms the other, so the ends alone are not enough). A joint whose own conductance strays",
         "from its family's is not covered. The figures:",
-        f"  convection (thermal.FREE_AIR): {fig(FREE_AIR_H)}",
+        f"  convection (thermal.FREE_AIR): {STILL_AIR_H.source.title}, times {STILL_AIR_H.low:g} to {STILL_AIR_H.high:g}",
         f"  contact, metal to metal: {fig(METAL_H_C)}",
         f"  contact, either a polymer: {fig(PLASTIC_H_C)}",
         f"  contact, a material aicad has no conductivity for: {fig(UNKNOWN_H_C)}",

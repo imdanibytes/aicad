@@ -23,25 +23,41 @@ Derived, not read: the Churchill & Chu (1975) vertical-plate correlation and McA
 | 100mm | 5K / 20K / 40K | 3.5 / 5.0 / 6.1 | 5.2 / 7.3 / 8.7 | 2.6 / 3.6 / 4.3 |
 | 300mm | 5K / 20K / 40K | 2.9 / 4.3 / 5.2 | 3.9 / 5.5 / 6.6 | 2.0 / 2.8 / 3.3 |
 
-(W/m²·K.) A desktop machine's parts in still room air: **h = 5 W/m²K, band 2.5 to 10** (`thermal.FREE_AIR`). This
-replaces the spec's assumed 10 W/m²K (§5 item 9), which sits at the band's top. Not covered: air inside an enclosure,
-a fan's draught (`thermal.convection(h, low, high)`), a part's own fan (a spindle's).
+(W/m²·K.) `thermal.FREE_AIR` works these out for each part (`thermal_still`), from how its skin stands, its size and its
+rise, where it used to be one figure for all, 5 W/m²K, 2.5 to 10:
+
+- Skin within 10° of level by McAdams, its length its area over its rim (in plan, holes left out). The two formulas for skin
+  the air leaves meet at Ra 4.7e6; the larger is taken, so a coefficient does not jump at the published 1e7.
+- All other skin by Churchill and Chu, with gravity's share along it. That is published to 60° from upright
+  ([Incropera's table](https://www.et.byu.edu/~vps/ME340/TABLES/9.2.pdf)); from there to 80° it is assumed. Its length is the way
+  air runs up it, round a lying cylinder from its foot to its top. So read, cylinders of 5 to 150mm come within 8% of Churchill and
+  Chu's own formula for them, and balls of 50 and 200mm 26% under to 11% over Churchill's; a 10mm ball reads 37 to 44% under
+  (hotter than it is).
+- Skin that ends within 5mm (a thread's flank, a chamfer) has the whole body's length: the layer of warm air on it is about as
+  thick, k/h, and does not start again there (assumed).
+- **The range, 0.67 to 1.33 times.** [Jaffer (arXiv 2201.02612)](https://arxiv.org/pdf/2201.02612) holds a formula within 1% of
+  Churchill and Chu's to their data sets and finds 4.7 to 16.4% RMS between them; the range is twice the most. Taken for level skin
+  too (assumed). It was set before any heat sink was read with it.
+
+Not covered: a room's draughts, warm air rising from one part onto the next, a fan's draught (`thermal.convection(h, low, high)`), a
+part's own fan (a spindle's). A box's inside air takes the same formulas (assumed).
 
 ## Still air between a part's own faces
 
 `thermal_still`: Bar-Cohen & Rohsenow (1984), "Thermally optimum spacing of vertical, natural convection cooled, parallel
 plates", J. Heat Transfer 106, 116-123: Nu = (576/El² + 2.873/El^(1/2))^(-1/2) between two upright plates at one
 temperature, El = g·β·ΔT·s⁴/(ν·α·L). **Written from memory of the paper**, not read in this pass; its limits are Elenbaas'
-(Nu = El/24, narrow) and the open plate's (0.59·El^(1/4)). Only its ratio to the open plate is used: the open skin's
-coefficient stays the 2.5 to 10 above. How air turns a corner in a gap closed at one end is assumed.
+(Nu = El/24, narrow) and the open plate's (0.59·El^(1/4)). Only its ratio to the open plate is used, times the open skin's
+coefficient above. How air turns a corner in a gap closed at one end is assumed.
 
 Held against, and used to choose nothing (`tests/analysis/test_still_air.py`):
 
 - [E3S Web of Conferences 170, 01022 (2020)](https://www.e3s-conferences.org/articles/e3sconf/pdf/2020/30/e3sconf_evf2020_01022.pdf):
-  nine plates 16.5mm apart and 200mm tall, 25W, measured 13.1K over the room; aicad 10.2K (5.4 to 18.9). The nominal 5
-  W/(m²·K) is high for skin this tall at so small a rise.
-- [Tari & Mehrtash (2012)](https://users.metu.edu.tr/itari/TariMehrtashIJHMT2012.pdf): gaps of 5.85 to 85.5mm, 250mm tall,
-  from solutions held to measured temperatures. The band holds 14 of 15 points; at 8.8mm and 15K theirs is 8% under it.
+  nine plates 16.5mm apart and 200mm tall, 25W, measured 13.1K over the room; aicad 12.6K (10.3 to 16.8).
+- [Tari & Mehrtash (2012)](https://users.metu.edu.tr/itari/TariMehrtashIJHMT2012.pdf): gaps of 5.85 to 85.5mm, 250mm tall, a formula
+  from solutions. The range holds 9 of 15 points. The six it misses are in gaps of 14.7mm and less, where theirs is 0.53 to 0.66 of
+  aicad's: aicad reads such a sink cooler than they do. They say that theirs reads under others' measurements, as Elenbaas'
+  does. Their fins stand on a base, 5 to 25mm high, which holds air back too and is not in Elenbaas' plates.
 
 ## Thermal contact conductance
 

@@ -17,6 +17,7 @@ from aicad import Assembly, Box, Part, W, build, mm
 from aicad.kits import thermal
 
 SIGMA = 5.670374419e-8
+AIR = thermal.convection(5.0, 2.5, 10.0)  # stated, so the hand computation has it too
 
 
 class Block(Part):
@@ -36,7 +37,7 @@ class Pair(Assembly):
 
     def checks(self):
         yield thermal.source(self.top, 5 * W)
-        yield thermal.network(ambient=20)
+        yield thermal.network(ambient=20, convection=AIR)
         yield thermal.temps_ok(self.top, below=self.below)
 
 
@@ -59,7 +60,7 @@ def test_two_blocks_in_series_match_the_hand_computation():
     result = _built()
     built, profile = result.built, result.profile
     with running(CheckRun(mass=MassReader(built, profile))):
-        temps = network_of(built, NetworkAnalysis(ambient=20.0), profile)["temperature"]
+        temps = network_of(built, NetworkAnalysis(ambient=20.0, convection=AIR), profile)["temperature"]
     top = next(k for k in temps.values if k.path.endswith(".top"))
     bottom = next(k for k in temps.values if k.path.endswith(".bottom"))
     want_top, want_bottom = _hand()
@@ -130,8 +131,8 @@ def test_two_networks_need_a_name_and_network_picks_one():
     class Two(Pair):
         def checks(self):
             yield thermal.source(self.top, 5 * W)
-            yield thermal.network(ambient=20, name="room")
-            yield thermal.network(ambient=40, name="hot")
+            yield thermal.network(ambient=20, convection=AIR, name="room")
+            yield thermal.network(ambient=40, convection=AIR, name="hot")
             yield thermal.temps_ok(self.top, below=200)
             yield thermal.temps_ok(self.top, below=200, network="hot", name="hot_ok")
 

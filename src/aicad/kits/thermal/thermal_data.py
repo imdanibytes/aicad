@@ -1,12 +1,12 @@
 """Thermal figures (analysis layer spec §2.6, §4 row P3): each material's conductivity, expansion (α) and emissivity, the
-natural-convection coefficient of free air and the contact conductance of a joint, each a `ThermalFigure`: its nominal
+range of still air's natural convection and the contact conductance of a joint, each a `ThermalFigure`: its nominal
 value, the low and high ends of its range (the band `thermal.network` solves at, spec §5 item 1), and its `Source`.
 
 Research note: `docs/sources/2026-11-15-thermal-defaults.md`. The cloud session that gathered these could
 reach PyPI and GitHub only (every handbook and maker host refused the proxy's CONNECT), so the sources are read where
 they could be: DIN EN 12524's conductivities as the `ht` package (1.2.0, PyPI) tabulates them; natural convection
-derived from the Churchill-Chu and McAdams plate correlations (as `ht.conv_free_immersed` gives them) over the sizes and
-rises a desktop machine's parts see; contact conductance from Holman's Table 2-2 and Cengel's Example 3-5 as the FOSSEE
+by the Churchill-Chu and McAdams plate correlations (as `ht.conv_free_immersed` gives them; `thermal_still`), here only their
+range; contact conductance from Holman's Table 2-2 and Cengel's Example 3-5 as the FOSSEE
 textbook companions on GitHub reproduce them; emissivities from Wikipedia's Emissivity table (a GitHub mirror of the
 article). What none of them gives is labelled assumed, with why. Expansion is the growth kit's (`growth_data`).
 
@@ -77,12 +77,12 @@ EMISSIVITY = Source("Wikipedia, Emissivity: table of total hemispherical emissiv
 EMISSIVITY_ASSUMED = Source("aicad's assumption", "a surface whose finish the model does not say", "typical",
                             note="assumed: the finish (bright, oxidised, plated, painted) sets a metal's emissivity "
                                  "from a few hundredths to 0.9; the band spans what the finish could be")
-CHURCHILL_CHU = Source("Churchill & Chu 1975 (vertical plate), McAdams (horizontal plates), as ht.conv_free_immersed "
-                       "gives them", "air at a 40°C film, plates 30 to 300mm, rises of 5 to 40K: vertical 2.9 to 8.0, "
-                       "facing up 3.9 to 11.7, facing down 2.0 to 5.9 W/(m²·K)", "typical",
-                       url="https://github.com/CalebBell/ht/blob/master/ht/conv_free_immersed.py",
-                       note=f"derived (the research note, {RESEARCH}): 2.5 to 10, nominal 5, spans a desktop "
-                            f"machine's parts in still room air; not an enclosure's inside, nor a fan's draught")
+STILL_AIR = Source("Churchill & Chu 1975 (upright skin), McAdams (level skin), as ht.conv_free_immersed gives them",
+                   "h by how each part's skin stands, its size and its rise, times 0.67 to 1.33", "typical",
+                   url="https://github.com/CalebBell/ht/blob/master/ht/conv_free_immersed.py",
+                   note=f"the range is twice the most that measured upright plates scatter about Churchill and Chu's (4.7 to "
+                        f"16.4% RMS over the sets in Jaffer, arXiv 2201.02612, table 6); taken for level skin too "
+                        f"({RESEARCH}); a room's draughts are not in it")
 HOLMAN = Source("Holman, Heat Transfer, Table 2-2 (contact conductance of typical surfaces)",
                 "304 stainless, ground, in air: 1/h_c = 5.28e-4 m²·K/W (1894 W/(m²·K))", "typical",
                 url="https://github.com/FOSSEE/all-scilab-tbc-books-ipynb/blob/master/Heat_Transfer_In_SI_Units_by_"
@@ -106,7 +106,7 @@ UNKNOWN_JOINT = Source("aicad's assumption", "a joint where a side's material ha
                        note="assumed: the material is not known to be a metal or a polymer")
 # --- the figures ---------------------------------------------------------------------------------------------------
 
-FREE_AIR_H = ThermalFigure(5.0, 2.5, 10.0, CHURCHILL_CHU)
+STILL_AIR_H = ThermalFigure(1.0, 0.67, 1.33, STILL_AIR)  # times `thermal_still`'s coefficients
 METAL_H_C = ThermalFigure(4560.0, 1894.0, 11000.0, METAL_JOINT)
 PLASTIC_H_C = ThermalFigure(300.0, 100.0, 1000.0, PLASTIC_JOINT)
 UNKNOWN_H_C = ThermalFigure(1000.0, 100.0, 11000.0, UNKNOWN_JOINT)
@@ -267,6 +267,6 @@ def joint_family(figure: ThermalFigure) -> str:
     return "metal" if figure is METAL_H_C else "polymer" if figure is PLASTIC_H_C else "unknown"
 
 
-__all__ = ["ANODISED_E", "BARE_ALUMINIUM_E", "FREE_AIR_H", "METAL_H_C", "PLASTIC_H_C", "ThermalFigure",
+__all__ = ["ANODISED_E", "BARE_ALUMINIUM_E", "STILL_AIR_H", "METAL_H_C", "PLASTIC_H_C", "ThermalFigure",
            "ThermalMaterial", "UNKNOWN_E", "UNKNOWN_H_C", "VALUES", "contact_conductance", "joint_family",
            "thermal_material"]

@@ -1,10 +1,25 @@
 """What still air and the room take from skin that faces its own part (`thermal_still`, `thermal_openings`): the formulas'
 limits, exact shapes, and heat sinks that were built and measured, none of them used to choose a figure here."""
+import math
+
+import numpy as np
 import pytest
 
 from aicad import Assembly, Box, Count, Extrude, Length, Part, Shell, Sketch, W, build, mm
+from aicad.analysis.entity_keys import EntityKey, PartKey
 from aicad.kits import thermal
-from aicad.kits.thermal.thermal_still import DRIVE, emitted, passes, passing
+from aicad.kits.thermal.thermal_data import STILL_AIR_H
+from aicad.kits.thermal.thermal_network import flows, solve_network
+from aicad.kits.thermal.thermal_nodes import ThermalAir, ThermalNode
+from aicad.kits.thermal.thermal_still import (
+    CONDUCTIVITY,
+    DRIVE,
+    PRANDTL,
+    StillSkin,
+    coefficient,
+    emitted,
+    passing,
+)
 
 ROOM = 20.0
 
@@ -61,7 +76,8 @@ def test_a_gap_reads_as_the_two_limits_of_elenbaas():
         assert passing(el) * plate == pytest.approx((576 / el ** 2 + 2.873 / el ** 0.5) ** -0.5, rel=1e-3)
     assert passing(0.01) * 0.59 * 0.01 ** 0.25 == pytest.approx(0.01 / 24, rel=1e-2)
     assert passing(1e6) == pytest.approx(1.0, abs=1e-6) and passing(0.0) == 0.0
-    assert passes(((0.5, 0.0),), 20.0) == 0.5  # half of the skin shut in
+    open_ = StillSkin(0.5, 0, 0.1)
+    assert coefficient((open_, open_._replace(gap=0.0)), 20.0) == pytest.approx(coefficient((open_,), 20.0))  # half shut in
 
 
 def test_a_hollow_gives_the_room_what_its_mouth_does():
@@ -103,13 +119,16 @@ def test_a_block_faces_nothing_of_its_own():
         def build(self):
             self.body = Box(100 * mm, 50 * mm, 20 * mm)
 
-    assert _read(Block()) == ((), ())
+    sees, skin = _read(Block())
+    assert sees == () and all(x.gap == math.inf for x in skin)
+    # up and down by their area over their rim, its sides by their height
+    assert {x.faces: x.length for x in skin} == {1: pytest.approx(5 / 300), -1: pytest.approx(5 / 300), 0: pytest.approx(0.02)}
 
 
 def test_an_upright_gap_is_read_by_its_width_and_height():
-    _, gaps = _read(Sink())
-    (area, per), = gaps
-    assert per == pytest.approx(DRIVE * 0.009 ** 4 / 0.1, rel=1e-3)
+    held, = (x for x in _read(Sink())[1] if x.gap < math.inf)
+    area, per = held.share, held.gap
+    assert held.length == pytest.approx(0.1) and per == pytest.approx(DRIVE * 0.009 ** 4 / 0.1, rel=1e-3)
     assert area == pytest.approx(10 * 2 * 0.03 * 0.1, rel=0.02)
 
 
@@ -191,20 +210,86 @@ def test_a_measured_plate_fin_sink_is_in_its_range():
     28.3°C held its skin at 41.4°C."""
     rise, low, high = _rises({"sink": PlateFins()}, watts=25.0, room=28.3)["sink"]
     assert low < 41.4 - 28.3 < high
-    assert rise == pytest.approx(41.4 - 28.3, rel=0.25)
+    assert rise == pytest.approx(41.4 - 28.3, rel=0.05)
 
 
-def test_the_range_holds_the_published_spacings_but_one():
-    """Tari and Mehrtash (Int. J. Heat Mass Transfer, 2012), a formula from solutions held to the temperatures Yazicioglu
-    measured on 250mm tall sinks: Nu = 0.0929·El^(1/2) under 250 and 0.2413·El^(1/3) over it. The range misses one of
-    15, by 8%, on the hot side; a flat 2.5 to 10 W/(m²·K) missed five. A miss stays shown here, never fitted."""
-    missed, flat = {}, 0
+def test_a_formula_from_solutions_reads_narrow_gaps_cooler_than_we_do():
+    """Tari and Mehrtash (Int. J. Heat Mass Transfer, 2012), a formula from solutions of 250mm tall sinks: Nu =
+    0.0929·El^(1/2) under 250 and 0.2413·El^(1/3) over it. Theirs is inside our range in the wide gaps, and as little as half of
+    ours in the narrow ones. They say themselves that it reads under what others measured, as Elenbaas' does. The misses stay shown here,
+    never fitted."""
+    missed = {}
     for gap in (5.85e-3, 8.8e-3, 14.7e-3, 32.4e-3, 85.5e-3):
         for rise in (15.0, 40.0, 80.0):
             el = DRIVE * rise * gap ** 4 / 0.25
-            published = (0.0929 * el ** 0.5 if el < 250 else 0.2413 * el ** (1 / 3)) * 0.0271 / gap
-            share = passing(el)
-            flat += not 2.5 < published < 10
-            if not 2.5 * share < published < 10 * share:
-                missed[gap, rise] = published / (2.5 * share)
-    assert missed == {(8.8e-3, 15.0): pytest.approx(0.92, abs=0.02)} and flat == 5
+            published = (0.0929 * el ** 0.5 if el < 250 else 0.2413 * el ** (1 / 3)) * CONDUCTIVITY / gap
+            ours = coefficient((StillSkin(1.0, 0, 0.25, 1.0, el / rise),), rise)
+            if not STILL_AIR_H.low < published / ours < STILL_AIR_H.high:
+                missed[gap, rise] = round(published / ours, 2)
+    assert missed == {(5.85e-3, 40.0): 0.66, (5.85e-3, 80.0): 0.54, (8.8e-3, 15.0): 0.58, (8.8e-3, 40.0): 0.53,
+                      (8.8e-3, 80.0): 0.56, (14.7e-3, 15.0): 0.65}
+
+
+# --- open skin --------------------------------------------------------------------------------------------------------
+
+
+def _open(tri) -> tuple:
+    from aicad.kits.thermal.kernel.thermal_openings import openings
+    sees, skin = openings(tri)
+    assert sees == ()
+    return tuple(x._replace(share=x.share / sum(y.share for y in skin)) for x in skin)
+
+
+def _turned(outline) -> np.ndarray:
+    """The triangles of `outline` (`(r, x)` from one end of the x axis to the other) turned about x."""
+    turn = np.linspace(0, 2 * np.pi, 73)
+    at = np.array([[(x, r * np.cos(a), r * np.sin(a)) for a in turn] for r, x in outline])
+    a, b, c, d = at[:-1, :-1], at[:-1, 1:], at[1:, 1:], at[1:, :-1]
+    return np.concatenate([np.stack(t, axis=2).reshape(-1, 3, 3) for t in ((a, c, b), (a, d, c))])
+
+
+@pytest.mark.parametrize("across", (5.0, 20.0, 50.0, 150.0))
+def test_a_lying_cylinder_reads_as_the_formula_for_one(across):
+    """Churchill and Chu's own formula for a long lying cylinder (1975), which aicad does not use."""
+    skin = _open(_turned([(0, 1000), (across / 2, 1000), (across / 2, 0), (0, 0)]))
+    for rise in (5.0, 40.0):
+        ra = DRIVE * rise * (across / 1e3) ** 3
+        nu = (0.6 + 0.387 * ra ** (1 / 6) / (1 + (0.559 / PRANDTL) ** (9 / 16)) ** (8 / 27)) ** 2
+        assert coefficient(skin, rise) == pytest.approx(nu * CONDUCTIVITY / (across / 1e3), rel=0.08)
+
+
+def test_a_ball_reads_as_the_formula_for_one():
+    """Churchill's for a ball. A small one gives off more than ours says (air all round it conducts): it errs hot."""
+    for across, low, high in ((10.0, 0.5, 1.0), (50.0, 0.7, 1.0), (200.0, 0.9, 1.15)):
+        arc = np.linspace(0, np.pi, 37)
+        skin = _open(_turned([(across / 2 * np.sin(a), across / 2 * np.cos(a)) for a in arc]))
+        for rise in (5.0, 40.0):
+            ra = DRIVE * rise * (across / 1e3) ** 3
+            nu = 2 + 0.589 * ra ** 0.25 / (1 + (0.469 / PRANDTL) ** (9 / 16)) ** (4 / 9)
+            assert low < coefficient(skin, rise) / (nu * CONDUCTIVITY / (across / 1e3)) < high
+
+
+def test_cold_skin_facing_down_sheds_as_warm_skin_facing_up():
+    up, down = ((StillSkin(1.0, faces, 0.05),) for faces in (1, -1))
+    assert coefficient(up, 20.0) == coefficient(down, -20.0) == pytest.approx(2 * coefficient(down, 20.0))
+
+
+def test_what_a_contact_covers_is_the_skin_on_that_side():
+    node = ThermalNode(1.0, 1.0, (0.5,) * 3, 100.0, 0.01, skin=(StillSkin(0.4, 1, 0.1), StillSkin(0.4, -1, 0.1), StillSkin(0.2, 0, 0.1)))
+    left = node.covered(0.4, (0.0, 0.0, -1.0))
+    assert left.exposed == pytest.approx(0.6)
+    assert {x.faces: x.share for x in left.skin} == {1: pytest.approx(2 / 3), 0: pytest.approx(1 / 3)}
+
+
+@pytest.mark.parametrize("watts", (0.01, 1.0, 100.0))
+def test_the_coefficient_agrees_with_the_rise_it_leads_to(watts):
+    """A plate in a box's still air, the box's wall in the room's: what each gives off is what it is given."""
+    plate, wall, air = PartKey("m.plate"), PartKey("m.wall"), EntityKey("air", "m#air0")
+    skin = (StillSkin(0.5, 1, 0.02), StillSkin(0.3, -1, 0.02), StillSkin(0.2, 0, 0.1, 1.0, 5.0))
+    nodes = {k: ThermalNode(0.02, 0.02, (0.0,) * 3, 100.0, 0.01, skin=skin) for k in (plate, wall)}
+    box = ThermalAir(air, (plate,), (wall,), 0.0, (1.0, 0.67, 1.33), still=True)
+    t = solve_network(nodes, {}, {plate: watts}, ROOM, 1.0, airs=(box,), still=True)
+    for over, area in ((t[plate] - t[air], 0.02), (t[wall] - ROOM, 0.01)):
+        assert coefficient(skin, over) * over * area == pytest.approx(watts, rel=1e-6)
+    assert -coefficient(skin, t[wall] - t[air]) * (t[wall] - t[air]) * 0.01 == pytest.approx(watts, rel=1e-6)
+    assert flows(nodes, t, ROOM, 1.0, airs=(box,), still=True) == pytest.approx(watts, rel=1e-6)

@@ -46,6 +46,7 @@ from aicad.kits.thermal.thermal_data import (
 from aicad.kits.thermal.kernel.thermal_bodies import BodyReader
 from aicad.kits.thermal.thermal_network import MAX_SEGMENTS, SEGMENT_MM, UNORDERED, Air, Cover, ThermalNetwork
 from aicad.kits.thermal.thermal_nodes import CONDUCTOR, WIRE, TouchArea, ThermalLink, ThermalNode, shares
+from aicad.kits.thermal.thermal_still import StillSkin
 from aicad.process import heat_capacity, material_of, project_materials
 from aicad.run_context import case_moments
 from aicad.traits import has
@@ -115,6 +116,7 @@ def scope_attributes(backbone, node, profile) -> str:
             mats[name] = _material(b.part, profile)
         bodies = BodyReader({name: b for name, (b, _, _) in raw.items()})
         contact: dict = {name: 0.0 for name in raw}
+        covers: dict = {name: [] for name in raw}  # (its contact's area, mm², the way its skin faces there)
         links = {}
         touches: dict = {}  # a cable's unit name -> [(its contact's centre, area, other unit's name)]
         names = sorted(n for n in g.kids if n in raw)
@@ -126,6 +128,10 @@ def scope_attributes(backbone, node, profile) -> str:
                 if not found:
                     continue
                 area = sum(c.area for c in found)
+                for c in found:
+                    for name in (a, b):
+                        sense = 1.0 if c.a == name else -1.0
+                        covers[name].append((c.area, tuple(sense * float(x) for x in c.normal)))
                 contact[a] += area
                 contact[b] += area
                 for x, y in ((a, b), (b, a)):
@@ -142,13 +148,16 @@ def scope_attributes(backbone, node, profile) -> str:
             e = m.emissivity
             exposed = max(area - contact[name], 0.0)
             cable = has(b.part, "cable")
-            sees, gaps = (shares(x, 1e6 / exposed) if exposed > 0 else ()
-                          for x in (((), ()) if cable else bodies.openings(name)))
-            nodes[PartKey(b.part.path)] = (ThermalNode(
-                area * 1e-6, exposed * 1e-6, (e.nominal, e.low, e.high),
+            sees, skin = ((), _lying(4 * volume / area * 1e-3)) if cable else bodies.openings(name)
+            whole = sum(x.share for x in skin) or 1.0
+            made = ThermalNode(
+                area * 1e-6, area * 1e-6, (e.nominal, e.low, e.high),
                 None if m.conductivity is None else m.conductivity.nominal, volume / area * 1e-3,
-                cable, body=bodies.slabs(name), holds=_holds(b, volume, profile), sees=sees, gaps=gaps),
-                f"{m.name}: {exposed:.0f} of {area:.0f}mm² exposed")
+                cable, body=bodies.slabs(name), holds=_holds(b, volume, profile), sees=shares(sees, 1e6 / area),
+                skin=tuple(x._replace(share=x.share / whole) for x in skin))
+            for held, normal in covers[name]:
+                made = made.covered(held * 1e-6, normal)
+            nodes[PartKey(b.part.path)] = (replace(made, exposed=exposed * 1e-6), f"{m.name}: {exposed:.0f} of {area:.0f}mm² exposed")
         by_path = {x.part.path: x for x in built_nodes(node)}
         unit_of = {raw[n][0].part.path: n for n in raw}
         splits = {}
@@ -171,6 +180,12 @@ def scope_attributes(backbone, node, profile) -> str:
     backbone.provide(f"thermal_nodes:{scope}", lambda: (both()[0], {}), lambda: identity(node))
     backbone.provide(f"thermal_links:{scope}", lambda: (both()[1], {}), lambda: identity(node))
     return scope
+
+
+def _lying(across: float) -> tuple:
+    """A cable's skin, `across` m thick: a cylinder's lying down (assumed: it is routed more level than plumb), its air's way
+    half round it."""
+    return (StillSkin(1.0, 0, math.pi / 2 * across),)
 
 
 CU_K = 385.0  # W/(m·K): copper's thermal conductivity (typical, annealed)

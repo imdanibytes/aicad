@@ -1,7 +1,11 @@
-"""What a body's skin faces, read off its triangles for `thermal_still`: how much of the room each bit of it sees past the
-rest of the body, and where it looks at the body across a gap, how freely air gets through.
+"""What a body's skin faces, read off its triangles for `thermal_still`: how it stands and how far air runs along it, how much of
+the room each bit of it sees past the rest of the body, and where it looks at the body across a gap, how freely air gets
+through.
 
-Points are spread evenly over the skin and lines cast from them. The room's share is the lines that leave the body, over
+Points are spread evenly over the skin and lines cast from them. Upright skin's length is measured in the plumb section through
+the point: as far as the skin goes on, up and down, still facing that side (round a lying cylinder, from its foot to its top). Level skin's is its area over its rim, in plan and
+its holes left out. Skin that ends within a few millimetres (a thread's flank, a chamfer) does not break the layer of
+warm air on it (`LAYER`), so it has the whole body's. The room's share is the lines that leave the body, over
 one set of directions, each counted by its cosine to the skin. A gap is the line square to the skin that meets the body
 again; from its middle, lines up, down and to both sides (in the gap) find its openings, and the air's way is the one of
 those that drives most air: straight through, round a corner where one end is closed (assumed: the length of both legs),
@@ -10,9 +14,12 @@ gap that opens before that reads longer than it is, and hotter. Up is the
 world's +z, as gravity is everywhere."""
 import numpy as np
 
-from aicad.kits.thermal.thermal_still import DRIVE
+from aicad.kits.thermal.thermal_nodes import facing
+from aicad.kits.thermal.thermal_still import DRIVE, StillSkin
 
 POINTS, WAYS = 400, 128  # points over the skin; directions over the whole sphere
+PLAIN = 100  # and points over a convex body's
+LAYER = 5.0  # mm: how thick the warm air on open skin is, k/h at 5 W/(m²·K)
 UP = np.array([0.0, 0.0, 1.0])
 FLAT = 0.1  # sine of the lean from level under which a face has no way up it
 LIFT = 1e-6  # mm: a line starts this far off the skin
@@ -21,25 +28,94 @@ MM = 1e-3
 
 
 def openings(tri: np.ndarray) -> tuple:
-    """`(sees, gaps)` of the closed body `tri` `(m, 3, 3)`, mm, wound outward: `(m² of skin, the share of the room it
-    sees)` where that is not all of it, and `(m² of skin, its gap's Elenbaas number per K)`. Both () for a convex body."""
+    """`(sees, skin)` of the closed body `tri` `(m, 3, 3)`, mm, wound outward: `(m² of skin, the share of the room it
+    sees)` where that is not all of it, and its whole skin as `StillSkin`s, m² for their shares."""
     normals = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
     size = np.linalg.norm(normals, axis=1)
     tri, normals, size = tri[size > 1e-9], normals[size > 1e-9], size[size > 1e-9]
     if not len(tri):
         return (), ()
     normals = normals / size[:, None]
-    corners = np.unique(tri.reshape(-1, 3).round(6), axis=0)
-    if _convex(corners, tri, normals):
-        return (), ()
-    points, n, each = _spread(tri, normals, size / 2)
+    corners, at = np.unique(tri.reshape(-1, 3).round(6), axis=0, return_inverse=True)
+    convex = _convex(corners, tri, normals)
+    on, points, n, each = _spread(tri, normals, size / 2, PLAIN if convex else POINTS)
+    runs = _runs(corners, at.reshape(-1, 3), normals, on, points)
+    if convex:
+        return (), _skins(n, runs, np.full(len(points), np.inf), each)
     room = _room(tri, points, n)
     sees = _binned(room, room < 1 - 1e-9, np.floor(room * BINS), each)
     per = _gaps(tri, corners, points, n)
-    there = np.isfinite(per)
-    level = np.full(len(per), -np.inf)
-    level[there] = np.floor(np.log2(np.maximum(per[there], 1e-30)))
-    return sees, _binned(per, there, level, each)
+    return sees, _skins(n, runs, np.where(np.isfinite(per), per, np.inf), each)
+
+
+def _skins(n, runs, per, each) -> tuple:
+    """The points as `StillSkin`s, those alike (to a doubling of the gap's number, a quarter of one of the length) as one."""
+    faces, pull = facing(n[:, 2]), np.sqrt(np.maximum(1 - n[:, 2] ** 2, 0.0))
+    pull = np.where(faces == 0, pull, 1.0)
+    gap = np.where(np.isinf(per), 1e6, np.floor(np.log2(np.maximum(per, 1e-30))))
+    alike = np.column_stack([faces, np.floor(4 * np.log2(runs) + 1e-6), np.floor(8 * pull - 1e-6), gap])
+    _, whose = np.unique(alike, axis=0, return_inverse=True)
+    whose = whose.ravel()
+    return tuple(StillSkin(float(held.sum() * each), int(faces[held][0]), float(runs[held].mean()) * MM, float(pull[held].mean()),
+                      float(per[held].mean())) for held in (whose == i for i in range(whose.max() + 1)))
+
+
+def _runs(corners, at, normals, on, points) -> np.ndarray:
+    """How far air runs along the skin at each of `points` (on the triangles `on`), mm. `at`: each triangle's corners."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+
+    sides = np.sort(at[:, [[0, 1], [1, 2], [2, 0]]], axis=2)
+    _, edge = np.unique(sides.reshape(-1, 2), axis=0, return_inverse=True)
+    edge = edge.reshape(-1, 3)
+    faces = facing(normals[:, 2])
+
+    def joined(tri, edges) -> np.ndarray:
+        """Which of the triangles `tri` hang together by `edges` (`(m, k)`, each one's)."""
+        _, col = np.unique(edges, return_inverse=True)
+        m, col = len(tri), col.ravel()
+        row = np.repeat(np.arange(m), edges.shape[1])
+        links = coo_matrix((np.ones(2 * len(row)), (np.r_[row, m + col], np.r_[m + col, row])), shape=(m + col.max() + 1,) * 2)
+        return connected_components(links, directed=False)[1][:m]
+
+    out = np.zeros(len(points))
+    for side in (1, -1):
+        level = np.flatnonzero(faces == side)
+        mine = np.flatnonzero(faces[on] == side)
+        if len(mine):
+            groups = joined(level, edge[level])
+            of = groups[np.searchsorted(level, on[mine])]
+            for g in np.unique(of):
+                out[mine[of == g]] = _over_rim(corners[np.unique(at[level[groups == g]]), :2])
+    for i in np.flatnonzero(faces[on] == 0):
+        across = np.cross(UP, normals[on[i]])
+        away = corners @ across - points[i] @ across  # from the plumb plane through the point, square to the skin
+        over = away >= 0
+        side = np.flatnonzero(normals[:, :2] @ normals[on[i], :2] > 1e-9)
+        some = over[at[side]]
+        cut = side[some.any(axis=1) & ~some.all(axis=1)]
+        ends = at[cut][:, [[0, 1], [1, 2], [2, 0]]]
+        crossed = over[ends[..., 0]] != over[ends[..., 1]]  # two edges of each
+        a, b = ends[crossed].T
+        t = (away[a] / (away[a] - away[b]))[:, None]
+        met = (corners[a] + t * (corners[b] - corners[a])).reshape(-1, 2, 3)
+        here = np.flatnonzero(cut == on[i])
+        if len(here):
+            groups = joined(cut, edge[cut][crossed].reshape(-1, 2))
+            out[i] = np.linalg.norm(met[:, 1] - met[:, 0], axis=1)[groups == groups[here[0]]].sum()
+    whole = np.where(faces[on] == 0, np.ptp(corners[:, 2]), _over_rim(corners[:, :2]))
+    return np.maximum(np.where(out < LAYER, np.maximum(out, whole), out), 1e-3)
+
+
+def _over_rim(flat) -> float:
+    """The area over the rim of the outline round the points `flat`, mm."""
+    from scipy.spatial import ConvexHull, QhullError
+
+    try:
+        hull = ConvexHull(flat)
+    except QhullError:  # all in a line
+        return 0.0
+    return float(hull.volume / hull.area)  # in a plane, qhull's words for its area and its rim
 
 
 def _convex(corners, tri, normals) -> bool:
@@ -54,17 +130,17 @@ def _binned(values, kept, level, each) -> tuple:
                  for at in (kept & (level == x) for x in np.unique(level[kept])))
 
 
-def _spread(tri, normals, areas) -> tuple:
-    """`POINTS` points of equal shares of the skin, their normals and the share, m²."""
+def _spread(tri, normals, areas, count) -> tuple:
+    """`count` points of equal shares of the skin: the triangle each is on, where, its normal, and the share, m²."""
     total = float(areas.sum())
-    on = np.searchsorted(np.cumsum(areas), (np.arange(POINTS) + 0.5) * total / POINTS).clip(max=len(tri) - 1)
-    k = np.arange(1, POINTS + 1)[:, None]
+    on = np.searchsorted(np.cumsum(areas), (np.arange(count) + 0.5) * total / count).clip(max=len(tri) - 1)
+    k = np.arange(1, count + 1)[:, None]
     u, v = ((0.5 + k * np.array([[0.7548776662466927, 0.5698402909980532]])) % 1.0).T  # Roberts' R2 sequence
     over = u + v > 1
     u, v = np.where(over, 1 - u, u), np.where(over, 1 - v, v)
     a, b, c = tri[on, 0], tri[on, 1], tri[on, 2]
     n = normals[on]
-    return a + u[:, None] * (b - a) + v[:, None] * (c - a) + LIFT * n, n, total / POINTS * MM ** 2
+    return on, a + u[:, None] * (b - a) + v[:, None] * (c - a) + LIFT * n, n, total / count * MM ** 2
 
 
 def _sphere() -> np.ndarray:

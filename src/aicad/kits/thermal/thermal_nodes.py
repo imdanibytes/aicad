@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from aicad.core.vec import dot
+from aicad.kits.thermal.thermal_still import StillSkin
 
 CONDUCTOR = "conductor"  # the family of a link along solid material: its area is its conductance, W/K
 WIRE = (1.0, 1.0, 1.0)  # and its conductance per area this
@@ -76,14 +77,30 @@ class ThermalNode:
     keeps: float = 0.0  # W/K: in a step of time, that over how long the step is (`thermal_network._system`)
     reach: tuple | None = None  # a split part's slab: (its axis's index in `body`, from, to)
     sees: tuple = ()  # of its exposed skin that faces more of itself: `(share of it, the share of the room it sees)`
-    gaps: tuple = ()  # and that looks across a gap at itself: `(share of it, the gap's Elenbaas number per K of rise)`
-    passes: float = 1.0  # the share of open skin's still-air convection its skin has at its rise (`thermal_still`)
+    skin: tuple = ()  # its exposed skin as still air meets it (`thermal_still.StillSkin`s, their shares 1 in all)
 
-    def covered(self, area: float) -> "ThermalNode":
-        """With `area` (m²) of its open skin covered: what looks at itself is as large as before."""
+    def in_still_air(self) -> tuple:
+        """Its `skin`; where that is not read, upright and as long as its surface's square root (assumed: Yovanovich's length for
+        a body of any shape)."""
+        return self.skin or (StillSkin(1.0, 0, max(self.area, 1e-12) ** 0.5),)
+
+    def covered(self, area: float, normal: tuple | None = None) -> "ThermalNode":
+        """With `area` (m²) of its open skin covered, on the side `normal` points to (out of it): what looks at itself is as
+        large as before."""
         left = max(self.exposed - area, 0.0)
-        more = self.exposed / left if left > 0 else 0.0
-        return replace(self, exposed=left, sees=shares(self.sees, more), gaps=shares(self.gaps, more))
+        if left <= 0:
+            return replace(self, exposed=0.0)
+        areas = [x.share * self.exposed for x in self.skin]
+        side = facing(normal[2]) if normal is not None else None
+        for those in (lambda x: x.gap == np.inf and x.faces == side, lambda x: x.gap == np.inf, lambda x: True):
+            held = sum(a for a, x in zip(areas, self.skin) if those(x))
+            off = min(area, held)
+            if off > 0:
+                areas = [a * (1 - off / held) if those(x) else a for a, x in zip(areas, self.skin)]
+                area -= off
+        whole = sum(areas) or 1.0
+        return replace(self, exposed=left, sees=shares(self.sees, self.exposed / left),
+                       skin=tuple(x._replace(share=a / whole) for a, x in zip(areas, self.skin) if a > 0))
 
     def along(self, axis: tuple) -> list:
         """Its skin along `axis`: `[(from, to, the share of it there)]` (a body not read: none)."""
@@ -98,6 +115,14 @@ class ThermalNode:
             whole = sum(s.surfaces) or 1.0
             spans = [(s.lo + i * s.pitch, s.lo + (i + 1) * s.pitch, a / whole) for i, a in enumerate(s.surfaces)]
         return [(*sorted((sense * x, sense * y)), share) for x, y, share in spans]
+
+
+LEVEL = 0.985  # skin within 10° of level is read as level; the rest by gravity's share along it (published to 60° from upright)
+
+
+def facing(up):
+    """The way skin faces (`StillSkin.faces`), `up` its normal's part along +z (a number or an array)."""
+    return np.where(np.abs(up) < LEVEL, 0, np.sign(up)).astype(int)
 
 
 def shares(parts: tuple, by: float) -> tuple:
@@ -123,7 +148,7 @@ class ThermalAir:
     box: object = None
     shares: dict | None = None
     span: tuple | None = None  # and from where to where along the way it runs, m
-    still: bool = False  # `h` is still air's on open skin, so gaps take from it
+    still: bool = False  # `h` is what still air's own coefficients are times (`thermal_still`)
 
 
 @dataclass(frozen=True)
@@ -138,4 +163,4 @@ class ThermalLink:
     patches: tuple = ()
 
 
-__all__ = ["CONDUCTOR", "WIRE", "TouchArea", "Slabs", "ThermalAir", "ThermalLink", "ThermalNode", "shares"]
+__all__ = ["CONDUCTOR", "WIRE", "TouchArea", "Slabs", "ThermalAir", "ThermalLink", "ThermalNode", "facing", "shares"]

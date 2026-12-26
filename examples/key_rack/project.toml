@@ -1,4 +1,4 @@
-# Bins for loose Allen keys and a gauge that sizes them, printed in resin with no supports on an Elegoo Saturn 2.
+# Racks for loose Allen keys and a gauge that sizes them, printed in resin with no supports on an Elegoo Saturn 2.
 [project]
 process = "sla"
 material = "blu"

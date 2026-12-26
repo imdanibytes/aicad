@@ -1,22 +1,26 @@
-"""Somewhere to put a drawer's worth of loose Allen keys: a rack of labelled bins for each set, metric and inch, and a
-gauge that says what size a key is. All printed in resin, flat on the plate, with no supports.
+"""Somewhere to put a drawer's worth of loose Allen keys: a terraced rack for each set, metric and inch, and a gauge that
+says what size a key is. All printed in resin, with no supports.
 
-- A bin takes several keys of one size, long arm down, so duplicates have a place too. Nothing in a rack is a close fit:
-  it works however the print's exposure comes out.
+- A key goes long arm first through a slanted step and hangs by its bend, its short arm forward. Each step holds two
+  sizes, one either side of the marks down the middle, with two or three holes a size for duplicates. The holes are
+  staggered from step to step, for the fingers.
+- The large keys are at the front. Steps lean by `LEAN` and each stands far enough out that a key of `long(size)` ends
+  before the post's face; each drops far enough that its keys pass under the short arms of the step behind.
 - The gauge is the one that must be right. A key's size is the narrowest slot it goes into, flat to flat. Sizes nearer
   than `APART` share a slot: a printed slot can't tell 5/32in (3.97mm) from 4mm. Calipers can, mostly.
 - The marks are sunk, to be filled with paint: one colour for metric, another for inch.
 - A `Mount` bolts to a post of steel shelving with one M5x16, its washer and nut. Two lugs plug in beside the tongue in the
-  post's opening, so it can't turn. A rack slides down onto the mount's dovetail and rests on its shelf: lift it off to
-  carry it to the bench, where it stands by itself. Any holder with `groove()` down its back goes on the same mount.
-- A bin printed on its floor hangs open end down, a suction cup: the slit up its back lets it breathe, and drain.
+  post's opening, so it can't turn. A rack slides down onto the mount's dovetail and rests on its shelf. Any holder with
+  `dovetail(SLACK)` cut down its back goes on the same mount.
+- A rack prints tipped forward on its back's top edge, cut to stand flat: tipped halfway between them, its steps and the
+  drops between them all climb at `TIP` from upright, so nothing needs a support. A notch lets a scraper under it.
 
     uv run aicad build examples/key_rack/parts/key_rack.py
 """
-from math import sqrt
+from math import cos, radians, sin, sqrt, tan
 
-from aicad import (M5, Assembly, Chamfer, Datum, Extrude, Holes, Length, Part, Sketch, check, hole, mm,
-                   no_interference, polar)
+from aicad import (M5, Assembly, Chamfer, Datum, Extrude, Holes, Length, Part, Sketch, Spine, Sweep, check, hole,
+                   mm, no_interference, polar)
 from aicad.kits import slicing
 
 INCH = 25.4 * mm
@@ -25,14 +29,23 @@ METRIC = {"1.5": 1.5 * mm, "2": 2 * mm, "2.5": 2.5 * mm, "3": 3 * mm, "4": 4 * m
 FRACTIONS = ("1/16", "5/64", "3/32", "7/64", "1/8", "9/64", "5/32", "3/16", "7/32", "1/4", "5/16", "3/8")
 IMPERIAL = {".05": 0.05 * INCH} | {name: INCH * int(name.split("/")[0]) / int(name.split("/")[1]) for name in FRACTIONS}
 
-HIGH = 36 * mm  # a rack: the shortest keys, 45mm long, still stand out of it
-DEEP = 28 * mm  # a bin, front to back
-FLOOR = 2.4 * mm
-FRONT = 2.4 * mm  # thicker, for the marks sunk in it
-WALL = 1.8 * mm
+LEAN = 15  # degrees a step slants down to the front, and its keys lean back
+LONGEST = 8 * INCH  # the long arm of the longest key it is for
+MIDDLE = 40 * mm  # the marks' width, and the post's: a key longer than expected passes beside it
+SIDE = 36 * mm  # the holes', either side of the marks
+TREAD = 5 * mm  # a step's thickness, square to it
+RISER = 3 * mm  # between two steps
+RIM = 3.2 * mm  # before and behind a hole
+LOW = 9 * mm  # the least drop between steps: its face carries the marks
+LEAST = 3 * mm  # the smallest hole: narrower could cure shut
+EASY = 0.6 * mm  # how much wider a hole is than its key, corner to corner: it need not be a close fit
+CORNERS = 1.155  # a hexagon's width across its corners, by that across its flats
+RIDE = 1.3  # how far over its step a hanging key's short arm runs, by its size: the bend rests on the hole's edge
+WALL = 5 * mm  # a rack's back
+TIP = (90 - LEAN) / 2  # degrees from upright that a rack's every wall climbs, as it prints
+NOTCH = (13.8 * mm, 2.9 * mm, 1 * mm)  # under a part's edge, wide, deep and high: 2mm of a scraper once the first layers swell
 SUNK = 0.7 * mm
 BEVEL = 0.5 * mm  # round what lies on the plate: the first layers swell, and a scraper needs a way in
-SLIT = 2.4 * mm  # up a bin's back
 
 # the shelving's post, as measured: a round opening, and set back in it a tongue with the bolt's hole
 OPENING = 17 * mm
@@ -48,7 +61,8 @@ TAIL_DEEP = 6 * mm
 SLACK = 0.2 * mm  # all round it
 PLATE = 4 * mm  # the mount's, which also holds a rack's ends clear of the bolt heads beside the post
 SHELF = 4 * mm
-TALL = 34 * mm  # the dovetail, a little under a rack's height
+TALL = 34 * mm  # the dovetail
+BACK = 26 * mm  # how much of it a rack's back takes
 PAD_WIDE = 32 * mm
 PAD = 6.5 * mm  # how far a holder's back stands out to take the groove
 
@@ -59,9 +73,61 @@ LAND = 5.5 * mm  # between its slots
 REACH = 13 * mm  # how deep they are
 
 
-def bin_width(size: Length) -> Length:
-    """Room for two keys side by side up to 5mm, and for the mark."""
-    return 12 * mm if size < 5.1 * mm else 13 * mm if size < 7.5 * mm else 15 * mm
+def bore(size: Length) -> Length:
+    return max(LEAST, CORNERS * size + EASY)
+
+
+def long(size: Length) -> Length:
+    """About the long arm of a ball-end key, as the long sets have it."""
+    return min(70 * mm + 18 * size, LONGEST)
+
+
+def short(size: Length) -> Length:
+    """The short arm: 0.6in on the smallest key, 2in on the largest."""
+    return 11 * mm + 4 * size
+
+
+def steps(sizes: dict) -> list:
+    """The sizes two to a step, as [(name, size), ...]: smallest first, from the back."""
+    named = sorted(sizes.items(), key=lambda one: one[1].value)
+    return [named[i:i + 2] for i in range(0, len(named), 2)]
+
+
+def terrace(sizes: dict) -> list:
+    """Each step as (how far its hole's middle, then its front, is from a rack's back; how high it is there, at the front;
+    how far the next one drops)."""
+    slope, tall = tan(radians(LEAN)), cos(radians(LEAN))
+    found, out, high, before = [], WALL, BACK - 11 * mm, None
+    for step in steps(sizes):
+        small, large = step[0][1], step[-1][1]
+        half = bore(large) / 2 + RIM
+        clear = sin(radians(LEAN)) * long(large) + 2 * mm - PLATE - PAD
+        if before is not None:
+            drop = max(LOW, ((RIDE + 0.5) * large - (RIDE - 0.5) * before + 1 * mm) / tall)
+            found[-1] = (*found[-1][:3], drop)
+            high -= drop
+        middle = max(out + half, clear)
+        front = middle + half
+        high -= (front - out) * slope
+        found.append((middle, front, high, LOW))
+        out, before = front, small
+    return found
+
+
+def places(sizes: dict) -> list:
+    """For each step, [(name, size, across for the mark, [across for each hole])]: a size to each side, or a lone last
+    one to both. Every other step's holes lie half a space further out, so a key stands between two of the step behind."""
+    found = []
+    for i, step in enumerate(steps(sizes)):
+        here = []
+        for side, (name, size) in zip((-1, 1), step if len(step) == 2 else step * 2):
+            count = 3 if size < 4.1 * mm else 2
+            space = SIDE / (count + 0.5)
+            here.append((name, size, side * MIDDLE / 4, [side * (MIDDLE / 2 + space * (j + (1 + i % 2) / 2)) for j in range(count)]))
+        if len(step) == 1:
+            here = [(*step[0], 0 * mm, here[0][3] + here[1][3])]
+        found.append(here)
+    return found
 
 
 def marks(name: str, em: Length) -> list:
@@ -74,42 +140,74 @@ def marks(name: str, em: Length) -> list:
 
 
 class Rack(Part):
-    """A row of bins, its floor on the plate, its marks to the front (-y) and the mount's groove down its back."""
+    """The steps, their marks to the front (-y), and the mount's groove down its back, which is at y = 0."""
 
-    print_direction = (0, 0, 1)
+    print_direction = (0, -sin(radians(TIP)), -cos(radians(TIP)))
     word = "METRIC"
     sizes = METRIC
 
     def build(self):
-        widths = [bin_width(s) for s in self.sizes.values()]
-        long, deep = sum(widths, WALL * (len(widths) + 1)), FRONT + DEEP + WALL
-        self.block = Extrude(rounded(long, deep, 3 * mm), HIGH)
-        self.rim = Chamfer(0.6 * mm, edges_of=self.block.end)
-        self.pad = Extrude(Sketch.rect(PAD_WIDE, PAD + 1 * mm).at(0 * mm, deep / 2 + (PAD - 1 * mm) / 2), HIGH)
-        self.top = Datum.frame(at=(0 * mm, deep / 2 + PAD, HIGH), normal="+z")
-        self.groove = Extrude(dovetail(SLACK).on(self.top), HIGH, cut=True)
-        self.foot = Chamfer(BEVEL, edges_of=self.block.start)
-        self.front = Datum.frame(at=(0 * mm, -deep / 2, 0 * mm), normal="-y")
-        self.back = Datum.frame(at=(0 * mm, deep / 2 + 0.5 * mm, 0 * mm), normal="+y")  # inside the groove
-        x = WALL - long / 2
-        for i, (name, wide) in enumerate(zip(self.sizes, widths)):
-            mid, x = x + wide / 2, x + wide + WALL
-            place = (mid, (FRONT - WALL) / 2)
-            self.add(f"bin_{i}", Extrude(Sketch.rect(wide, DEEP).on(self.block.end, offset=place), HIGH - FLOOR, cut=True))
-            # behind the pad a slit opens into the groove, or beside the pad
-            at = min((mid, mid - wide / 2 + 2 * mm, mid + wide / 2 - 2 * mm), key=lambda x: (not clear(x), abs((x - mid) / mm)))
-            self.add(f"slit_{i}", Extrude(slit().on(self.back, offset=(-at, 0 * mm)), WALL + 1.5 * mm, cut=True))
-            sunk(self, f"mark_{i}", [mark.on(self.front, offset=(mid, 27 * mm + up)) for mark, up in marks(name, 6.4 * mm)])
+        across = MIDDLE + 2 * SIDE
+        self.end = Datum.frame(at=(-across / 2, 0 * mm, 0 * mm), normal="+x")
+        self.steps = Extrude(zigzag(terrace(self.sizes)).on(self.end), across)
+        self.near = Datum.frame(at=(-PAD_WIDE / 2, 0 * mm, 0 * mm), normal="+x")
+        into = PAD + 1 * mm
+        self.pad = Extrude(Sketch.path((0 * mm, 0 * mm)).line_to((0 * mm, BACK)).line_to((-into, brow(into))).line_to((-into, 0 * mm)).close()
+                           .on(self.near), PAD_WIDE)
+        self.foot = Chamfer(BEVEL, edges_of=self.steps.side[1])
+        self.top = Datum.frame(at=(0 * mm, 0 * mm, BACK + 10 * mm), normal="+z")
+        self.groove = Extrude(dovetail(SLACK).on(self.top), BACK + 10 * mm, cut=True)
+        self.mouth = Extrude(dovetail(SLACK + 0.4 * mm).on(self.top), 11 * mm, cut=True)  # its end on the plate, which swells
+        down = tuple(-c for c in self.print_direction)
+        self.under = Datum.frame(at=(-36 * mm, -PAD, brow(PAD)), normal=down, up="+y")
+        self.notch = pry(self.under)
+        lean = radians(LEAN)
+        for i, (step, (middle, front, high, _)) in enumerate(zip(places(self.sizes), terrace(self.sizes))):
+            self.add(f"face_{i}", Datum.frame(at=(0 * mm, -PAD - front, high - LOW / 2), normal="-y"))
+            for j, (name, size, mark, holes) in enumerate(step):
+                sunk(self, f"mark_{i}_{j}", [Sketch.text(name, 5.5 * mm).on(getattr(self, f"face_{i}"), offset=(mark, 0 * mm))])
+                for k, x in enumerate(holes):
+                    at = self.add(f"at_{i}_{j}_{k}", Datum.frame(at=(x, -PAD - middle, high + (front - middle) * tan(lean)),
+                                                                 normal=(0, -sin(lean), cos(lean)), up="+y"))
+                    self.add(f"hole_{i}_{j}_{k}", Extrude(Sketch.circle(bore(size) / 2).on(at), TREAD + 1 * mm, cut=True))
+        self.above = Datum.frame(at=(0 * mm, -PAD - WALL, BACK - 2 * mm), normal="-y")
+        sunk(self, "title", [Sketch.text(self.word, 6 * mm).on(self.above)])
         self.allow("thin-wall", reason=MARKED)
-        sunk(self, "title", [Sketch.text(self.word, 11 * mm).on(self.front, offset=(0 * mm, 11 * mm))])
+        self.allow("hole-edge", reason="keys hang in them, under 2N each: nothing is bolted there")
+        self.allow("sla-first-layers", reason="`mouth` widens the groove where it meets the plate, and nothing else there fits anything")
 
     def checks(self):
         yield slicing.prints_ok(self, supports="none")
 
 
-def clear(x: Length) -> bool:
-    """Whether a slit at x opens past the pad's edges, or into the groove."""
-    return abs(x / mm) > (PAD_WIDE + SLIT) / 2 / mm or abs(x / mm) < (NECK - SLIT) / 2 / mm
+def brow(out: Length) -> Length:
+    """How high a rack's top edge is, `out` from the mount: the slope it stands on while it prints."""
+    return BACK + out * tan(radians(TIP))
+
+
+def pry(on) -> Extrude:
+    """A scraper's way in under an edge on the plate, which lies along u at `on`'s origin with the part to its -v."""
+    wide, deep, high = NOTCH
+    return Extrude(Sketch.rect(wide, 2 * deep).on(on), high, cut=True)
+
+
+def zigzag(terrace: list) -> Sketch:
+    """A rack from its end: the back, then the steps down and out to -y."""
+    slope, thick = tan(radians(LEAN)), TREAD / cos(radians(LEAN))
+    over, under = [(WALL, brow(PAD + WALL))], []
+    out = WALL
+    for _, front, high, drop in terrace:
+        behind = high + (front - out) * slope
+        over += [(out, behind), (front, high)]
+        under += [(max(out - RISER, WALL), behind + min(RISER, out - WALL) * slope - thick), (front - RISER, high + RISER * slope - thick)]
+        out = front
+    over += [(out, high - drop), (out - RISER, high - drop)]
+    points = [(0 * mm, 0 * mm), (0 * mm, brow(PAD)), *over, *reversed(under), (WALL, 0 * mm)]
+    (y, z), *rest = [(-PAD - a, b) for a, b in points]
+    path = Sketch.path((y, z))
+    for point in rest:
+        path = path.line_to(point)
+    return path.close()
 
 
 def dovetail(slack: Length, corner: Length = 0.4 * mm) -> Sketch:
@@ -134,7 +232,7 @@ def sunk(part, name: str, sketches: list) -> None:
         part.add(f"{name}_{j}", Extrude(one, SUNK, cut=True))
 
 
-MARKED = "only between a mark's own strokes, where nothing bears: the walls are WALL or thicker"
+MARKED = "only between a mark's own strokes, where nothing bears: RISER less SUNK is left behind them"
 
 
 def lugs(on) -> Extrude:
@@ -145,19 +243,9 @@ def lugs(on) -> Extrude:
     return Extrude(one.on(on).at_each(polar(2, 0 * mm)), LUG)
 
 
-def slit() -> Sketch:
-    """Up a bin's back from its floor, its roof at 45deg."""
-    w, top = SLIT / 2, 20 * mm
-    return (Sketch.path((-w, FLOOR)).line_to((w, FLOOR)).line_to((w, top)).line_to((0 * mm, top + w)).line_to((-w, top)).close())
-
-
 class InchRack(Rack):
     word = "INCH"
     sizes = IMPERIAL
-
-    def build(self):
-        super().build()
-        self.allow("sla-large-layer", reason="only the floor's 2.4mm: about a fifth of the Saturn 2's plate")
 
 
 def gauge_slots() -> list:
@@ -200,6 +288,8 @@ class Gauge(Part):
                     if name:
                         sunk(self, f"{what}_{r}_{i}", [mark.on(self.card.end, offset=(mid, side * (self.deep / 2 - at) + up))
                                                        for mark, up in marks(name, 4.8 * mm)])
+        self.under = Datum.frame(at=(-self.long / 2, 0 * mm, 0 * mm), normal="-z", up="-x")
+        self.notch = pry(self.under)
         self.foot = Chamfer(BEVEL, edges_of=self.card.start)
         self.allow("thin-wall", reason=MARKED)
         self.allow("sla-large-layer", reason="60 layers, over a quarter of the Saturn 2's plate")
@@ -241,7 +331,7 @@ class GrooveTest(Part):
     print_direction = (0, 0, 1)
 
     def build(self):
-        self.pad = Extrude(Sketch.rect(PAD_WIDE, PAD + WALL).at(0 * mm, -(PAD + WALL) / 2), 8 * mm)
+        self.pad = Extrude(Sketch.rect(PAD_WIDE, PAD + 1.8 * mm).at(0 * mm, -(PAD + 1.8 * mm) / 2), 8 * mm)
         self.top = Datum.frame(at=(0 * mm, 0 * mm, 8 * mm), normal="+z")
         self.groove = Extrude(dovetail(SLACK).on(self.top), 8 * mm, cut=True)
         self.foot = Chamfer(BEVEL, edges_of=self.pad.start)
@@ -268,21 +358,45 @@ class Post(Part):
         self.bolt = Holes(5.5 * mm, at=[(0 * mm, 0 * mm)]).through(self.behind)
 
 
-class KeyRacks(Assembly):
-    """Both racks on their mounts, one over the other, on two of the post's holes."""
+class Key(Part):
+    """An Allen key, its bend's corner at the origin, its long arm down and its short one forward."""
+
+    reference = True
+    process = "none"
+    material = "steel"
+    size: Length = 5 * mm
 
     def build(self):
-        rack = (0 * mm, -PLATE - PAD - 0.2 * mm - (FRONT + DEEP + WALL) / 2, SHELF - 20 * mm)
-        self.metric = Rack().at(rack[0], rack[1], rack[2] + PITCH)
-        self.inch = InchRack().at(*rack)
-        holes = [(0 * mm, 0 * mm, 0 * mm), (0 * mm, 0 * mm, PITCH)]
+        self.body = Sweep(Sketch.polygon(6, across_flats=self.size), Spine.lines(
+            [(0 * mm, 0 * mm, -long(self.size)), (0 * mm, 0 * mm, 0 * mm), (0 * mm, -short(self.size), 0 * mm)], bend=1.5 * self.size))
+
+
+class KeyRacks(Assembly):
+    """Both racks full of keys on their mounts, one over the other, a hole of the post left free between them for
+    the upper one's long keys to hang past."""
+
+    def build(self):
+        holes = [(0 * mm, 0 * mm, 0 * mm), (0 * mm, 0 * mm, 2 * PITCH)]
         self.mounts = Mount().at_each(holes)
         self.posts = Post().at_each(holes)
-        self.gauge = Gauge().at(0 * mm, -130 * mm, 0 * mm)
-        self.groove_test = GrooveTest().at(100 * mm, -130 * mm, 0 * mm)
+        full = self.full = []
+        for word, rack, up in (("inch", InchRack, 0 * mm), ("metric", Rack, 2 * PITCH)):
+            y, z = -PLATE - 0.2 * mm, up + SHELF - 20 * mm
+            hung = [self.add(word, rack().at(0 * mm, y, z))]
+            for i, (step, (middle, front, high, _)) in enumerate(zip(places(rack.sizes), terrace(rack.sizes))):
+                for j, (_, size, _, across) in enumerate(step):
+                    rise, lean = RIDE * size, radians(LEAN)
+                    at = (y - PAD - middle - rise * sin(lean), z + high + (front - middle) * tan(lean) + rise * cos(lean))
+                    for k, x in enumerate(across):
+                        hung.append(self.add(f"{word}_key_{i}_{j}_{k}", Key(size=size).at(x, *at, axis=(0, -sin(lean), cos(lean)))))
+            full.append(hung)
+        self.gauge = Gauge().at(0 * mm, -190 * mm, 0 * mm)
+        self.groove_test = GrooveTest().at(100 * mm, -190 * mm, 0 * mm)
 
     def checks(self):
-        yield no_interference(self.metric, self.inch, self.mounts[0], self.mounts[1], self.posts[0], self.posts[1])
+        for hung, mount, post in zip(self.full, self.mounts, self.posts):
+            yield no_interference(*hung, mount, post)
+        yield no_interference(self.mounts[0], self.posts[0], *self.full[1][-4:])  # the upper rack's longest keys
 
 
 __main_part__ = KeyRacks

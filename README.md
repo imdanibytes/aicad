@@ -218,7 +218,7 @@ Smaller ones to start from:
 - [examples/bookshelf/](examples/bookshelf/): a 1.6m pine bookshelf whose dados and rebates the wood kit cuts.
 - [examples/snap_clip/](examples/snap_clip/): a printed snap fit, the force to push it home and pull it out, and how much of its strength it uses on the way.
 - [examples/snap_box/](examples/snap_box/): a small box with a snap-on lid, printed in resin with no supports.
-- [examples/key_rack/](examples/key_rack/): bins for loose Allen keys that hang on steel shelving, and a gauge that sizes a key, printed in resin with no supports.
+- [examples/key_rack/](examples/key_rack/): racks that hang loose Allen keys on steel shelving, and a gauge that sizes a key, printed in resin with no supports.
 - [examples/knob/](examples/knob/): a revolved knob with grip ribs, pressed on a 6mm D-shaft.
 - [examples/gearbox/](examples/gearbox/): a printed planetary gearbox, proved to mesh and turn.
 

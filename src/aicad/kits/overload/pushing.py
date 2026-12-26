@@ -31,6 +31,7 @@ PEAK, MEAN, ENERGY = WRITES = ("push_peak", "push_mean", "push_energy")
 STOPPED = "stopped"  # the input of a record that has no figure, with the code of why
 SETTLED = 0.03  # two meshes' figures this near each other are enough
 PAST = 2.0  # times the share of the way at which the force peaks: how far the next mesh is looked at closely
+LEFT_OUT = "not in it: the part's sizes, how the metal hardens, and how even the part and the push are"
 _KERNEL = "aicad.kits.overload.kernel.pushed"
 
 
@@ -38,13 +39,15 @@ _KERNEL = "aicad.kits.overload.kernel.pushed"
 class PushCase:
     """What `overload.push` solves: `cases`, the same `ccx_run.OverloadCase` on finer and finer meshes, each with its elements'
     `shares` of the first's; the `way` (mm, a vector) its faces are moved; `said` and the `assumed` inputs; or `why` there
-    is nothing to solve, and the `code` of the failure that is ("": none, no sim moves the part)."""
+    is nothing to solve, and the `code` of the failure that is ("": none, no sim moves the part). `ends`: the first of `cases`
+    again, of the weakest metal it may be made of and of the strongest."""
 
     cases: tuple = ()
     shares: tuple = ()
     way: tuple = (0.0, 0.0, 0.0)
     said: str = ""
     assumed: tuple = ()
+    ends: tuple = ()
     why: str = ""
     code: str = ""
 
@@ -93,7 +96,7 @@ class PushSolve:
     asked: str
     source: str | None = None
     name: ClassVar[str] = "overload.push"
-    version: ClassVar[int] = 1
+    version: ClassVar[int] = 2
     reads: ClassVar[tuple] = ()
     writes: ClassVar[tuple] = WRITES
     program: ClassVar = CALCULIX
@@ -112,9 +115,10 @@ class PushSolve:
 
         if ask.why:
             return none(ask.why, ask.code)
-        way, was, now, last, answer = np.array(ask.way), None, None, np.inf, None
+        way, first, was, now, last, answer = np.array(ask.way), None, None, None, np.inf, None
+        long = float(np.linalg.norm(way))
         for case, share in zip(ask.cases, ask.shares):
-            closely = 1.0 if now is None else min(1.0, PAST * now.at / float(np.linalg.norm(way)))
+            closely = 1.0 if now is None else min(1.0, PAST * now.at / long)
             try:
                 answer = followed(case, closely)
             except ProgramError as err:
@@ -124,18 +128,31 @@ class PushSolve:
                     return none(str(err), err.code)
                 break  # too fine to solve: the two before it stand, and their range says how far they may be out
             was, now, left, last = now, read_push(case, way, answer.value), share / (last - share), share
+            first = first or now
             if was is not None and all(abs(a - b) <= SETTLED * abs(b) for a, b in _figures(was, now)):
                 break
-        long = float(np.linalg.norm(way))
-        doubt = "" if now.clear is None else (
-            f"{now.clear:.3g}mm of the {long:g}mm on, the part runs into itself, which is not followed here: it goes on through "
-            f"itself, and the force from there on is not a real one's")
+        doubt, ends = "", []
+        for case, metal in zip(ask.ends, ("weakest", "strongest")):
+            try:
+                ends.append(read_push(case, way, followed(case, 1.0).value))
+            except ProgramError as err:
+                if err.code != "program-unsettled":
+                    raise
+                doubt = f"of the {metal} metal it may be made of, it can't be followed: {err}"
+        shares = [(1.0, 1.0, 1.0), *(tuple(b / a if a else 1.0 for a, b in _figures(first, end)) for end in ends)]
+        clear = min((f.clear for f in (now, *ends) if f.clear is not None), default=None)
+        if clear is not None:
+            doubt = (f"{clear:.3g}mm of the {long:g}mm on, the part runs into itself, which is not followed here: it goes on through "
+                     f"itself, and the force from there on is not a real one's")
         words = f"{ask.said}: the force peaks {now.at:.3g}mm along the way" + (", at its end" if now.at >= long else "")
-        inputs = (Input("push", words, "derived", "the solve"), *ask.assumed, *answer.inputs[1:])  # which version ran, the core says
         out = {}
-        for facet, (a, b) in zip(WRITES, _figures(was, now)):
+        for facet, (a, b), by in zip(WRITES, _figures(was, now), zip(*shares)):
             off = abs(a - b) * max(left, 1.0) + (now.between if facet == PEAK else 0.0)
-            out[facet] = FacetValue({key: b}, self.name, {key: origin}, inputs, bands={key: (b - off, b + off)},
+            metal = f"the metal's strength by {min(by) - 1:+.1%} to {max(by) - 1:+.1%}, " if ask.ends else ""
+            inputs = (Input("push", words, "derived", "the solve"),
+                      Input("range", f"{metal}the meshes by {off / abs(b) if b else 0.0:.1%} either way; {LEFT_OUT}", "derived", "the solve"),
+                      *ask.assumed, *answer.inputs[1:])  # which version ran, the core says
+            out[facet] = FacetValue({key: b}, self.name, {key: origin}, inputs, bands={key: ((b - off) * min(by), (b + off) * max(by))},
                                     doubts={key: doubt} if doubt else {})
         return out
 

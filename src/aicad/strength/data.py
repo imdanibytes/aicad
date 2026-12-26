@@ -332,6 +332,27 @@ def per_process(name: str, process: str | None = None, project: tuple = ()) -> t
     return None
 
 
+VARIES = 0.14
+VARIES_SOURCE = Source("JCSS Probabilistic Model Code, Part 3.2 Structural steel", "Table A: the yield's coefficient of variation 0.07",
+                       "public", url="https://jcss-lc.org/publications/jcsspmc/steelpr.pdf",
+                       note="assumed: twice it, either way, for any metal that has no range of its own; certificates of "
+                            "aluminium alloys vary by 0.04 to 0.12")
+
+
+def yield_varies(name: str, project: tuple = (), typical: bool = False) -> tuple | None:
+    """`(low, high, Source)`: the shares of a metal's yield that one batch of `name` and another may have, from its
+    `yield_strength`'s band, else `VARIES` either way; None for what is no metal. `typical`: the shares of a figure in the
+    middle of what the metal does (a hardening curve someone measured), not of the registry's, which may be the least."""
+    if not _is_metal(name, project):
+        return None
+    found = registry.value(name, "yield_strength", project=project)
+    if found is None or found.band is None or found.number is None:
+        return 1 - VARIES, 1 + VARIES, VARIES_SOURCE
+    low, high = found.band
+    middle = (low + high) / 2 if typical else found.number
+    return low / middle, high / middle, found.band_source or found.source or UNSAID
+
+
 def _is_metal(name: str, project: tuple) -> bool:
     """Whether `name`, or a material it extends, is of the metal family."""
     return any(m is not None and m.family == METAL_FAMILY

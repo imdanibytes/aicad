@@ -13,6 +13,7 @@ from aicad.kit import Kit, KitError, registered
 from aicad.materials import Material, Model, Property, Value
 from aicad.process import material_density, mechanical_of, project_materials
 from aicad.profile import Profile, load_profile
+from aicad.settings import ProfileError
 from aicad.strength import data as d
 
 SRC = Source("a test", "its figures", "typical")
@@ -219,6 +220,31 @@ def test_a_projects_own_value_wins_over_a_kits_per_process_value(tmp_path):
     project = project_materials(profile)
     assert registry.where("my_pla", "modulus", "fdm", project) == ("pla", None, "modulus")
     assert registry.where("my_pla", "ultimate_strength", "fdm", project) == ("pla", "fdm", "ultimate_strength")
+
+
+def test_a_metals_yield_may_be_given_with_its_ends(tmp_path):
+    profile = _profile(tmp_path, '[materials.tested]\nextends = "steel"\nyield_strength = [290, "300 MPa", 330]\n\n'
+                                 '[materials.plain]\nextends = "steel"\nyield_strength = 300\n')
+    project = project_materials(profile)
+    found = registry.value("tested", "yield_strength", project=project)
+    assert (found.number, found.band) == (300, (290, 330))
+    low, high, source = d.yield_varies("tested", project)
+    assert (low, high) == pytest.approx((290 / 300, 1.1)) and "project.toml" in str(source)
+    assert d.yield_varies("tested", project, typical=True)[:2] == pytest.approx((290 / 310, 330 / 310))
+    assert d.yield_varies("plain", project) == (pytest.approx(0.86), pytest.approx(1.14), d.VARIES_SOURCE)  # its own figure: not steel's range about it
+    assert d.yield_varies("pla") is None
+
+
+@pytest.mark.parametrize("line", ["yield_strength = [300, 290, 330]", "yield_strength = [290, 330]", "modulus = [1, 2, 3]"])
+def test_ends_that_are_no_range_are_refused(tmp_path, line):
+    with pytest.raises(ProfileError, match="expected"):
+        _profile(tmp_path, f'[materials.tested]\nextends = "steel"\n{line}\n')
+
+
+def test_every_metals_yield_lies_between_its_ends():
+    for name in d.metals():
+        low, high, _ = d.yield_varies(name)
+        assert low <= 1 < high, name
 
 
 def test_the_kits_readers_see_the_projects_values(tmp_path):

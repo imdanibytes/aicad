@@ -19,7 +19,9 @@ from aicad.kits.solid.bolted import fast
 from aicad.kits.solid.kernel.running import DRAWN_AT, built_of, read_joint
 from aicad.kits.solid.solid_loads import MovedFace
 from aicad.kits.vibration import structure_key
+from aicad.process import project_materials
 from aicad.run_context import active_case
+from aicad.strength.data import yield_varies
 
 # the elements of each mesh, as shares of a stress's first, and the longest block of that one on a regular grid, in mean
 # walls: as `solid.buckling` has them, whose waves a wall that folds begins with
@@ -57,7 +59,17 @@ def too_hot(body, case) -> str:
                             f"to {data.heat.gone}") or ""
 
 
-def _asked(decl, asked, case, said) -> PushCase:
+def _varied(decl, body, profile) -> tuple:
+    """How far the metal of `body` may be from what `decl` takes it as: `(low share, high share)`, () where nothing says; and
+    that as an `Input`."""
+    got = yield_varies(body.material, project_materials(profile), typical=bool(decl.curve))
+    if got is None:
+        return (), Input("varies", f"how much {body.material}'s strength varies is not known, and not in the range", "assumed", "aicad")
+    low, high, source = got
+    return (low, high), Input("varies", f"{body.material} may be {low:.0%} to {high:.0%} as strong as it is taken", "assumed", str(source))
+
+
+def _asked(decl, asked, case, said, profile) -> PushCase:
     ways = {m.by for m in case.loads if isinstance(m, MovedFace)}
     if not ways or not any(map(any, ways)):
         return PushCase(why="no sim moves a face of the part here: given(self.clip.nose, moved=(0 * mm, 0 * mm, -3 * mm))")
@@ -77,8 +89,11 @@ def _asked(decl, asked, case, said) -> PushCase:
     if len(cases) < 2:
         return PushCase(why=why, code="not-solved")
     piece = f", of the piece drawn ({len(asked.mirrors)} mirrors)" if asked.mirrors else ""
+    ends, varies = _varied(decl, body, profile)
+    first = cases[0][0]
+    ends = tuple(replace(first, curve=tuple((s * end, e) for s, e in first.curve)) for end in ends)
     return PushCase(*zip(*cases), *ways, "; ".join(said) + piece,
-                    (said_of(decl.curve, body), *(Input("assumed", a, "assumed", "aicad") for a in body.assumed)))
+                    (said_of(decl.curve, body), varies, *(Input("assumed", a, "assumed", "aicad") for a in body.assumed)), ends)
 
 
 def push_plugin(node, decl, profile, backbone) -> PushSolve:
@@ -99,9 +114,10 @@ def push_plugin(node, decl, profile, backbone) -> PushSolve:
         if who is None:
             return None
         [part] = decl.parts
-        return repr((view, who, backbone.digest(mesh_view(backbone, built_of(node, part), (FIRST,))), decl.said(), asked()[1:]))
+        return repr((view, who, backbone.digest(mesh_view(backbone, built_of(node, part), (FIRST,))), decl.said(), asked()[1:],
+                     _varied(decl, asked()[0].bodies[0], profile)))
 
-    backbone.provide(view, lambda: ({structure_key(scope): (_asked(decl, *asked()), decl.label)}, {}), digest)
+    backbone.provide(view, lambda: ({structure_key(scope): (_asked(decl, *asked(), profile), decl.label)}, {}), digest)
     return PushSolve(scope, view, decl.source)
 
 
@@ -111,9 +127,11 @@ def measure_push(node, decl, call):
     if key in got[PEAK].missing:
         code = next((i.value for i in got[PEAK].assumed if i.name == STOPPED), None)
         return check_result(node, decl, FAIL if code else PASS, got[PEAK].missing[key], code=code)
-    peak, mean, energy = (got[f].values[key] for f in WRITES)
+    peak = got[PEAK].values[key]
+    each = (f"{f} {got[f].values[key]:.4g}{unit} ({' to '.join(f'{end:.4g}' for end in got[f].bands[key])})"
+            for f, unit in zip(WRITES, ("N", "N", "J")))
     doubt = got[PEAK].doubts.get(key, "")
-    said = (f"push_peak {peak:.4g}N, push_mean {mean:.4g}N, push_energy {energy:.4g}J: {got[PEAK].assumed[0].value}"
+    said = (f"{', '.join(each)}: {got[PEAK].assumed[0].value}"
             + (f"; but {doubt}" if doubt else ""))
     return check_result(node, decl, PASS, said, np.round(peak, 4).item(), inputs=got[PEAK].assumed)
 

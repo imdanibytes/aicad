@@ -38,7 +38,8 @@ PROPERTIES = (
     Property("shear_modulus", STRESS, "its shear modulus G (else E/(2(1 + ν)))", "core", example="77000",
              sourced=True),
     Property("poisson", "1", "its Poisson's ratio ν", "core", example="0.3"),
-    Property("yield_strength", STRESS, "its yield (or proof) strength", "core", example="250", sourced=True),
+    Property("yield_strength", STRESS, "its yield (or proof) strength; [low, likely, high] where it varies", "core", example="250", sourced=True,
+             ranged=True),
     Property("ultimate_strength", STRESS, "its ultimate tensile strength", "core", example="400", sourced=True),
     Property("endurance_strength", STRESS, "the stress a polished specimen bears reversed without end (a steel), or for "
              "its endurance_cycles", "core", example="450", sourced=True),
@@ -211,6 +212,24 @@ STEEL_FATIGUE = Source("Shigley's Mechanical Engineering Design, ch. 6", "a stee
                 note="from memory, unread: half the core's ultimate strength of each steel ")
 
 
+# how far one batch's yield is from another's: the low end the least its standard lets through, the high end the mean of the
+# batches tested and two of their standard deviations
+A36_TESTS = Source("Brockenbrough for AISC, MTR Survey of Plate Material (2001)", "Table 4, A36 to 0.75in: 14,900 mill tests, mean "
+                   "1.30 times the least, coefficient of variation 0.10", "public",
+                   url="https://www.aisc.org/globalassets/aisc/research-library/mtr-survey-of-plate-material-used-in-"
+                       "structural-fabrication.pdf")
+S355_TESTS = Source("EN 1993-1-1:2022 Annex E", "S355: mean 1.20 times the least, coefficient of variation 5.0%", "standard",
+                    url="https://orbi.uliege.be/bitstream/2268/349300/1/Manuscript_FB_angles_ULiege.pdf",
+                    note="as a paper of the University of Liege quotes it")
+STAINLESS_TESTS = Source("Afshan et al., Reliability analysis of structural stainless steel design provisions", "austenitic: mean 1.3 "
+                         "times the least, coefficient of variation 0.060", "public",
+                         url="https://bura.brunel.ac.uk/bitstream/2438/13852/1/FullText.pdf")
+ALUMINIUM_TESTS = Source("Skejic et al., The Basis for Reliability-Based Mechanical Properties of Structural Aluminium Alloys (2021)",
+                         "Table 2, producers' certificates: 6061-T6 mean 263MPa, coefficient of variation 0.07 (27 samples); "
+                         "6063-T5 166MPa, 0.12 (16)", "public", url="https://mdpi.com/2076-3417/11/10/4485",
+                         note="few samples; the alloys with hundreds vary by 0.04 to 0.09")
+
+
 def _hottest(metal: str, page: str, note: str = "") -> Source:
     """MakeItFrom's "Maximum Temperature: Mechanical" of `metal`: the highest a check rates it at (`Metal.limit`)."""
     return Source(f"MakeItFrom, {metal}", "maximum temperature, mechanical", "public",
@@ -233,11 +252,13 @@ HOT_CARBIDE = Source("Cemented carbide in service", "about 500°C before its cob
 
 
 def _metal(name: str, e: float, yield_: float, source: Source, g: float | None = None,
-           ultimate: tuple | None = None, *, hot: tuple, endures: tuple | None = None) -> Values:
+           ultimate: tuple | None = None, *, hot: tuple, endures: tuple | None = None,
+           between: tuple = (None, None)) -> Values:
     """A metal's E, yield and (where its source gives one) G, in MPa; `ultimate` (MPa, its Source), its ultimate
     tensile strength; `hot` (°C, its Source), the highest temperature they are read at; `endures`
-    (MPa, the cycles, its Source), what it bears reversed."""
-    values = {"modulus": Value(e, STRESS, source), "yield_strength": Value(yield_, STRESS, source)}
+    (MPa, the cycles, its Source), what it bears reversed; `between` ((low, high) in MPa, its Source), how far its yield
+    is from one batch to another."""
+    values = {"modulus": Value(e, STRESS, source), "yield_strength": Value(yield_, STRESS, source, *between)}
     if g is not None:
         values["shear_modulus"] = Value(g, STRESS, source)
     if ultimate is not None:
@@ -251,22 +272,24 @@ def _metal(name: str, e: float, yield_: float, source: Source, g: float | None =
 
 # in the order the frame checks list them (`aicad.strength.data.metals`)
 VALUES = (
-    _metal("steel_s355", 210000, 355, S355, g=81000, ultimate=(490, S355), hot=(400, HOT_S355)),
+    _metal("steel_s355", 210000, 355, S355, g=81000, ultimate=(490, S355), hot=(400, HOT_S355),
+           between=((355, 469), S355_TESTS)),
     _metal("steel_4130", 190000, 440, CHROMOLY, ultimate=(670, CHROMOLY), hot=(420, HOT_4130),
            endures=(335, 1e6, STEEL_FATIGUE)),
-    _metal("grey_iron", 103000, 165, GJL_250, hot=(400, HOT_IRON)),
+    _metal("grey_iron", 103000, 165, GJL_250, hot=(400, HOT_IRON), between=((165, 228), GJL_250)),
     Values("aluminium_a356", {"modulus": Value(72400, STRESS, A356_SHEET),
-                              "yield_strength": Value(190, STRESS, EN_1706),
+                              "yield_strength": Value(190, STRESS, EN_1706, (165, 234), A356_SHEET),
                               "ultimate_strength": Value(230, STRESS, EN_1706), "elongation": Value(2, "%", EN_1706),
                               "max_service_temp": Value(170, CELSIUS, HOT_A356)}),
     _metal("steel", 200000, 250, METALS, ultimate=(400, A36), hot=(400, HOT_STEEL),
-           endures=(200, 1e6, STEEL_FATIGUE)),
+           endures=(200, 1e6, STEEL_FATIGUE), between=((250, 390), A36_TESTS)),
     _metal("stainless_316", 193000, 205, METALS, ultimate=(515, A240_316), hot=(590, HOT_316),
-           endures=(257.5, 1e6, STEEL_FATIGUE)),
+           endures=(257.5, 1e6, STEEL_FATIGUE), between=((205, 298), STAINLESS_TESTS)),
     _metal("aluminium_6061", 69000, 276, METALS, ultimate=(310, AA_6061), hot=(170, HOT_6061),
-           endures=(96.5, 5e8, ALUMINIUM_FATIGUE)),
+           endures=(96.5, 5e8, ALUMINIUM_FATIGUE), between=((240, 300), ALUMINIUM_TESTS)),
     _metal("brass", 100000, 200, METALS, ultimate=(330, C36000), hot=(120, HOT_BRASS),
            endures=(97, 1e8, COPPER_FATIGUE)),
     _metal("carbide", 600000, 1440, CARBIDE, hot=(500, HOT_CARBIDE)),
-    _metal("aluminium_6063", 69000, 130, HYDRO, g=26000, hot=(160, HOT_6063)),  # E, yield (T5), G
+    _metal("aluminium_6063", 69000, 130, HYDRO, g=26000, hot=(160, HOT_6063),  # E, yield (T5), G
+           between=((130, 206), ALUMINIUM_TESTS)),
 )

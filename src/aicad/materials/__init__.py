@@ -14,7 +14,8 @@
   conductivity.
 - `Value(number, unit, source, band)`: a value, in its property's unit, with its source (a `aicad.core.sources.Source`;
   None where the declaration's comment says where it comes from, as the densities') and an optional band (low, high);
-  a band alone, with no number, records a range no single figure stands for (a printed material's bond tests).
+  a band alone, with no number, records a range no single figure stands for (a printed material's bond tests). A band
+  says where it comes from (`band_source`) where that is not the number's source.
 - `Material(name, family, extends=None, values={property: Value}, process_values={(process, property): Value})`: a
   material, its family (`"metal"`, `"plastic"`, `"wood"`, `"pseudo"` for a bought part's effective density, ...), the
   material it takes any value it lacks from (`extends`: the catalogue's extrusions take EN AW-6063's stiffness), its
@@ -69,7 +70,8 @@ class MaterialError(AicadError):
 class Property:
     """A material property: `name` (its key, as `[materials.<name>]` takes it), `unit`, what it `means`, its `owner`
     (`"core"` or the kit's name), and, where `project.toml` takes it today, `parse` (the raw TOML value -> a float,
-    raising ValueError with what it takes), `default` (`"module:function"`: a material's name -> `(value, its source
+    raising ValueError with what it takes), `ranged` (whether it also takes `[low, likely, high]`: its readers make use
+    of the band), `default` (`"module:function"`: a material's name -> `(value, its source
     words)` or None, its owner's own table) and `example` (a value as TOML, `aicad help project`'s, and the line a
     model's refusal suggests); `sourced`, whether its readers cite each value's source (a value without one is
     refused at registration); `check`, what is wrong with a project's number for it in words, else None."""
@@ -83,17 +85,19 @@ class Property:
     example: str = "1.0"
     sourced: bool = False
     check: object = None
+    ranged: bool = False
 
 
 @dataclass(frozen=True)
 class Value:
     """A sourced value: `number` (in `unit`, its property's), `source` (None: the declaration's comment says where it
-    comes from), `band` (low, high) or None; `number` None for a band alone."""
+    comes from), `band` (low, high) or None, from `band_source` where that is another; `number` None for a band alone."""
 
     number: float | None
     unit: str
     source: Source | None = None
     band: tuple | None = None
+    band_source: Source | None = None
 
 
 @dataclass(frozen=True)

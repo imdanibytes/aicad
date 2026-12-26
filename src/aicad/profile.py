@@ -36,7 +36,8 @@ settings section.
   expansion, conductivity, ...) is parsed by it and kept apart, in
   `material_props` (material -> key -> value: the check cache keys on it per
   check); any other is a number in its unit, or the number and its unit as a
-  string (`modulus = 3500` or `modulus = "3500 MPa"`). A new material needs a
+  string (`modulus = 3500` or `modulus = "3500 MPa"`); a
+  `yield_strength` may be `[low, likely, high]`. A new material needs a
   density or `extends`; one of the registry's needs neither.
 - `[material]`: the anonymous default material, whose one key is
   `density = "1.24g/cm3"` (g/cm³; `g/cm³` also reads; default PLA's 1.24),
@@ -626,8 +627,15 @@ def _parse_density(raw: object, filename: str, key: str) -> Quantity:
 
 def _material_value(name: str, prop, raw: object, filename: str) -> Value:
     """`[materials.<name>] <prop>` as a registry `Value`, sourced to its line: a density as `"1.2g/cm3"`; any other
-    property a number in its unit, or the number and its unit as a string (`"3500 MPa"`)."""
+    property a number in its unit, or the number and its unit as a string (`"3500 MPa"`); one that is `ranged`,
+    `[low, likely, high]` too."""
     where = f"materials.{name}.{prop.name}"
+    if prop.ranged and isinstance(raw, list):
+        ends = [_material_value(name, prop, each, filename).number for each in raw]
+        if len(ends) != 3 or ends != sorted(ends):
+            raise refused(filename, where, f"expected [low, likely, high] in {prop.unit}, each no less than the one before, got "
+                                           f"{raw!r}")
+        return Value(ends[1], prop.unit, registry.project_source(name, prop.name), (ends[0], ends[2]))
     if prop.name == "density":
         number = _parse_density(raw, filename, where).value
     else:

@@ -55,7 +55,7 @@ def checks(**how) -> dict:
 @pytest.fixture
 def by_hand(monkeypatch):
     """CalculiX's place taken: a force that rises to `peak` halfway and falls to nothing, by `off` of itself more on the first
-    mesh, the part bent as `shape` (a function of its points) says at the end."""
+    mesh, half as much again as the metal's strength over steel's 250MPa is, the part bent as `shape` (a function of its points) says at the end."""
     monkeypatch.setattr(Program, "version", property(lambda self: "by hand"))
 
     def stand_in(peak=100.0, off=0.0, shape=np.zeros_like):
@@ -64,7 +64,8 @@ def by_hand(monkeypatch):
         def followed_(case, closely=1.0, **how):
             asked.append((case, closely))
             shares = np.linspace(0, 1, 41)
-            size = (peak * (1 + off) if len(asked) == 1 else peak) * (1 - np.abs(2 * shares - 1))
+            coarse = len(case.mesh.tets) == len(asked[0][0].mesh.tets)
+            size = peak * (1 + off * coarse) * (0.5 + case.curve[0][0] / 500) * (1 - np.abs(2 * shares - 1))
             way = np.array(case.loads[0].by)
             still = np.zeros_like(case.mesh.points)
             shapes = ((0.25, still), (0.75, still), (1.0, shape(case.mesh.points)))
@@ -80,10 +81,14 @@ def test_the_figures_are_read_along_the_way_and_held_to_the_limits(by_hand):
                          "push_energy": {"at_least": 0.15 * N * m}})
     push = got["push in 'snapped'"]
     assert push.passed and push.measured == pytest.approx(100, rel=0.02), push.message
-    assert "push_mean 50N, push_energy 0.2J" in push.message and f"{FAR / 2:g}mm along the way" in push.message
+    # steel yields at 250 to 390MPa (AISC's survey), 1.56 times as much, and half of that goes into this force
+    assert "push_peak 100N (100 to 128), push_mean 50N (50 to 64), push_energy 0.2J" in push.message, push.message
+    assert f"{FAR / 2:g}mm along the way" in push.message
     judged = {name.split()[1]: c.passed for name, c in got.items() if "at" in name.split() and "in 'snapped'" in name}
     assert judged == {"push_peak": True, "push_mean": False, "push_energy": True}
-    coarse, fine = asked  # solved once for them all
+    coarse, fine, weakest, strongest = asked  # solved once for them all
+    assert [c[0].curve[0][0] for c in asked] == pytest.approx([250, 250, 250, 390])
+    assert weakest[0].mesh is strongest[0].mesh is coarse[0].mesh
     assert len(fine[0].mesh.tets) > len(coarse[0].mesh.tets)
     assert coarse[1] == 1.0 and fine[1] == pytest.approx(1.0)
     [way] = {load.by for case, _ in asked for load in case.loads}
@@ -95,7 +100,30 @@ def test_two_meshes_apart_widen_the_range_a_limit_reads(by_hand):
     by_hand(off=0.02)
     got = checks(limits={"push_peak": {"at_most": 102 * N}})
     judged = next(c for name, c in got.items() if "push_peak" in name and "in 'snapped'" in name)
-    assert "95.3 to 104.7" in judged.message and "its range crosses the limit" in judged.message
+    assert "95.3 to 134.0" in judged.message and "its range crosses the limit" in judged.message
+
+
+def test_a_curve_is_taken_as_the_middle_of_what_the_metal_does(by_hand):
+    asked = by_hand()
+    curve = ((300 * MPa, 0), (400 * MPa, 0.2))
+    got = checks(checks=lambda self: [overload.push(self.arm, held=[self.arm.root], curve=curve, name="push")])
+    assert [c[0].curve[1][0] for c in asked[2:]] == pytest.approx([400 * 250 / 320, 400 * 390 / 320])
+    said = {i.name: i for i in got["push in 'snapped'"].inputs}
+    assert "78% to 122%" in said["varies"].value and "MTR Survey" in said["varies"].source
+    assert "the part's sizes" in said["range"].value
+
+
+def test_a_metal_that_can_t_be_followed_at_an_end_shows_no_limit_to_hold(monkeypatch, by_hand):
+    by_hand()
+    stand_in = pushing.followed
+
+    def followed_(case, closely=1.0, **how):
+        if case.curve[0][0] > 300:
+            raise ProgramError("CalculiX did not settle on an answer", code="program-unsettled")
+        return stand_in(case, closely, **how)
+    monkeypatch.setattr(pushing, "followed", followed_)
+    judged = next(c for name, c in checks(limits={"push_peak": {"at_most": 500 * N}}).items() if "push_peak" in name and "in 's" in name)
+    assert judged.code == "not-shown" and "of the strongest metal it may be made of" in judged.message
 
 
 def test_a_part_that_runs_into_itself_shows_no_limit_to_hold(by_hand):

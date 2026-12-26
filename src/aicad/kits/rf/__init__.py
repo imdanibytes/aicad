@@ -104,22 +104,28 @@ def feed_loss(least: float, most: float | None = None) -> StatedLoss:
 
 
 def printed_feed(along_x: str, along_y: str, *, board: str, thickness, impedance: float = 50,
-                 roughness=None) -> PrintedFeed:
+                 roughness=None, beyond: StatedLoss | None = None) -> PrintedFeed:
     """An antenna's printed feed lines, their loss worked out: `feed = rf.printed_feed("series", "tree", board="ro4003c",
     thickness=0.508 * mm)`. The lines run from the array's middle along y, then along x. "series": one line past each
-    element in turn; "tree": the same length to every element. `board`: the lines' laminate (its `permittivity` and
-    `loss_tangent`); `impedance` in Ω; `roughness`: its foil's RMS roughness (None: the laminate's standard foil).
-    The loss is the lines' alone, by the shortest way: splitters, mismatch and the patches' own come on top."""
+    element in turn; "tree": the same length to every element; "apart": a connector each, no line. `board`: the lines'
+    laminate (its `permittivity` and `loss_tangent`); `impedance` in Ω; `roughness`: its foil's RMS roughness (None: the laminate's standard foil).
+    The loss is the lines' alone, by the shortest way; `beyond=rf.feed_loss(0, 2)` states what comes on top: splitters,
+    mismatch, the patches' own."""
     line = caller_source()
     if along_x not in ROUTES or along_y not in ROUTES:
-        raise ModelError(f"rf.printed_feed(along_x, along_y): each is 'series' or 'tree', got {value_text(along_x)}, "
-                         f"{value_text(along_y)}", code="bad-check-args", source=line)
+        raise ModelError(f"rf.printed_feed(along_x, along_y): each is 'series', 'tree' or 'apart', got "
+                         f"{value_text(along_x)}, {value_text(along_y)}", code="bad-check-args", source=line)
     if isinstance(impedance, bool) or not isinstance(impedance, (int, float)) or not 10 <= impedance <= 200:
         raise ModelError(f"rf.printed_feed(impedance=) is in Ω, a plain number from 10 to 200, got "
                          f"{value_text(impedance)}", code="bad-check-args", source=line)
-    rough = None if roughness is None else _quantity(roughness, "length", "rf.printed_feed(roughness=)", "2.8 * um") * 1e3
+    if beyond is not None and not isinstance(beyond, StatedLoss):
+        raise ModelError(f"rf.printed_feed(beyond=) is a rf.feed_loss(...), got {value_text(beyond)}",
+                         code="bad-check-args", source=line)
+    rough = roughness if roughness is None else 1e3 * _quantity(roughness, "length", "rf.printed_feed(roughness=)",
+                                                                "2.8 * um")
     return PrintedFeed((along_x, along_y), board,
-                       _quantity(thickness, "length", "rf.printed_feed(thickness=)", "0.508 * mm"), float(impedance), rough)
+                       _quantity(thickness, "length", "rf.printed_feed(thickness=)", "0.508 * mm"), float(impedance), rough,
+                       beyond)
 
 
 # --- the parts ------------------------------------------------------------------------------------------------------
@@ -246,8 +252,8 @@ class PatchArray(Assembly):
         t = self.taper
         pair = t if isinstance(t, tuple) else (t, t)
         if len(pair) != 2 or not all(isinstance(x, (Taper, TaperRange)) for x in pair):
-            raise ModelError(f"{type(self).__name__}.taper is rf.uniform, rf.taylor(...), rf.chebyshev(...), rf.between(...) or a "
-                             f"pair of them (along x, along y), got {value_text(t)}", code="bad-part", source=None)
+            raise ModelError(f"{type(self).__name__}.taper is rf.uniform, rf.taylor(...), rf.chebyshev(...), rf.between(...) "
+                             f"or a pair of them (along x, along y), got {value_text(t)}", code="bad-part", source=None)
         return pair
 
     def frequencies(self) -> tuple:
@@ -411,8 +417,8 @@ def beam_ok(antenna, *, beamwidth=None, coverage=None, gain=None, sidelobes=None
             pattern: str | None = None, name: str | None = None, runs_at: str | None = None) -> BeamOk:
     """`antenna`'s beam, read from this checks()' `rf.pattern` of it (`pattern=`: the one of that name): each
     half-power width at most `beamwidth` (a narrow beam: an angle, or (along x, along y)) and at least `coverage` (a
-    wide one), its gain, losses and all, at least `gain` dBi, every sidelobe at most `sidelobes` dB under the peak (a grating
-    lobe among them), its peak within `pointing` of where it is steered. Over the band: pass when every end meets
+    wide one), its gain, losses and all, at least `gain` dBi, every sidelobe at most `sidelobes` dB under the peak (a
+    grating lobe among them), its peak within `pointing` of where it is steered. Over the band: pass when every end meets
     them, fail (`rf-beam`) when one is missed at every end, else a pass that warns `rf-beam-band`. A gain met by an
     antenna whose `feed` isn't stated warns `rf-loss-unknown`: its losses are still to come off."""
     line = caller_source()
@@ -504,8 +510,8 @@ def detune_ok(antenna, *, within, patch: str | None = None, name: str | None = N
 @dataclass(frozen=True)
 class RfPattern:
     """`rf.pattern`'s solve: the antenna `antenna` (its path) steered to `steer`, its elements moved by `shift` when
-    `reads` has it. Writes the antenna's `pattern`, `directivity`, `loss`, `gain`, `beamwidth`, `sidelobe` and `pointing`, each banded over
-    the band's ends (and the shifts' bands)."""
+    `reads` has it. Writes the antenna's `pattern`, `directivity`, `loss`, `gain`, `beamwidth`, `sidelobe` and
+    `pointing`, each banded over the band's ends (and the shifts' bands)."""
 
     scope: str
     antenna: str
@@ -583,7 +589,8 @@ KIT = register(Kit(
     plugins=(RfPattern, RfPatch),
     views=(KitView("rf_arrays", f"{_KERNEL}:arrays"),),
     solvers=(Solver(PatternAnalysis, f"{_KERNEL}:pattern_plugin",
-                    writes=("pattern", "directivity", "loss", "gain", "beamwidth", "sidelobe", "pointing"), reads=("temperature", "shift"),
+                    writes=("pattern", "directivity", "loss", "gain", "beamwidth", "sidelobe", "pointing"),
+                    reads=("temperature", "shift"),
                     plugins=("rf.pattern",),
                     tables=("directivity", "loss", "gain", "beamwidth", "sidelobe", "pointing", "pattern"), kind="antenna",
                     json_key="rf_patterns",

@@ -31,7 +31,7 @@ def test_a_lines_width_and_permittivity_are_the_usual_ones():
 
 
 def _feed(*routes, rough=None):
-    return PrintedFeed(routes, "ro4003c", 0.508, 50, rough, 3.55, 0.0027)
+    return PrintedFeed(routes, "ro4003c", 0.508, 50, rough, er=3.55, tan_d=0.0027)
 
 
 def test_a_feeds_loss_follows_its_lines_lengths():
@@ -48,6 +48,18 @@ def test_a_feeds_loss_follows_its_lines_lengths():
     tapered = _feed("series", "tree").losses(10e9, xs, one, np.array([[0.3, 1.0, 1.0, 0.3]]))
     assert tapered[1] < series[1]
     assert _feed("series", "tree", rough=0.0).losses(10e9, xs, one, even)[1] == series[0]
+
+
+def test_rows_fed_apart_lose_their_own_lines_alone_and_what_is_stated_beyond():
+    from dataclasses import replace
+
+    from aicad.kits.rf.feed import StatedLoss
+
+    xs, ys, even = np.array([-30.0, -10.0, 10.0, 30.0]), np.array([-20.0, 20.0]), np.ones((2, 4))
+    rows = _feed("series", "apart").losses(10e9, xs, ys, even)
+    assert rows == pytest.approx(_feed("series", "tree").losses(10e9, xs, np.array([0.0]), even[:1]))
+    more = replace(_feed("series", "apart"), beyond=StatedLoss(0, 2)).losses(10e9, xs, ys, even)
+    assert more == pytest.approx((rows[0], rows[1] + 1, rows[2] + 2))
 
 
 def _solve(tmp_path, body, checks, material=""):
@@ -148,6 +160,7 @@ def test_a_margin_along_each_axis():
     lambda rf, mm: rf.printed_feed("star", "tree", board="ro4003c", thickness=0.5 * mm),
     lambda rf, mm: rf.printed_feed("tree", "tree", board="ro4003c", thickness=0.5),
     lambda rf, mm: rf.printed_feed("tree", "tree", board="ro4003c", thickness=0.5 * mm, impedance=0),
+    lambda rf, mm: rf.printed_feed("tree", "tree", board="ro4003c", thickness=0.5 * mm, beyond=2),
     lambda rf, mm: rf.between(rf.uniform, -30, likely=rf.uniform)])
 def test_what_a_feed_or_a_taper_refuses(call):
     from aicad import mm

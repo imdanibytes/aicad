@@ -1,6 +1,6 @@
 ### Added
 
-- `rf.PatchArray.feed`: an antenna's losses, worked out from its printed lines (`rf.printed_feed`) or stated (`rf.feed_loss`), with the facets `directivity` and `loss` beside `gain`, and the material property `loss_tangent` (#383).
+- `rf.PatchArray.feed`: an antenna's losses, worked out from its printed lines (`rf.printed_feed`) stated (`rf.feed_loss`), or both (`beyond=`), with the facets `directivity` and `loss` beside `gain`, and the material property `loss_tangent` (#383).
 - `rf.between`: a taper known only to lie between two, with every figure of the beam banded over it (#386).
 
 ### Changed

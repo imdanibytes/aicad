@@ -6,13 +6,16 @@
   π/λ₀·tanδ·εr/√εeff·(εeff − 1)/(εr − 1). Rogers' split of a 50Ω line on RO4350B at 10GHz (0.14 + 0.14dB/in on 20mil,
   0.27 + 0.13 on 10mil, 0.42 + 0.13 on 6.6mil) is what they are tested against.
 - `PrintedFeed`: lines from the array's middle along y, then along x. Along an axis they are in "series" (one line past
-  each element in turn: its length is the element's distance from the middle) or a "tree" (every element at the same
-  length, half the array's). The lengths are the shortest that reach, so the loss is the least such a feed has.
+  each element in turn: its length is the element's distance from the middle), a "tree" (every element at the same
+  length, half the array's) or "apart" (each fed by a connector of its own: no line). The lengths are the shortest
+  that reach, so the loss is the least such a feed has.
 - `StatedLoss`: a loss measured or known, from and to, in dB.
 
-Not counted: splitters, bends, mismatch, the coupling to the patches and the patches' own loss."""
+Not counted unless stated (`PrintedFeed.beyond`): splitters, bends, mismatch, the coupling to the patches and the
+patches' own loss."""
 import math
 from dataclasses import dataclass
+from typing import ClassVar
 
 import numpy as np
 
@@ -22,7 +25,7 @@ ETA = 376.730313668  # Ω, free space
 MU = 4e-7 * math.pi
 COPPER = 1.724e-8  # Ω·m, annealed copper at 20°C (IEC 60028)
 NP = 20 / math.log(10)  # dB per neper
-ROUTES = ("series", "tree")
+ROUTES = ("series", "tree", "apart")
 
 # loss tangents: (tan δ, its source); a project's [materials.<name>] loss_tangent = takes the place of these
 LOSS_TANGENTS = {
@@ -83,6 +86,7 @@ class StatedLoss:
 
     least: float
     most: float
+    sources: ClassVar[str] = "rf.feed_loss"
 
     def losses(self, freq: float, xs, ys, amplitude) -> tuple:
         return self.least, (self.least + self.most) / 2, self.most
@@ -95,14 +99,15 @@ class StatedLoss:
 @dataclass(frozen=True)
 class PrintedFeed:
     """A printed feed: its `routes` along x and along y, the `board` its lines are on, `thickness` mm, `impedance` Ω, the
-    foil's `roughness` in µm (None: its laminate's standard foil) and, once the kernel has read them, the board's `er` and
-    `tan_d` with their sources."""
+    foil's `roughness` in µm (None: its laminate's standard foil), the loss stated `beyond` the lines and, once the
+    kernel has read them, the board's `er` and `tan_d` with their sources."""
 
     routes: tuple
     board: str
     thickness: float
     impedance: float
     roughness: float | None = None
+    beyond: StatedLoss | None = None
     er: float = 0.0
     tan_d: float = 0.0
     sources: str = ""
@@ -116,18 +121,20 @@ class PrintedFeed:
         """(least, likely, most) dB: smooth copper, the foil's roughness, and the roughest the formula knows. Each
         element gets its `amplitude` (ny x nx) whatever its line loses, so the power in is each element's over what its
         own line lets through."""
-        along = [np.abs(p) if r == "series" else np.full(len(p), np.abs(p).max()) for r, p in
-                 zip(self.routes, (np.asarray(xs), np.asarray(ys)))]
+        along = [{"series": np.abs(p), "tree": np.full(len(p), np.abs(p).max()), "apart": np.zeros(len(p))}[r]
+                 for r, p in zip(self.routes, (np.asarray(xs), np.asarray(ys)))]
         length = along[1][:, None] + along[0][None, :]
         power = np.abs(amplitude) ** 2
 
         def total(rough) -> float:
             per = sum(loss_per_mm(freq, self.impedance, self.er, self.thickness, self.tan_d, rough))
             return 10 * math.log10(float((power * 10 ** (per * length / 10)).sum() / power.sum()))
-        return total(0.0), total(self.rough), total(math.inf)
+        extra = (0.0, 0.0, 0.0) if self.beyond is None else self.beyond.losses(freq, xs, ys, amplitude)
+        return tuple(total(r) + e for r, e in zip((0.0, self.rough, math.inf), extra))
 
     @property
     def text(self) -> str:
         foil = "" if self.rough == math.inf else f", foil {self.rough:g} µm rough"
+        rest = "no splitter, mismatch or patch loss" if self.beyond is None else f"and {self.beyond.text}, beyond them"
         return (f"printed lines of {self.impedance:g} Ω on {self.thickness:g} mm {self.board}, {self.routes[0]} along x, "
-                f"{self.routes[1]} along y{foil}; no splitter, mismatch or patch loss")
+                f"{self.routes[1]} along y{foil}; {rest}")

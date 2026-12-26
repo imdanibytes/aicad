@@ -107,7 +107,7 @@ def solve_pattern(plugin, view) -> dict:
     spec = found[0]
     lo, f0, hi = spec.freqs
     assumed = [MODEL, UNKNOWN_LOSS if spec.feed is None else
-               Input("losses", spec.feed.text, "declared", "rf.PatchArray.feed")]
+               Input("losses", spec.feed.text, "declared", spec.feed.sources)]
     shifts = [()]
     if "shift" in plugin.reads:
         shift = view.read("shift")

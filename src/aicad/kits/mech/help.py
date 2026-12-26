@@ -97,8 +97,14 @@ _LINES = (
     "B: R.ft/fr/fa (the mesh forces), contact_stresses/contact_safeties (a, b; contact_stress/contact_safety the "
     "governing gear's), bending_stress/bending_safety (a, b), "
     "torque_b/speed_b (the next stage's input); yield from R.checks(): pitting (S_H >= 1), each gear's root bending "
-    "(S_F >= 1.4), a helical pair's overlap ratio (a warning note under 1); external pairs only (a ring or rack "
-    "refused)",
+    "(S_F >= 1.4), a helical pair's overlap ratio (a warning note under 1); a spur gear in a ring too, "
+    "with rim_b= the metal behind the ring's teeth; a rack refused",
+    "  a planetary stage, its ring held, the sun driven: R = GB.rating(torque=30*N*m, speed=1500*rpm, width=20*mm, "
+    "material=\"42CrMo4\" or (sun, planet, ring), planet_rim=, load_sharing=)   (mech.PlanetaryRating(sun_planet, "
+    "planet_ring, planets=, ring_rim=, ...) from your own meshes): R.sun_mesh and R.ring_mesh, each a Rating of the "
+    "busiest planet (load_sharing K_gamma: 1 up to 3 planets, 1.2 for 4, 1.3 for 5, 1.4 over), the planets' bending at 0.7 "
+    "(pushed both ways), thin rims raising the root stress; R.carrier_torque, .carrier_speed, .ring_torque, "
+    ".planet_bearing_load, .planet_speed; yield from R.checks()",
     "  power lost, spur gears fed by a jet or a mist: L = mech.MeshLoss(STAGE, torque=271*N*m, speed=2000*rpm, "
     "width=40*mm, oil=\"ISO VG 68\", oil_temp=66)   NASA TP-1622: L.sliding, L.rolling, L.windage, L.power, L.least to "
     "L.most (0.32 to 1.29 of power: the spread of the tests it was compared with; wider in an "

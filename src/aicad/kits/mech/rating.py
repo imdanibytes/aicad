@@ -1,7 +1,7 @@
 """Gear strength, shaft loads, bearing life and keys (the helical reducer, 2026-10-27): what a gear pair carries, not
 only whether it meshes. Pure Python: analytic, from the specs and the duty, never imports OCP or `aicad.kernel`.
 
-`Rating(mesh, torque=, speed=, width=)` rates an external gear pair to ISO 6336 (method B's tooth form and stress
+`Rating(mesh, torque=, speed=, width=)` rates a gear pair, external or a spur gear in a ring, to ISO 6336 (method B's tooth form and stress
 factors, the load factors simplified and each one recorded with where it came from): the forces at the mesh, the
 contact stress against pitting and each gear's root stress against bending, as safety factors against the minimums.
 It passes on the torque and speed at b, so a second stage rates from the first:
@@ -32,6 +32,7 @@ from aicad.core.datums import Datum
 from aicad.core.features import Extrude
 from aicad.core.part import Part
 from aicad.core.sketch import Sketch
+from aicad.core.sources import Factor
 from aicad.core.units import Length, N, Quantity, is_number, m, mm, require, s, um, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.gear_loss import NASA_TP_1622, MeshLoss
@@ -39,9 +40,11 @@ from aicad.kits.mech.mesh import Mesh
 from aicad.kits.mech.shaft_strength import (MIN_SAFETY as DIN_743_MIN, SHAFT_STEELS, ShaftBeam, NotchResult, ShaftSteel,
                                              circumferential_betas, k1, keyseat_betas, notch_safety, section_at)
 from aicad.checks import check_of
-from aicad.kits.mech.spec import GearError, inv
+from aicad.kits.mech.planet_stage import PlanetStage
+from aicad.kits.mech.spec import GearError, GearSpec, inv
+from aicad.kits.mech.tooth import ring_root_section
 
-__all__ = ["GEAR_MATERIALS", "GearMaterial", "PARALLEL_KEYS", "ParallelKey", "Rating", "SHAFT_STEELS", "ShaftLoads",
+__all__ = ["GEAR_MATERIALS", "GearMaterial", "PARALLEL_KEYS", "ParallelKey", "PlanetaryRating", "Rating", "SHAFT_STEELS", "ShaftLoads",
            "ShaftSteel", "key_checks", "parallel_key"]
 
 _UNREAD = "transcribed from memory of the standard; no open source gives it (checked 2026-10-27 and 2026-10-28)"
@@ -88,6 +91,25 @@ AGMA_KV = Source("AGMA 2001-D04 dynamic factor (as Shigley, 9th ed., eq. 14-27, 
                  note="used in place of ISO 6336-1's K_v, whose methods need the gears' mass and stiffness; read "
                       "2026-10-28 only in two open programs quoting Shigley's eq. 14-27 and 14-28 (they match); "
                       "AGMA 2001 and the textbook unread, and V's limit (about 33m/s at Q_v 8) not checked")
+TWO_WAY = Factor(0.7, Source("IACS UR M56 Rev.4, clause M56.3.9", "the design factor Y_d of an idler gear, its teeth "
+                              "loaded on both flanks each turn: 0.7", "standard", url=_UR_M56, note="read 2026-12-26"))
+RIM = Source("IACS UR M56 Rev.4, clause M56.3.6", "the rim thickness factor Y_B: an external gear's by rim over tooth "
+             "height (1 from 1.2 up, not under 0.5), a ring's by rim over module (1 from 3.5 up, not under 1.75)",
+             "standard", url=_UR_M56, note="read 2026-12-26; a simplified factor by its own words")
+LOAD_SHARING = Source("IACS UR M56 Rev.4, clause M56.1.6.2", "K_gamma, the busiest planet's load over an even share: 1 to "
+                      "3 planets 1.00, 4 planets 1.20, 5 planets 1.30, 6 and over 1.40", "standard", url=_UR_M56,
+                      note="read 2026-12-26; its values where none was measured or worked out. It follows how truly "
+                           "the parts are made and how freely the sun or ring can float: give load_sharing= when known")
+SHARES = (1.0, 1.0, 1.0, 1.2, 1.3, 1.4)  # LOAD_SHARING's, for 1 to 6 planets and over
+RING_SECTION = Factor(45.0, Source("NASA TM 107012, Bending strength model for internal spur gear teeth (1995)",
+                                   "a ring tooth's critical section, where the fillet's tangent leans 45deg from the "
+                                   "tooth's centre line (thick rims)", "public",
+                                   url="https://ntrs.nasa.gov/citations/19950027487",
+                                   note="read 2026-12-26: it quotes two studies, 42 to 59deg, both advising 45deg; from "
+                                        "30 to 60deg this moves the stress by 4%. With ISO 6336-3's Y_S. Against the "
+                                        "UH-60A's ring (NTRS 19870012802), the load shared evenly and no other factor: "
+                                        "455MPa, 410MPa measured, 460MPa by its makers' simulation; that ring's fillet "
+                                        "is not published (0.38 x module taken; 0.25 gives 557MPa)"))
 FACE_LOAD = Source("K_Hbeta, the face load factor", "1.3 for gears between two bearings, b/d at most 1, hobbed and "
                    "not crowned", "typical", note="a judgement in ISO 6336-1 method C's range (1.1 to 1.5); give "
                    "face_load= from a measured contact pattern")
@@ -210,10 +232,38 @@ def tooth_form(z: int, x: float, alpha_n: float, beta: float, d: float, da: floa
     h_fe = 0.5 * ((math.cos(gamma_e) - math.sin(gamma_e) * math.tan(alpha_fen)) * den
                   - zn * math.cos(math.pi / 3 - theta) * m_n - (g / math.cos(theta) - rho_fp / m_n) * m_n)
     y_f = 6 * (h_fe / m_n) * math.cos(alpha_fen) / ((s_fn / m_n) ** 2 * math.cos(alpha_n))
+    return y_f, stress_correction(s_fn, h_fe, rho_f)
+
+
+def stress_correction(s_fn: float, h_fe: float, rho_f: float) -> float:
+    """Y_S (ISO 6336-3, method B): a root section `s_fn` thick, loaded `h_fe` above it, its fillet `rho_f`."""
     big_l = s_fn / h_fe
-    q_s = s_fn / (2 * rho_f)
-    y_s = (1.2 + 0.13 * big_l) * q_s ** (1 / (1.21 + 2.3 / big_l))
-    return y_f, y_s
+    return (1.2 + 0.13 * big_l) * (s_fn / (2 * rho_f)) ** (1 / (1.21 + 2.3 / big_l))
+
+
+def ring_tooth_form(ring: GearSpec, eps_alpha: float) -> tuple[float, float]:
+    """(Y_F, Y_S) of a spur ring's tooth, loaded at its outer point of single tooth contact: the bending of the section
+    where the fillet aicad draws leans `RING_SECTION` from the tooth's centre line. The load's line crosses that line
+    at rb / cos(tan(alpha) + the tooth's half-angle at the base circle) (NASA TM 107012, its equation 7)."""
+    _, rb, ri, _ = ring.radii()
+    m = ring.module.value
+    x, y, rho = ring_root_section(ring, math.radians(RING_SECTION.value))
+    roll = math.sqrt(max(ri, rb) ** 2 - rb ** 2) / rb + (eps_alpha - 1) * 2 * math.pi / ring.teeth
+    lean = roll + math.pi / ring.teeth - ring.space_half_angle(rb)
+    s_fn, h_fe = 2 * x, y - rb / math.cos(lean)
+    y_f = 6 * h_fe / m * math.cos(lean) / ((s_fn / m) ** 2 * math.cos(math.radians(ring.pressure_angle.value)))
+    return y_f, stress_correction(s_fn, h_fe, rho)
+
+
+def rim_factor(gear: GearSpec, rim: float) -> tuple[float, float, float]:
+    """(Y_B, the rim's share, the least share allowed) for a `rim` mm thick behind the teeth: a ring's share is of its
+    module, an external gear's of its tooth height (IACS UR M56.3.6). At or under the least share the formula ends."""
+    if gear.internal:
+        share, full, least, y = rim / gear.module.value, 3.5, 1.75, lambda r: 1.15 * math.log(8.324 / r)
+    else:
+        _, _, ra, rf = gear.radii()
+        share, full, least, y = rim / (ra - rf), 1.2, 0.5, lambda r: 1.6 * math.log(2.242 / r)
+    return (1.0 if share >= full else y(share)), share, least
 
 
 def single_pair_factors(a, b, alpha_wt: float, eps_a: float, eps_b: float) -> tuple[float, float]:
@@ -225,7 +275,7 @@ def single_pair_factors(a, b, alpha_wt: float, eps_a: float, eps_b: float) -> tu
     (_, rb1, ra1, _), (_, rb2, ra2, _) = a.radii(), b.radii()
     s1 = math.sqrt(max((ra1 / rb1) ** 2 - 1, 0.0))
     s2 = math.sqrt(max((ra2 / rb2) ** 2 - 1, 0.0))
-    p1, p2 = 2 * math.pi / a.teeth, 2 * math.pi / b.teeth
+    p1, p2 = 2 * math.pi / a.teeth, 2 * math.pi / (-b.teeth if b.internal else b.teeth)
 
     def m(own_s, own_p, mate_s, mate_p):
         under = (own_s - own_p) * (mate_s - (eps_a - 1) * mate_p)
@@ -233,7 +283,7 @@ def single_pair_factors(a, b, alpha_wt: float, eps_a: float, eps_b: float) -> tu
 
     m1, m2 = m(s1, p1, s2, p2), m(s2, p2, s1, p1)
     e = min(max(eps_b, 0.0), 1.0)
-    return max(1.0, m1 - e * (m1 - 1)), max(1.0, m2 - e * (m2 - 1))
+    return max(1.0, m1 - e * (m1 - 1)), 1.0 if b.internal else max(1.0, m2 - e * (m2 - 1))
 
 
 def dynamic_factor(pitch_speed: float, accuracy: int) -> float:
@@ -244,7 +294,7 @@ def dynamic_factor(pitch_speed: float, accuracy: int) -> float:
 
 
 class Rating:
-    """An external gear pair `mesh` carrying `torque` on its a at `speed`, over a common face `width` (ISO 6336,
+    """A gear pair `mesh` (two external gears, or a spur gear in a ring) carrying `torque` on its a at `speed`, over a common face `width` (ISO 6336,
     method B's tooth factors): `material` (both gears, or `material_b` for b; `GEAR_MATERIALS` or your own
     `GearMaterial`), `application` K_A (1.50: an electric motor driving moderate shocks), `accuracy` Q_v (8, hobbed),
     `face_load` K_Hbeta (1.3), `efficiency` (passed on to b's torque: 0.98 unless given, or a spur pair's own worked out
@@ -255,18 +305,25 @@ class Rating:
     `contact_stresses` and `contact_safeties`, each an (a, b) pair (each gear's at its inner point of single pair
     contact, against its own material), `contact_stress` and `contact_safety` the governing gear's;
     `bending_stress` and `bending_safety`, each an (a, b) pair;
-    `torque_b`, `speed_b`; `inputs` the factors with their sources. A ring or rack pair is not rated yet
-    (`bad-gear`)."""
+    `torque_b`, `speed_b`; `inputs` the factors with their sources. A rack pair is not rated yet (`bad-gear`).
+
+    `rim_a`, `rim_b`: the metal behind each gear's teeth, a thin rim bending more (Y_B); a gear without one is taken as
+    solid, and a ring must say its own. In a planetary stage (`Planetary.rating` fills these in): `load_sharing`
+    K_gamma, the busiest planet's load over an even share; `two_way` the gears ("a", "b") whose teeth are pushed both
+    ways each turn, as a planet's are (Y_d 0.7); `meets` how many times a turn each gear's tooth is loaded."""
 
     def __init__(self, mesh: Mesh, *, torque, speed, width, material="42CrMo4", material_b=None, application=1.5,
-                 accuracy=8, face_load=1.3, efficiency=None, oil=None, oil_temp=None, life=20000 * HOUR, min_contact=1.0, min_bending=1.4):
+                 accuracy=8, face_load=1.3, efficiency=None, oil=None, oil_temp=None, life=20000 * HOUR, min_contact=1.0, min_bending=1.4,
+                 rim_a=None, rim_b=None, load_sharing=1.0, two_way=(), meets=(1, 1)):
         source = caller_source()
         if not isinstance(mesh, Mesh):
-            raise GearError(f"Rating takes a mech.Mesh of two external gears, got {value_text(mesh)}", source=source)
-        if mesh.rack or mesh.internal:
-            raise GearError(f"Rating rates an external gear pair; {mesh!r} is a "
-                            f"{'rack' if mesh.rack else 'ring'} pair, not rated yet: write a check() of its stresses",
-                            source=source)
+            raise GearError(f"Rating takes a mech.Mesh of two gears, got {value_text(mesh)}", source=source)
+        if mesh.rack:
+            raise GearError(f"Rating rates a pair of gears; {mesh!r} is a rack pair, not rated yet: write a check() of "
+                            f"its stresses", source=source)
+        if mesh.internal and rim_b is None:
+            raise GearError("Rating of a ring pair needs rim_b, the metal behind the ring's teeth: a thin rim bends "
+                            "and its teeth carry less, like rim_b=8*mm", source=source)
         self.mesh = mesh
         self.torque = require(torque, "torque", "Rating torque", source)
         self.speed = require(speed, "angular speed", "Rating speed", source)
@@ -294,6 +351,17 @@ class Rating:
         self.efficiency = _factor(efficiency, "Rating efficiency", 0, source)
         if self.efficiency > 1:
             raise GearError(f"Rating efficiency is at most 1, got {efficiency}", source=source)
+        self.rims = tuple(_limit(rim, "length", f"Rating rim_{end}", source) for end, rim in (("a", rim_a), ("b", rim_b)))
+        self.load_sharing = _factor(load_sharing, "Rating load_sharing (K_gamma)", 1, source)
+        if not (isinstance(two_way, (tuple, list)) and all(end in ("a", "b") for end in two_way)):
+            raise GearError(f"Rating two_way is a tuple of the gears loaded both ways, \"a\" or \"b\", got "
+                            f"{value_text(two_way)}", source=source)
+        self.two_way = tuple(two_way)
+        if not (isinstance(meets, (tuple, list)) and len(meets) == 2 and all(
+                isinstance(k, int) and not isinstance(k, bool) and k > 0 for k in meets)):
+            raise GearError(f"Rating meets is two whole numbers over 0, how often a turn each gear's tooth is loaded, "
+                            f"got {value_text(meets)}", source=source)
+        self.meets = tuple(meets)
         self.min_contact = _factor(min_contact, "Rating min_contact", 0, source)
         self.min_bending = _factor(min_bending, "Rating min_bending", 0, source)
         self._source = source
@@ -331,7 +399,7 @@ class Rating:
         bh = max(b_helix / h, 3.0)  # ISO 6336-1: b/h under 3 is taken as 3
         n_f = bh ** 2 / (1 + bh + bh ** 2)
         k_fb = self.face_load ** n_f
-        load = self.application * k_v
+        load = self.application * self.load_sharing * k_v
         # contact (ISO 6336-2): at the pitch point, then each gear's at its inner point of single pair contact (Z_B
         # the pinion's, Z_D the wheel's)
         z_h = math.sqrt(2 * math.cos(beta_b) * math.cos(alpha_wt) / (math.cos(alpha_t) ** 2 * math.sin(alpha_wt)))
@@ -341,7 +409,7 @@ class Rating:
         z_eps = (math.sqrt(1 / eps_a) if eps_b >= 1 else
                  math.sqrt((4 - eps_a) / 3 * (1 - eps_b) + eps_b / eps_a))
         z_beta = 1 / math.sqrt(math.cos(beta))  # ISO 6336-2's (DIN 3990's sqrt(cos beta) was taken until 2026-10-28)
-        sigma_h0 = z_h * z_e * z_eps * z_beta * math.sqrt(ft / (d1 * bw) * (u + 1) / u)
+        sigma_h0 = z_h * z_e * z_eps * z_beta * math.sqrt(ft / (d1 * bw) * (u + (-1 if mesh.internal else 1)) / u)
         z_b, z_d = single_pair_factors(a, b, alpha_wt, eps_a, eps_b)
         sigma_hs = tuple(z * sigma_h0 * math.sqrt(load * self.face_load) for z in (z_b, z_d))
         limits_h = (self.material_a.contact_limit.value, self.material_b.contact_limit.value)
@@ -352,30 +420,38 @@ class Rating:
         self._contact_worst = worst
         # bending (ISO 6336-3 method B): each gear's own form
         y_beta = 1 - min(eps_b, 1.0) * min(math.degrees(beta), 30) / 120
-        stresses, safeties, forms = [], [], []
-        for g, mat in ((a, self.material_a), (b, self.material_b)):
-            rho = (g.root_fillet if g.root_fillet is not None else 0.38 * g.module).value
-            _, _, ra, _ = g.radii()
-            y_f, y_s = tooth_form(g.teeth, g.shift, alpha_n, beta, g.pitch_d.value, 2 * ra, m_n, g.dedendum * m_n,
-                                  rho, eps_a)
-            sigma_f = ft / (bw * m_n) * y_f * y_s * y_beta * load * k_fb
+        stresses, safeties, forms, rims, ways = [], [], [], [], []
+        for end, g, mat, rim in (("a", a, self.material_a, self.rims[0]), ("b", b, self.material_b, self.rims[1])):
+            if g.internal:
+                y_f, y_s = ring_tooth_form(g, eps_a)
+            else:
+                rho = (g.root_fillet if g.root_fillet is not None else 0.38 * g.module).value
+                _, _, ra, _ = g.radii()
+                y_f, y_s = tooth_form(g.teeth, g.shift, alpha_n, beta, g.pitch_d.value, 2 * ra, m_n,
+                                      g.dedendum * m_n, rho, eps_a)
+            rims.append(None if rim is None else rim_factor(g, rim))
+            y_b = 1.0 if rim is None else rims[-1][0]
+            ways.append(TWO_WAY.value if end in self.two_way else 1.0)
+            sigma_f = ft / (bw * m_n) * y_f * y_s * y_beta * y_b * load * k_fb
             stresses.append(sigma_f * MPa)
-            safeties.append(mat.bending_limit.value * 2 / sigma_f)
+            safeties.append(mat.bending_limit.value * 2 * ways[-1] / sigma_f)
             forms.append((y_f, y_s))
+        self._rims, self._ways = tuple(rims), tuple(ways)
         self.bending_stress, self.bending_safety = tuple(stresses), tuple(safeties)
         self.torque_b = self.torque * u * self.efficiency
         self.speed_b = self.speed / u
-        self.cycles = (self.speed.value * self.life.value / 60, self.speed_b.value * self.life.value / 60)
+        self.cycles = tuple(k * n.value * self.life.value / 60 for k, n in zip(self.meets, (self.speed, self.speed_b)))
         self.inputs = (
             ("K_A", self.application, ISO_6336_1), ("K_v", round(k_v, 3), AGMA_KV),
-            ("K_Hbeta", self.face_load, FACE_LOAD), ("K_Fbeta", round(k_fb, 3), ISO_6336_1),
+            ("K_gamma", self.load_sharing, LOAD_SHARING), ("K_Hbeta", self.face_load, FACE_LOAD), ("K_Fbeta", round(k_fb, 3), ISO_6336_1),
             ("K_Halpha = K_Falpha", 1.0, Source("K_alpha", "1.0: accurate helical gears", "typical",
                                                  note="not modelled")),
             ("Z_H", round(z_h, 3), ISO_6336_2), ("Z_E", round(z_e, 1), STEEL_ELASTIC),
             ("Z_epsilon", round(z_eps, 3), ISO_6336_2), ("Z_beta", round(z_beta, 3), ISO_6336_2),
             ("Z_B, Z_D", (round(z_b, 3), round(z_d, 3)), ISO_6336_2),
             ("Y_F, Y_S (a)", tuple(round(f, 3) for f in forms[0]), ISO_6336_3),
-            ("Y_F, Y_S (b)", tuple(round(f, 3) for f in forms[1]), ISO_6336_3),
+            ("Y_F, Y_S (b)", tuple(round(f, 3) for f in forms[1]), RING_SECTION.source if b.internal else ISO_6336_3),
+            ("Y_B (a, b)", tuple(1.0 if r is None else round(r[0], 3) for r in rims), RIM), ("Y_d (a, b)", self._ways, TWO_WAY.source),
             ("Y_beta", round(y_beta, 3), ISO_6336_3),
             ("sigma_Hlim (a, b)", limits_h, self.material_a.source), ("efficiency", round(self.efficiency, 4), self._efficiency_source),
             ("S_Hmin, S_Fmin", (self.min_contact, self.min_bending), MIN_SAFETY))
@@ -398,12 +474,22 @@ class Rating:
                        fix=f"sigma_H {self.contact_stress.value:.0f}MPa: widen the face, raise the module or the "
                            f"centre distance, or a harder steel (case hardened: 18CrNiMo7-6)")
         for i, (gear, mat) in enumerate(((self.mesh.a, self.material_a), (self.mesh.b, self.material_b))):
-            sf, sigma = self.bending_safety[i], self.bending_stress[i].value
+            sf, sigma, way = self.bending_safety[i], self.bending_stress[i].value, self._ways[i]
+            both = "" if way == 1 else f" x {way:g} (its teeth are pushed both ways)"
             yield check_of(f"{label}: {gear.teeth}T root bending", sf >= self.min_bending,
                            measured=f"S_F {sf:.2f} (sigma_F {sigma:.0f}MPa)", expected=f">= {self.min_bending:g}",
-                           note=f"{duty}: sigma_F {sigma:.0f}MPa against {mat.bending_limit.value:.0f}MPa x 2, "
+                           note=f"{duty}: sigma_F {sigma:.0f}MPa against {mat.bending_limit.value:.0f}MPa x 2{both}, "
                                 f"S_F {sf:.2f}",
                            fix=f"sigma_F {sigma:.0f}MPa: raise the module, widen the face, or a stronger steel")
+            if self._rims[i] is not None:
+                y_b, share, least = self._rims[i]
+                of, whole = (("module", gear.module.value) if gear.internal
+                             else ("tooth height", self.rims[i] / share))
+                yield check_of(f"{label}: {gear.teeth}T rim", share > least, measured=f"{self.rims[i]:.3g}mm",
+                               expected=f"> {least * whole:.3g}mm ({least:g} x {of})",
+                               note=f"the rim raises its root stress {y_b:.2f} times" if y_b > 1 else None,
+                               fix=f"thicken the metal behind the teeth past {least * whole:.3g}mm: under it the rim "
+                                   f"itself bends and the tooth stress is not known")
         if self.mesh.a.helical:
             note = None
             if self.overlap_ratio < 1:
@@ -412,6 +498,71 @@ class Rating:
                         f"mm or raise the helix angle, so the helix shares the load across the face")
             yield check_of(f"{label}: overlap ratio", True, measured=round(self.overlap_ratio, 3), expected=">= 1",
                            note=note)
+
+
+class PlanetaryRating:
+    """A planetary stage's strength (`Planetary.rating`, or two Meshes of your own), its ring held and its sun driven
+    with `torque` at `speed`, over a common face `width`: `sun_mesh` and `ring_mesh`, one planet's two `Rating`s at the
+    speeds they mesh at, about the carrier.
+
+    `ring_rim` the metal behind the ring's teeth, `planet_rim` between a planet's teeth and its bore (None: solid);
+    `load_sharing` K_gamma, the busiest planet's load over an even share (None: by the count, `LOAD_SHARING`);
+    `material` one steel for all, or three (sun, planet, ring); every other option is `Rating`'s own.
+
+    `carrier_torque`, `carrier_speed` and `ring_torque` (what holds the ring) are before losses; `planet_bearing_load`
+    is the busiest planet's, nominal (without K_A), turning at `planet_speed` in the carrier."""
+
+    def __init__(self, sun_planet: Mesh, planet_ring: Mesh, *, planets: int, torque, speed, width, ring_rim,
+                 planet_rim=None, load_sharing=None, material="42CrMo4", **options):
+        source = caller_source()
+        self.stage = stage = PlanetStage(sun_planet, planet_ring, planets=planets, torque=torque, speed=speed,
+                                         what="PlanetaryRating")
+        steels = tuple(material) if isinstance(material, (tuple, list)) else (material,) * 3
+        if len(steels) != 3:
+            raise GearError(f"PlanetaryRating material is one gear steel or three (sun, planet, ring), got "
+                            f"{value_text(material)}", source=source)
+        for own in ("material_b", "two_way", "meets", "rim_a", "rim_b", "efficiency"):
+            if own in options:
+                raise GearError(f"PlanetaryRating works out {own} itself: give material=(sun, planet, ring), ring_rim= "
+                                f"and planet_rim=, and mech.PlanetaryLoss for the power lost", source=source)
+        self.load_sharing = _factor(SHARES[min(planets, len(SHARES)) - 1] if load_sharing is None else load_sharing,
+                                    "PlanetaryRating load_sharing (K_gamma)", 1, source)
+        shared = {"width": width, "load_sharing": self.load_sharing, **options}
+        self.sun_mesh = Rating(sun_planet, torque=stage.each_sun_torque, speed=stage.sun_speed, material=steels[0],
+                               material_b=steels[1], rim_b=planet_rim, two_way=("b",), meets=(planets, 1), **shared)
+        self.ring_mesh = Rating(planet_ring, torque=stage.each_planet_torque, speed=stage.planet_speed,
+                                material=steels[1], material_b=steels[2], rim_a=planet_rim, rim_b=ring_rim,
+                                two_way=("a",), meets=(1, planets), **shared)
+        self.planet_bearing_load = stage.pull * self.load_sharing
+
+    def __repr__(self) -> str:
+        return f"PlanetaryRating({self.sun_mesh.label}, {self.ring_mesh.label}, {self.stage.planets} planets)"
+
+    @property
+    def carrier_torque(self) -> Quantity:
+        return self.stage.carrier_torque
+
+    @property
+    def carrier_speed(self) -> Quantity:
+        return self.stage.carrier_speed
+
+    @property
+    def ring_torque(self) -> Quantity:
+        return self.stage.ring_torque
+
+    @property
+    def planet_speed(self) -> Quantity:
+        return self.stage.planet_speed
+
+    def checks(self, name: str | None = None):
+        """Both meshes' checks (`Rating.checks`), the load sharing they were held to said first."""
+        base = name or "planetary"
+        yield check_of(f"{base}: load sharing", True, measured=self.load_sharing,
+                       note=f"the busiest of {self.stage.planets} planets is rated at {self.load_sharing:g} times an "
+                            f"even share; its bearing carries {self.planet_bearing_load.value:.0f}N at "
+                            f"{self.planet_speed.value:.4g}rpm")
+        yield from self.sun_mesh.checks(f"{base} sun-planet")
+        yield from self.ring_mesh.checks(f"{base} planet-ring")
 
 
 # --- shafts and bearings -------------------------------------------------------------------------------------------
@@ -519,6 +670,9 @@ class ShaftLoads:
                     and item[1] in ("a", "b")):
                 raise GearError(f"a Shaft gear is (rating, 'a' or 'b', z, toward), got {value_text(item)}",
                                 source=source)
+            if item[0].mesh.internal:
+                raise GearError(f"a Shaft does not take a ring pair's Rating yet ({item[0].mesh!r}): a planet's bearing "
+                                f"load is Planetary.rating(...).planet_bearing_load", source=source)
             z = require(item[2], "length", "Shaft gear z", source).value
             toward = math.radians(require(item[3], "angle", "Shaft gear toward", source).value)
             label = item[4] if len(item) == 5 and isinstance(item[4], str) else ""

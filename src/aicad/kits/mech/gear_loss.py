@@ -15,9 +15,10 @@ factors for its kind. Oil that a gear dips into and churns is not counted: these
 import math
 
 from aicad.cards import Source
-from aicad.core.units import N, Quantity, W, require, value_text
+from aicad.core.units import Quantity, W, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.mesh import Mesh
+from aicad.kits.mech.planet_stage import PlanetStage
 from aicad.kits.mech.plain_bearing import oil_at
 from aicad.kits.mech.spec import GearError
 
@@ -243,31 +244,15 @@ class PlanetaryLoss(_Loss):
 
     def __init__(self, sun_planet: Mesh, planet_ring: Mesh, *, planets: int, torque, speed, width, oil, oil_temp,
                  bearing_kind: str, bearing_d, bearing_rating=None):
-        self._source = source = caller_source()
-        if not (isinstance(sun_planet, Mesh) and isinstance(planet_ring, Mesh) and planet_ring.internal
-                and not (sun_planet.internal or sun_planet.rack)
-                and sun_planet.b.teeth == planet_ring.a.teeth):
-            raise GearError(f"PlanetaryLoss takes the sun's Mesh with a planet, then that planet's with the ring, got "
-                            f"{value_text(sun_planet)} and {value_text(planet_ring)}", source=source)
-        if isinstance(planets, bool) or not isinstance(planets, int) or planets < 1:
-            raise GearError(f"PlanetaryLoss planets is a whole number over 0, got {value_text(planets)}", source=source)
-        torque = _over_zero(torque, "torque", "PlanetaryLoss torque", source)
-        speed = _over_zero(speed, "angular speed", "PlanetaryLoss speed", source)
-        self.sun_planet, self.planet_ring, self.planets = sun_planet, planet_ring, planets
-        self.torque, self.speed = torque, speed
-        self.ratio = 1 + planet_ring.b.teeth / sun_planet.a.teeth
+        self._source = caller_source()
+        stage = PlanetStage(sun_planet, planet_ring, planets=planets, torque=torque, speed=speed, what="PlanetaryLoss")
+        self.sun_planet, self.planet_ring, self.planets, self.ratio = sun_planet, planet_ring, planets, stage.ratio
+        self.torque, self.speed = torque, speed = stage.torque, stage.speed
         fed = {"oil": oil, "oil_temp": oil_temp}
-        at_sun = speed * (1 - 1 / self.ratio)
-        self.sun_mesh = MeshLoss(sun_planet, torque=torque / planets, speed=at_sun, width=width, **fed)
-        at_planet = at_sun / sun_planet.ratio
-        self.ring_mesh = MeshLoss(planet_ring, torque=torque / planets * sun_planet.ratio, speed=at_planet, width=width,
+        self.sun_mesh = MeshLoss(sun_planet, torque=stage.each_sun_torque, speed=stage.sun_speed, width=width, **fed)
+        self.ring_mesh = MeshLoss(planet_ring, torque=stage.each_planet_torque, speed=stage.planet_speed, width=width,
                                   **fed)
-        # the carrier's pull on the planet, and what the two meshes' pushes toward its axis leave
-        push = torque.value / planets / (sun_planet.a.radii()[1] / 1000)  # along the line of action
-        lean = [math.sin(math.radians(g.working_pressure_angle.value)) for g in (sun_planet, planet_ring)]
-        arm = sun_planet.centre_distance.value / 1000
-        pull = math.hypot(self.ratio * torque.value / planets / arm, push * (lean[0] - lean[1]))
-        self.bearing = BearingLoss(bearing_kind, pitch_d=bearing_d, load=pull * N, speed=at_planet,
+        self.bearing = BearingLoss(bearing_kind, pitch_d=bearing_d, load=stage.pull, speed=stage.planet_speed,
                                    static_rating=bearing_rating, **fed)
         each = (self.sun_mesh, self.ring_mesh, self.bearing)
         self._set(*(planets * sum(getattr(part, what).value for part in each) for what in ("power", "least", "most")))

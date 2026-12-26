@@ -35,6 +35,7 @@ from aicad.core.units import Quantity, deg, is_number, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.mesh import CONTACT_MIN, KHK_DIFFERENCE, KHK_RING_TEETH, Mesh
 from aicad.checks import check_of
+from aicad.kits.mech.rating import PlanetaryRating
 from aicad.kits.mech.spec import MIN_TEETH, GearError, GearSpec, printed
 from aicad.profile import active_profile
 
@@ -259,6 +260,15 @@ class Planetary:
         """The carrier, turned c: planet 0's centre on its +u."""
         c, n = self._crank(crank, n, "carrier_pose")
         return Pose(0 * mm, 0 * mm, n, (math.degrees(c) % 360) * deg)
+
+    # --- strength -------------------------------------------------------------------------
+
+    def rating(self, *, torque, speed, width, **options) -> PlanetaryRating:
+        """The set's strength (ISO 6336), the ring held and the sun driven with `torque` at `speed` over a face `width`:
+        a `PlanetaryRating`, the ring's rim its `ring_wall`. `options` are `PlanetaryRating`'s: `material`,
+        `load_sharing`, `planet_rim`, `application`, `accuracy`, ..."""
+        return PlanetaryRating(self.sun_planet, self.planet_ring, planets=self.planets, torque=torque, speed=speed,
+                               width=width, **{"ring_rim": self.ring_wall, **options})
 
     # --- checks ---------------------------------------------------------------------------
 

@@ -11,6 +11,7 @@
 
 ### Fixed
 
+- The fluid's mesh is four times finer along a part's sharp edges. The cells before an edge the flow leaves read a false suction, which was half of a car body's drag on its upright back.
 - A flow's first cells are thin enough for its speed unless `grid=` says otherwise (`flow.Grid.fitted`), and a push read under thicker ones is said to be unsure, so no `drag_ok` passes on it. A car body's nose read three times its measured drag under cells thicker than the slow air on it, and refining the rest of the mesh did not show it.
 - A flow's pressure slopes were worked out in a way that stays off by a share of themselves on tetrahedra, however fine: a sphere's drag read 4% high on every mesh. It is now within 1% of the published figure.
 - `flow.past` takes parts with round faces at any mesh size: it said "the two meshes are not of one surface", or held the round face still as if no air reached it (#361).

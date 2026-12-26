@@ -16,7 +16,7 @@ from OCP.TopLoc import TopLoc_Location
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.field_mesh import FieldMesh
 from aicad.analysis.kernel.part_mesh import PartMesh, stands
-from aicad.kits.flow.mesh_geometry import moved
+from aicad.kits.flow.mesh_geometry import moved, sharp_edges
 from aicad.kernel.evaluate import port_frame
 from aicad.kernel.faces import bounds_in, solids_of, volume
 from aicad.kernel.nondestructive import nd_cut
@@ -30,6 +30,8 @@ from aicad.analysis.kernel.mesher import Sizing, mesh_bodies
 WALLS = "walls"
 UPWIND, DOWNWIND = "upwind", "downwind"
 SUNK = 1e-2  # mm
+RIM = 4.0
+TURNS = 20.0  # degrees between two faces: more is a sharp edge
 NEAR = 1e-3  # mm: a face this near a body lies on it
 
 
@@ -112,11 +114,20 @@ def open_mesh(node, room: OpenAir, parts, grid: Grid) -> FieldMesh:
     return FieldMesh(got.points @ turn.T + shift, got.cells, got.patches)
 
 
+def _finer_at(shape, size: float) -> list:
+    """`(place, size)` all through `shape`, and `RIM` times finer along its sharp edges: a flow that leaves one is drawn round
+    it in the last cells before it, whose suction is false, and theirs is a large share of a blunt back's when they are wide."""
+    got = mesh_bodies([shape], [Sizing(size=2 * size)])
+    lines = got.points[sharp_edges(got.points, got.tris[:, :3], got.tri_face, TURNS)]
+    each = np.maximum(1, np.ceil(np.linalg.norm(lines[:, 1] - lines[:, 0], axis=1) * RIM / size)).astype(int)
+    along = [a + (b - a) * i / n for (a, b), n in zip(lines, each) for i in range(n + 1)]
+    return [*((x, size) for x in got.points), *((x, size / RIM) for x in along)]
+
+
 def _meshed(space, bodies: dict, parts: tuple, end, ends: tuple, grid: Grid) -> FieldMesh:
-    """The solid `space` meshed as `grid` says, finer on `bodies` (name -> shape), its patches: what `end(a place)` calls the
+    """The solid `space` meshed as `grid` says, finer on `bodies` (name -> shape) and their edges, its patches: what `end(a place)` calls the
     face there, else the one of `parts` it lies on, else `walls`; layers along all of them but the flat `ends`."""
-    spots = [tuple(map(float, x)) + (grid.at_parts,) for s in bodies.values()
-             for x in mesh_bodies([s], [Sizing(size=2 * grid.at_parts)]).points]
+    spots = [(*map(float, x), size) for s in bodies.values() for x, size in _finer_at(s, grid.at_parts)]
     got = mesh_bodies([space], [Sizing(size=grid.size, points=tuple(spots))])
     corners, tris = got.tets[:, :4], got.tris[:, :3]
     used, tets = np.unique(corners, return_inverse=True)

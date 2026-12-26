@@ -89,6 +89,20 @@ def total(field: Field) -> np.ndarray:
     return np.tensordot(size, field.values, axes=1)
 
 
+def sharp_edges(points: np.ndarray, triangles: np.ndarray, face: np.ndarray, turns: float) -> np.ndarray:
+    """The edges (n, 2) of a closed skin (`triangles`, wound outward) where two of its faces (`face`, a number a triangle)
+    meet at an outside corner that turns by over `turns` degrees."""
+    p = points[triangles]
+    normal = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
+    normal /= np.linalg.norm(normal, axis=1)[:, None]
+    ends = np.concatenate([triangles[:, [i, (i + 1) % 3]] for i in range(3)])
+    order = np.lexsort(np.sort(ends, axis=1).T)  # an edge's two triangles come one after the other
+    one, two = (order[i::2] % len(triangles) for i in (0, 1))
+    turned = np.einsum("ij,ij->i", normal[one], normal[two]) < np.cos(np.radians(turns))
+    outside = np.einsum("ij,ij->i", p[two].mean(axis=1) - p[one].mean(axis=1), normal[one]) < 0
+    return ends[order[::2]][(face[one] != face[two]) & turned & outside]
+
+
 def rubbed(mesh: FieldMesh, name: str, flow) -> np.ndarray:
     """What of `flow`'s traction on the wall `name` lies along it (N/mm²): the fluid's rub. The rest is its pressure."""
     normal = face_vectors(mesh, name)

@@ -7,7 +7,8 @@ the point: as far as the skin goes on, up and down, still facing that side (roun
 its holes left out. Skin that ends within a few millimetres (a thread's flank, a chamfer) does not break the layer of
 warm air on it (`LAYER`), so it has the whole body's. The room's share is the lines that leave the body, over
 one set of directions, each counted by its cosine to the skin. A gap is the line square to the skin that meets the body
-again; from its middle, lines up, down and to both sides (in the gap) find its openings, and the air's way is the one of
+again, or, for skin that looks out between two walls of the body (a base between its fins), the line from wall to
+wall (`_feet`); from its middle, lines up, down and to both sides (in the gap) find its openings, and the air's way is the one of
 those that drives most air: straight through, round a corner where one end is closed (assumed: the length of both legs),
 or, where there is only one opening, in and out by half the gap each (assumed). A way ends at the body's own extent, so a
 gap that opens before that reads longer than it is, and hotter. Up is the
@@ -195,15 +196,8 @@ def _casts(tri, points, ways) -> np.ndarray:
     return out
 
 
-def _gaps(tri, corners, points, n) -> np.ndarray:
-    """Each point's Elenbaas number per K of rise; nan where its skin looks out at the room."""
-    out = np.full(len(points), np.nan)
-    wide = _casts(tri, points, n)
-    held = np.flatnonzero(np.isfinite(wide))
-    if not len(held):
-        return out
-    n, s = n[held], wide[held]
-    middle = points[held] + n * s[:, None] / 2
+def _tangents(n) -> tuple:
+    """Two ways along skin square to `n` and to each other: as near plumb as it goes, and level."""
     along = UP - (n @ UP)[:, None] * n
     level = np.linalg.norm(along, axis=1) < FLAT
     along[level] = np.cross(n[level], np.array([1.0, 0.0, 0.0]))
@@ -211,7 +205,39 @@ def _gaps(tri, corners, points, n) -> np.ndarray:
     along[flat] = np.array([0.0, 1.0, 0.0])
     along /= np.linalg.norm(along, axis=1)[:, None]
     beside = np.cross(n, along)
-    beside /= np.linalg.norm(beside, axis=1)[:, None]
+    return along, beside / np.linalg.norm(beside, axis=1)[:, None]
+
+
+def _feet(tri, points, n) -> tuple:
+    """Skin that looks out between two walls of its own body, as a sink's base does between its fins: `(the middle of the gap
+    between them, the way across it, its width)`, inf where there is none. The walls stand at least half their gap
+    high (assumed: lower ones leave the skin open)."""
+    middle, across, width = points.copy(), n.copy(), np.full(len(points), np.inf)
+    for way in _tangents(n):
+        wide = _casts(tri, points, way) + _casts(tri, points, -way)
+        some = np.flatnonzero(wide < width)
+        high = points[some] + n[some] * wide[some, None] / 2
+        there, back = _casts(tri, high, way[some]), _casts(tri, high, -way[some])
+        walls = np.isfinite(there + back)
+        some, high, there, back = some[walls], high[walls], there[walls], back[walls]
+        middle[some] = high + way[some] * (there - back)[:, None] / 2
+        across[some], width[some] = way[some], there + back
+    return middle, across, width
+
+
+def _gaps(tri, corners, points, n) -> np.ndarray:
+    """Each point's Elenbaas number per K of rise; nan where its skin looks out at the room."""
+    out = np.full(len(points), np.nan)
+    wide = _casts(tri, points, n)
+    middle = points + n * np.where(np.isfinite(wide), wide, 0.0)[:, None] / 2
+    foot = np.flatnonzero(np.isinf(wide))
+    n = n.copy()
+    middle[foot], n[foot], wide[foot] = _feet(tri, points[foot], n[foot])
+    held = np.flatnonzero(np.isfinite(wide))
+    if not len(held):
+        return out
+    n, s, middle = n[held], wide[held], middle[held]
+    along, beside = _tangents(n)
     ways, reach, opens = (along, -along, beside, -beside), [], []
     for way in ways:
         end = (way @ corners.T).max(axis=1) - (middle * way).sum(axis=1)

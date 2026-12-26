@@ -54,10 +54,22 @@ Held against, and used to choose nothing (`tests/analysis/test_still_air.py`):
 
 - [E3S Web of Conferences 170, 01022 (2020)](https://www.e3s-conferences.org/articles/e3sconf/pdf/2020/30/e3sconf_evf2020_01022.pdf):
   nine plates 16.5mm apart and 200mm tall, 25W, measured 13.1K over the room; aicad 12.6K (10.3 to 16.8).
-- [Tari & Mehrtash (2012)](https://users.metu.edu.tr/itari/TariMehrtashIJHMT2012.pdf): gaps of 5.85 to 85.5mm, 250mm tall, a formula
-  from solutions. The range holds 9 of 15 points. The six it misses are in gaps of 14.7mm and less, where theirs is 0.53 to 0.66 of
-  aicad's: aicad reads such a sink cooler than they do. They say that theirs reads under others' measurements, as Elenbaas'
-  does. Their fins stand on a base, 5 to 25mm high, which holds air back too and is not in Elenbaas' plates.
+- [Yazicioglu (METU, 2005)](https://etd.lib.metu.edu.tr/upload/12605699/index.pdf), table E.1: fins 250mm tall and 5, 15 and 25mm
+  high on a 180mm base, gaps of 5.85 to 85.5mm. The rises are measured. The heat the air took is
+  [Tari & Mehrtash's (2012)](https://users.metu.edu.tr/itari/TariMehrtashIJHMT2012.pdf), table 4, who solved each sink for what its back
+  lost: the thesis took that from two flat plates, which they show is too much for a finned one. All 45 of the sinks and powers
+  read (three of the five powers) are in aicad's range. The rises average 0.92 of the measured ones, 0.88 in gaps of 14.7mm and less,
+  the furthest 0.79: aicad reads close-set fins cool. Part of that, at high rises, is air taken at one 40°C film.
+- [Mostafavi (SFU, 2012)](http://www.sfu.ca/~mbahrami/pdf/pdf/Theses/Thesis_G.%20Mostafavi.pdf) measured fins 305mm tall, 10 to 25mm high,
+  6 to 14mm apart on a base, and found Bar-Cohen and Rohsenow's formula within 4.6% on average, 14% at most (their own comparison).
+
+Skin that looks out between two walls of its own part (a base between fins) is in the walls' gap, where they stand at least half as
+high as the gap is wide (assumed). Tried and left out: Van de Pol and Tierney's formula for a trough (1973), as a paper that uses
+it gives it. On the 75 sinks and powers above it did no better than the plates' (RMS 10 to 12% against 10.5%), and it does not
+open up as walls get low.
+
+Tari & Mehrtash's own formula is not held against: its Grashof number could not be read (the paper's equations did not come through),
+and read as El it disagrees with their table 4 by up to a third.
 
 ## Thermal contact conductance
 

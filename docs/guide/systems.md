@@ -66,15 +66,38 @@ __main_part__ = Tank
 **Surroundings.** A design is worked out on Earth at sea level until you say otherwise. A sim can put it somewhere else:
 
 ```python
-from aicad import Sim, Surroundings, degC, kPa, m
+"""An aluminium plate that sheds the heat of an amplifier."""
+from aicad import *
+from aicad.kits import thermal
 
 
-def sims(self):
-    yield Sim("mountain", surroundings=Surroundings(altitude=3000 * m))
-    yield Sim("cold", surroundings=Surroundings(temperature=-20 * degC))
-    yield Sim("helium", surroundings=Surroundings(gas="helium"))
-    yield Sim("Mars", surroundings=Surroundings(planet="mars"))
-    yield Sim("vacuum", surroundings=Surroundings(pressure=0 * kPa))
+class Plate(Part):
+    process = "cnc"
+    material = "aluminium_6061"
+    emissivity = 0.8  # anodised
+
+    def build(self):
+        self.body = Box(160 * mm, 120 * mm, 8 * mm)
+
+
+class Amplifier(Assembly):
+    def build(self):
+        self.plate = Plate()
+
+    def checks(self):
+        yield thermal.source(self.plate, 10 * W)
+        yield thermal.network()
+        yield thermal.temps_ok(self.plate, below=110)
+
+    def sims(self):
+        yield Sim("mountain", surroundings=Surroundings(altitude=3000 * m))
+        yield Sim("cold", surroundings=Surroundings(temperature=-20 * degC))
+        yield Sim("helium", surroundings=Surroundings(gas="helium"))
+        yield Sim("Mars", surroundings=Surroundings(planet="mars"))
+        yield Sim("vacuum", surroundings=Surroundings(pressure=0 * kPa))
+
+
+__main_part__ = Amplifier
 ```
 
 The checks that read the air or gravity run again in each: cooling, wings, propellers, air flow and everything that weighs something. To move a whole run, use `-o surroundings.altitude=3km`; to move the project, use `[surroundings]` in `project.toml`. A place whose air a check's sums do not cover is refused, not guessed. Where little but radiation cools a part, in a vacuum or on Mars, its rise can read over half too large. `uv run aicad help surroundings` lists the planets, the gases and what stays as on Earth.

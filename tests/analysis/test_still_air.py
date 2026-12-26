@@ -8,7 +8,6 @@ import pytest
 from aicad import Assembly, Box, Count, Extrude, Length, Part, Shell, Sketch, Surroundings, W, build, kPa, mm
 from aicad.analysis.entity_keys import EntityKey, PartKey
 from aicad.kits import thermal
-from aicad.kits.thermal.thermal_data import STILL_AIR_H
 from aicad.kits.thermal.thermal_network import flows, solve_network
 from aicad.kits.thermal.thermal_nodes import ThermalAir, ThermalNode
 from aicad.kits.thermal.thermal_still import (
@@ -35,9 +34,10 @@ class Sink(Part):
     width: Length = 123 * mm
     high: Length = 30 * mm
     tall: Length = 100 * mm
+    base: Length = 6 * mm
 
     def build(self):
-        pitch, base = (self.width - self.fin) / (self.fins - 1), 6 * mm
+        pitch, base = (self.width - self.fin) / (self.fins - 1), self.base
         points = [(0 * mm, 0 * mm), (self.width, 0 * mm)]
         for i in reversed(range(self.fins)):
             a = pitch * i
@@ -131,7 +131,7 @@ def test_an_upright_gap_is_read_by_its_width_and_height():
     held, = (x for x in _read(Sink())[1] if x.gap < math.inf)
     area, per = held.share, held.gap
     assert held.length == pytest.approx(0.1) and per == pytest.approx(DRIVE * 0.009 ** 4 / 0.1, rel=1e-3)
-    assert area == pytest.approx(10 * 2 * 0.03 * 0.1, rel=0.02)
+    assert area == pytest.approx(10 * (2 * 0.03 + 0.009) * 0.1, rel=0.02)  # both fins and the base between
 
 
 def test_fins_too_close_for_air_run_hotter_not_cooler():
@@ -215,21 +215,39 @@ def test_a_measured_plate_fin_sink_is_in_its_range():
     assert rise == pytest.approx(41.4 - 28.3, rel=0.05)
 
 
-def test_a_formula_from_solutions_reads_narrow_gaps_cooler_than_we_do():
-    """Tari and Mehrtash (Int. J. Heat Mass Transfer, 2012), a formula from solutions of 250mm tall sinks: Nu =
-    0.0929·El^(1/2) under 250 and 0.2413·El^(1/3) over it. Theirs is inside our range in the wide gaps, and as little as half of
-    ours in the narrow ones. They say themselves that it reads under what others measured, as Elenbaas' does. The misses stay shown here,
-    never fitted."""
-    missed = {}
-    for gap in (5.85e-3, 8.8e-3, 14.7e-3, 32.4e-3, 85.5e-3):
-        for rise in (15.0, 40.0, 80.0):
-            el = DRIVE * rise * gap ** 4 / 0.25
-            published = (0.0929 * el ** 0.5 if el < 250 else 0.2413 * el ** (1 / 3)) * CONDUCTIVITY / gap
-            ours = coefficient((StillSkin(1.0, 0, 0.25, 1.0, el / rise),), rise)
-            if not STILL_AIR_H.low < published / ours < STILL_AIR_H.high:
-                missed[gap, rise] = round(published / ours, 2)
-    assert missed == {(5.85e-3, 40.0): 0.66, (5.85e-3, 80.0): 0.54, (8.8e-3, 15.0): 0.58, (8.8e-3, 40.0): 0.53,
-                      (8.8e-3, 80.0): 0.56, (14.7e-3, 15.0): 0.65}
+class Yazicioglu(Sink):
+    """A sink that was measured with its base sunk in concrete (so 1mm here: only its front gives heat off)."""
+
+    emissivity = 0.0  # the watts below are what the air took
+
+
+MEASURED = {  # (fin height, gap, mm): fins, W the air took, K over the room
+    (5, 5.85): (21, 47.65, 96.07), (5, 8.8): (16, 48.39, 93.98), (5, 14.7): (11, 48.56, 95.84),
+    (5, 32.4): (6, 47.2, 105.32), (5, 85.5): (3, 46.1, 110.92),
+    (15, 5.85): (21, 16.18, 30.72), (15, 8.8): (16, 17.0, 30.41), (15, 14.7): (11, 17.41, 30.83),
+    (15, 32.4): (6, 16.66, 36.32), (15, 85.5): (3, 15.79, 41.55),
+    (25, 5.85): (21, 16.87, 25.61), (25, 8.8): (16, 17.85, 23.16), (25, 14.7): (11, 18.33, 24.46),
+    (25, 32.4): (6, 17.54, 27.19), (25, 85.5): (3, 16.41, 35.48)}
+
+
+def test_fifteen_measured_sinks_are_in_their_ranges():
+    """Yazicioglu's sinks (METU, 2005), fins 250mm tall on a 180mm base: the rises are measured, the watts Tari and Mehrtash's
+    (2012, table 4), who solved for what the back lost. The misses over a tenth stay shown here, never fitted: ours are cool."""
+    off = {}
+    for (high, gap), (fins, watts, measured) in MEASURED.items():
+        sink = Yazicioglu(fins=fins, width=(3 * fins + (fins - 1) * gap) * mm, high=high * mm, tall=250 * mm, base=1 * mm)
+        rise, low, most = _rises({"sink": sink}, watts=watts, insulated=lambda room: room.sink.body.side[0])["sink"]
+        assert low < measured < most, (high, gap)
+        if abs(rise / measured - 1) > 0.1:
+            off[high, gap] = round(rise / measured, 2)
+    assert off == {(5, 5.85): 0.88, (5, 8.8): 0.87, (15, 8.8): 0.79, (15, 14.7): 0.85, (25, 8.8): 0.84, (25, 14.7): 0.85}
+
+
+def test_a_low_wall_leaves_the_skin_beside_it_open():
+    """Between walls half as high as their gap and more the base is in the gap; between lower ones it is open."""
+    for high, base in ((6, 0.009), (3, 0.0)):
+        held = sum(x.share for x in _read(Sink(high=high * mm))[1] if x.gap < math.inf)
+        assert held == pytest.approx(10 * (2 * high / 1000 + base) * 0.1, rel=0.03)
 
 
 # --- open skin --------------------------------------------------------------------------------------------------------

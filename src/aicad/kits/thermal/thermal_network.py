@@ -553,7 +553,7 @@ class ThermalNetwork:
     joints: tuple = (1.0, 1.0, 1.0)  # what every joint's conductance is times here (`thermal_still.AirRound`)
     ambient_by: str = "thermal.network(ambient=)"  # who says `ambient`
     name: ClassVar[str] = "thermal.network"
-    version: ClassVar[int] = 9
+    version: ClassVar[int] = 10
     reads: ClassVar[tuple] = ("heat",)
     writes: ClassVar[tuple] = ("temperature", "mean_temperature", "air")
     starts_as: ClassVar[dict] = {"mean_temperature": "temperature"}

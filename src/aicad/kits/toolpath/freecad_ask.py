@@ -21,7 +21,7 @@ SECONDS = 1800
 
 @dataclass(frozen=True)
 class Operation:
-    """One thing a tool does. `kind`: "rough" clears `area` from `top` down to `bottom`, `leave` short of its edges, "finish" goes
+    """One thing a tool does. `kind`: "rough" clears `area` from `top` down to `bottom`, `over` at a time and `leave` short of its edges, "finish" goes
     round its edges; "chamfer" slopes the edges of the metal `area` that `sharp` marks, ring by ring and side by side, `width`
     across and up to `top`, the tool's tip at `bottom`; "drill" and "tap" go down at each of `at`, `(x, y)`; "curve" runs a ball
     over the faces of the program's `solids` that `spots`, `(x, y, z)`, lie on, and `past` their edges, to and fro at `turned`
@@ -42,6 +42,7 @@ class Operation:
     spots: tuple = ()
     past: float = 0.0
     turned: float = 0.0
+    over: float = 0.0
 
 
 @dataclass(frozen=True)

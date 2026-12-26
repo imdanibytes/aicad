@@ -147,7 +147,7 @@ for k, (program, op) in enumerate(operations):
                    else [f"Face{i + 1}" for i in range(len(faces.Shape.Faces))])]
     if op["kind"] == "rough":
         say(o, StepDown=t["down"], **heights)
-        o.Side, o.OperationType, o.StepOverPercent = "Inside", "Clearing", max(100 * t["over"] / t["d"], 1)
+        o.Side, o.OperationType, o.StepOverPercent = "Inside", "Clearing", 100 * op["over"] / t["d"]
         o.StockToLeave, o.Tolerance, o.FinishingProfile = t["leave"], FINE, True
         o.HelixMaxRampAngle = 3
     elif op["kind"] == "finish":

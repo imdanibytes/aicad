@@ -28,6 +28,7 @@ from aicad.kits.toolpath.freecad_ask import CamProgram, CamTool, Operation
 
 FINE = 0.003  # mm: how far the outlines lie off the part's round faces
 SNAP = 1e-5  # mm: corners this near are one
+SLIVER = 0.02  # mm: metal no thicker than this over what a roughing pass leaves is none for it
 SLIT = 1e-3  # mm²: a hole in an outline no tool or hole of a part is as small as
 LEVEL, UPRIGHT = 0.9999, 0.001  # a face whose normals along the spindle are all over, all under this
 GRID = 7  # places each way a face's normals are read at
@@ -329,12 +330,24 @@ class Planner:
     def _cut(self, c, areas: list, z: float, top: float, low: float, beside: tuple) -> list:
         """The areas cleared from `top` to `low`, then gone round where they end at the part or at stock that stays."""
         name = f"{c.tool.name} to Z{low - self.origin[2]:.2f}"
-        out = [self._op("rough", name, c, top, low, area=tuple(map(self._rings, areas)), beside=beside)]
         near = self._taken(z).buffer(0.02)
         walled = [a for a in areas if a.boundary.intersection(near).length > 0.05]
+        passes: dict = {}  # how wide: the areas
+        for a in areas:
+            # FreeCAD finds no way into metal much thinner than the pass it is told to take
+            wide = min(c.over, self._thick(a) - (c.leave if a in walled else 0.0))
+            if wide > SLIVER:  # else the finishing pass takes it all
+                passes.setdefault(round(max(wide, c.tool.tool.d / 100), 2), []).append(a)
+        out = [self._op("rough", name, c, top, low, area=tuple(map(self._rings, found)), beside=beside, over=wide)
+               for wide, found in passes.items()]
         if walled:
             out.append(self._op("finish", f"{name}, walls", c, top, low, area=tuple(map(self._rings, walled))))
         return out
+
+    def _thick(self, area) -> float:
+        """How wide the stock in `area` is where it is widest."""
+        metal = [shapely.maximum_inscribed_circle(p, tolerance=0.01).length for p in polygons(area.intersection(self.stock))]
+        return 2 * max(metal, default=0.0)
 
     # --- chamfers ---------------------------------------------------------------------------------------------------
 

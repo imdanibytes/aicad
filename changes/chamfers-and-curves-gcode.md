@@ -6,3 +6,4 @@
 ### Fixed
 
 - A `making.route` from a block with a bare side counted that side as one to cut where the part had a dome or another curved face: OpenCascade's box round such a part is loose.
+- `toolpath.gcode_ok` gets G-code for a blank hardly wider than the part. FreeCAD finds no way into a strip much thinner than the pass it is told to take, so a thin strip is roughed in thinner passes, or left to the finishing pass.

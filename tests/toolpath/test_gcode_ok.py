@@ -465,3 +465,16 @@ class Over(Rounded):
 def test_a_curve_on_the_other_side():
     got = checked(Over)
     assert not failed(got), [c.message for c in got.values()]
+
+
+@needs_freecad
+@pytest.mark.parametrize("extra", [0.1, 0.3, 1.0])
+def test_a_blank_hardly_wider_than_the_part(extra):
+    """A strip much thinner than the pass (20mm of a 30mm face mill's) is cut in thinner ones, or by the finishing pass alone."""
+    class Thin(Tray):
+        def route(self):
+            r = Tray.route(self)
+            return making.route(making.block(extra * mm, above=2 * mm, below=0 * mm, front=0 * mm, back=0 * mm), *r.setups, fine=1 * mm)
+
+    got = checked(Thin)
+    assert not failed(got), [c.message for c in got.values()]

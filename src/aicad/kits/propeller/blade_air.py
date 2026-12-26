@@ -8,8 +8,8 @@ loses by being wide.
 
 Nothing in it is fitted to a propeller. `THRUST_RATIO` and `POWER_RATIO` are how far it was out: measured over reckoned, the
 least and the most on nine propellers by themselves, NASA's five and four of the University of Illinois'. `ON_A_DRONE` is the
-least thrust again with the propellers on the five drones NASA took its from, whose bodies and arms stand in their air
-(`tests/propeller/test_benchmarks.py`). SI units. Pure Python: never imports OCP or `aicad.kernel`."""
+least a propeller lifted on NASA's five drones, over its blades' thrust: what stands in its air takes some (`aero.wash`), and
+they lost more than that explains (`tests/propeller/test_benchmarks.py`). SI units. Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 from dataclasses import dataclass
 
@@ -46,6 +46,13 @@ class Blown:
     twists: np.ndarray
     angles: np.ndarray
     reynolds: np.ndarray
+    taken: float = 0.0  # N: the push of its air on what stands in it
+
+    def gives(self, alone: bool) -> tuple:
+        """`(least, likely, most)` that is left of its thrust (N), over how far these sums were out: `alone`, or with a drone in its air."""
+        left = self.thrust - self.taken
+        least = THRUST_RATIO[0] * left
+        return least if alone else min(least, ON_A_DRONE * self.thrust), left, THRUST_RATIO[1] * left
 
 
 def rings_of(blade) -> tuple:
@@ -54,10 +61,10 @@ def rings_of(blade) -> tuple:
     return (edges[1:] + edges[:-1]) / 2000, np.diff(edges) / 1000
 
 
-def blow(blade, rpm: float, air: AirState, state: int, *, climb: float = 0.0, twist=None, wide=None) -> Blown:
+def blow(blade, rpm: float, air: AirState, state: int, *, climb: float = 0.0, twist=None, wide=None, stands=None) -> Blown:
     """`blade` (`BladeShape`) turning at `rpm`, moving at `climb` (m/s) along its axis, in `air` whose turbulence is `state`'s.
     `twist` (rad, at the rings): how far the blade has turned under load, nose up. `wide`: `blade_width.works` at the rings, where
-    it is known already."""
+    it is known already. `stands`: what stands in its air (`aero.wash.Standing`), for a propeller that does not climb."""
     r, dr = rings_of(blade)
     chord, pitch, thick, _ = blade.at(r * 1000)
     chord, pitch = chord / 1000, pitch if twist is None else pitch + twist
@@ -68,6 +75,9 @@ def blow(blade, rpm: float, air: AirState, state: int, *, climb: float = 0.0, tw
     solid = n * chord / (2 * math.pi * r)
     turning = rpm * math.pi / 30 * r
     met = np.hypot(turning, climb)
+    takes, eases = (0.0, 0.0) if stands is None else stands.at(r / tip)
+    if climb and stands is not None:
+        raise ModelError("propeller: what stands in the air of a propeller that climbs is not worked out", code="propeller-unsolved")
 
     def forces(inflow):
         angle = none + (pitch - inflow - none) * kept + raised * whole
@@ -81,7 +91,7 @@ def blow(blade, rpm: float, air: AirState, state: int, *, climb: float = 0.0, tw
             loss = loss * 2 / np.pi * np.arccos(np.exp(-np.clip(n / 2 * gap / s, 0, 50)))
         loss = np.maximum(loss, 1e-4)
         along, against = lift * c - drag * s, lift * s + drag * c
-        return s, c, solid * along / (4 * loss * s), solid * against / (4 * loss * s), along, against, angle, (lift, drag, moment)
+        return s, c, solid * along / (4 * loss * s) / (1 + eases), solid * against / (4 * loss * s), along, against, angle, (lift, drag, moment)
 
     def unmet(inflow):
         s, c, axial, swirl, *_ = forces(inflow)
@@ -106,7 +116,8 @@ def blow(blade, rpm: float, air: AirState, state: int, *, climb: float = 0.0, tw
     aft = blade.centres(r * 1000) - 0.25  # of the chord, from where the lift acts to the centroid
     normal = lift * np.cos(angle) + drag * np.sin(angle)
     return Blown(float((push * along * dr).sum() * n), float((push * against * r * dr).sum() * n), r, dr, push * along,
-                 push * against, push * chord * (moment + normal * aft), angle, air.density * met * chord / air.viscosity)
+                 push * against, push * chord * (moment + normal * aft), angle, air.density * met * chord / air.viscosity,
+                 float((push * along * dr * takes / (1 + eases)).sum() * n))
 
 
 __all__ = ["FASTEST_TIP", "ON_A_DRONE", "POWER_RATIO", "THRUST_RATIO", "Blown", "blow",

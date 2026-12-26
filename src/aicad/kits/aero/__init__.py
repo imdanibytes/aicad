@@ -14,6 +14,9 @@ A part says what of it is in the air by a method `in_air()` that gives a list of
 own axes. A check reads them all off the finished design, each where its part stands, and works them out together, so each is in
 the others' air. The kit knows nothing of what they are: the `wing` kit describes its wings so, and one part of your own needs no kit.
 
+A part that drives air says so by `aero.Wash` in the same list, as `propeller.Propeller` does, and `aero.kernel.wash_measured` reads what stands
+in it off the design.
+
 The propeller kit builds on the same wing sections and lattice (`wing_sections`, `wing_surface`), with its own sums for what turns. For the
 drag of a blunt body, or air that breaks away, solve the flow itself: the `flow` kit.
 
@@ -28,6 +31,7 @@ from aicad.core.units import mm, require, value_text
 from aicad.errors import caller_source
 from aicad.kit import Kit, register
 from aicad.kits.aero.steady_wind import RoundBody, Vane
+from aicad.kits.aero.wash import Wash
 
 FASTEST = 0.3  # of the speed of sound: past it the air is squeezed, which these sums leave out
 STEEPEST = 10.0  # deg: past it a short wing's sharp edges shed vortices of their own
@@ -92,4 +96,4 @@ KIT = register(Kit(
            Code("aero-nothing", "an aero check found no part that says what of it is in the air", analysis_only=False)),
 ))
 
-__all__ = ["KIT", "FliesStraight", "RoundBody", "Vane", "flies_straight"]
+__all__ = ["KIT", "FliesStraight", "RoundBody", "Vane", "Wash", "flies_straight"]

@@ -8,6 +8,7 @@ from aicad.core.graph import ModelError
 from aicad.core.units import A, MPa, N, record_text
 from aicad.kernel.measure.base import check_result
 from aicad.kits.aero.air_state import air_at
+from aicad.kits.aero.kernel.wash_measured import in_the_wash
 from aicad.kits.propeller.blade_air import FASTEST_TIP, ON_A_DRONE, POWER_RATIO, THRUST_RATIO
 from aicad.kits.propeller.blade_bend import Matter, bent
 from aicad.kits.propeller.flying import TurningBlade, flat_out, hovering
@@ -15,6 +16,7 @@ from aicad.materials import value
 from aicad.process import material_of, project_materials
 from aicad.strength.data import metal_figures
 
+NAMED = 3  # parts in a propeller's air, by name, the widest first
 POISSON = 0.4  # a plastic's, where its material gives none
 
 
@@ -47,6 +49,10 @@ def _whole(r) -> str:
     return f"{r.likely:.0f} ({r.least:.0f} to {r.most:.0f})"
 
 
+def _some(paths) -> str:
+    return ", ".join(paths[:NAMED]) + (f" and {len(paths) - NAMED} more" if len(paths) > NAMED else "")
+
+
 def _foretold(decl, what: str, how: str, unit: str, r, inputs, **needs) -> Foretold:
     return Foretold(f"{decl.label}: {what}", how, unit, "running", r.likely, r.least, r.most, **needs,
                     parts=(decl.prop.path,), assumes=granted(inputs))
@@ -58,13 +64,23 @@ def measure_flies(node, decl, call):
     needs = decl.reserve * decl.thrust
     tired = flat_out(prop, decl.motor, low)
     fresh = tired if high == low else flat_out(prop, decl.motor, high)
-    kept = 1.0 if decl.alone else ON_A_DRONE / THRUST_RATIO[0]  # of the thrust to be sure of, once a drone stands in its air
-    lifts = replace(tired.thrust, least=tired.thrust.least * kept)
+    inside, lifts, stood = prop, tired.thrust, ""
+    if not decl.alone:
+        there, names, driven = in_the_wash(node, decl.prop)
+        inside = replace(prop, stands=there)
+        lifts = flat_out(inside, decl.motor, low, alone=False).thrust
+        taken = f"{100 * (1 - lifts.likely / tired.thrust.likely):.0f}% of its lift"
+        stood = (f". What stands in its air takes {taken}: {_some(names)}" if names else
+                 f". Nothing in {node.part.path} stands in its air: declare this check on the assembly that holds the arms and the body")
+        if driven:
+            stood += f". Not read, propellers in its air: {_some(driven)}"
+    kept = lifts.least / tired.thrust.least  # of the thrust to be sure of
     foretells = []
     said = (f"flat out it lifts {lifts}N at {_whole(tired.rpm)}rpm on {low:g}V, and takes {fresh.amps}A at "
-            f"{_whole(fresh.rpm)}rpm on {high:g}V")
+            f"{_whole(fresh.rpm)}rpm on {high:g}V{stood}")
     if lifts.most >= decl.thrust:
-        hover, stand = (hovering(prop, decl.motor, low, decl.thrust, alone=alone) for alone in (decl.alone, True))
+        stand = hovering(prop, decl.motor, low, decl.thrust, alone=True)
+        hover = stand if decl.alone else hovering(inside, decl.motor, low, decl.thrust, alone=False)
         foretells = [_foretold(decl, f"power to give {record_text(decl.thrust * N)}", "watts drawn from the battery, the motor on "
                                f"a thrust stand at that thrust on {low:g}V", "W", stand.watts, inputs)]
         said = (f"{record_text(decl.thrust * N)} takes {_whole(hover.rpm)}rpm, {hover.watts}W and "

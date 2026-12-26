@@ -96,7 +96,7 @@ class FliesOk(OnMotor, Declaration):
     """`propeller.flies_ok(...)`: the function's own words."""
 
     measured_by = Measured("aicad.kits.propeller.kernel.propeller_measured:measure_flies")
-    scope = "joint"
+    scope = "assembly"  # it reads what stands in the propeller's air
 
     thrust: float = 0.0
     reserve: float = 2.0
@@ -137,8 +137,8 @@ def flies_ok(prop, *, motor, volts, thrust, reserve: float = 2.0, alone: bool = 
     """`prop` on its `motor` and a battery of `volts`, nearly flat and fully charged, `(14 * V, 16.8 * V)`. Flat out it gives
     `reserve` times `thrust` on the nearly flat one, at the low end of its range; on the full one the motor takes no more than
     its `most` amps, at the high end, and the tips stay under 0.7 of the speed of sound. `thrust` is one propeller's share of
-    the drone's weight. The range's low end counts what the body and arms took on the drones it was held against; `alone`: nothing
-    stands in the propeller's air, as on a thrust stand. It says the speed, the power and the throttle it hovers at."""
+    the drone's weight. What stands in the propeller's air, in the assembly whose `checks()` this is in, takes some of its lift, so declare
+    it on the one that holds the arms and the body; `alone`: nothing does, as on a thrust stand. It says the speed, the power and the throttle it hovers at."""
     line, where = caller_source(), "propeller.flies_ok"
     push: Quantity = require(thrust, "force", f"{where} thrust", line)
     if not push.value > 0:

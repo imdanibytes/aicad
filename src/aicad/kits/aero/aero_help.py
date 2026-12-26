@@ -21,6 +21,8 @@ _LINES = (
     "aero.Vane(leads, trails, thicks, cambers=()): a thin wing, its leading and trailing edge ((x, y, z), ...) at two places along it",
     "or more, and how thick it is there and how far its middle rises, shares of its width. Where it stands on a RoundBody, start it at",
     "the surface: what lies inside is left out.",
+    "aero.Wash(radius, at=(0, 0, 0), along=(0, 0, -1)): the air a turning part drives: its blades' radius, the middle of their disc and the way",
+    "the air goes. A propeller.Propeller has one; everything under it is pushed, and propeller.flies_ok takes that off the lift.",
     "The check reads them off the finished design, each where its part stands, all in each other's air. It names the parts that say",
     "nothing, and refuses a shape that reaches past its part's own body. A kit's own part needs only an in_air() to be read.",
     "",
@@ -29,7 +31,9 @@ _LINES = (
     "about half its width too far back: the likely figure is hopeful there, and why is not known. So the check takes a wing's push as",
     "anywhere from 0.8 to 1.1 of what it reckons, a range set from those measurements.",
     "",
-    "Not read: a blunt body's drag, a stall, wings past 10 degrees, gusts, a rocket's exhaust, a propeller's air on what stands in it.",
+    "The push on what stands in a propeller's air: 0.08 of the thrust on a wing under a V-22's rotor, where NASA measured 0.091 to 0.103.",
+    "",
+    "Not read: a blunt body's drag, a stall, wings past 10 degrees, gusts, a rocket's exhaust, one propeller's air on another.",
     "For air that breaks away solve the flow itself: aicad help flow. What turns: aicad help propeller.",
 )
 

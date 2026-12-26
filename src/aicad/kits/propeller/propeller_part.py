@@ -9,6 +9,7 @@ from aicad.core.graph import ModelError
 from aicad.core.part import Part
 from aicad.core.sketch import Sketch
 from aicad.core.units import Length, mm
+from aicad.kits.aero.wash import Wash
 from aicad.kits.propeller.blade_shape import BladeShape
 
 INTO_HUB = 0.6  # of the hub's radius: where a blade's root starts, so the two are one body
@@ -52,6 +53,11 @@ class Propeller(Part):
         self.port("nose", self.hub.top)
         self.axis_frame = Datum.frame(normal="+z")
         self.port("axis", self.axis_frame)
+
+    def in_air(self) -> list:
+        """What the aero kit reads of it: the air it drives down, from the blades' disc."""
+        shape = self.shape
+        return [Wash(shape.diameter / 2, (0.0, 0.0, float(FLANGE - shape.section(shape.hub / 2)[:, 1].min())))]
 
 
 __all__ = ["Propeller"]

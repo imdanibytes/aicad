@@ -9,7 +9,7 @@ BLADES = propeller.shape(thrust=SHARE, diameter=PROP_D * mm, speed=6750 * rpm)
 
 # What `propeller.flies_ok` says of one of them on this motor, typed in here because no other kit can read it from there
 # (https://github.com/imdanibytes/aicad/issues/333). `model/drone.py` holds the circuit to the volts they were worked out at.
-HOVER_AMPS = 2.9 * A        # to carry its share at the battery's middle volts, 14.8V
+HOVER_AMPS = 3.0 * A        # to carry its share at the battery's middle volts, 14.8V
 HOVER_HEATS = 0.25          # of the watts it takes then, the share the motor keeps as heat (assumed)
 FLAT_AMPS_LOW = 12.0 * A    # flat out, nearly flat battery: the high end
 # Flat out on a full battery each would take up to 16.8A, and four of them more than the battery's XT60 plug bears (60A, for

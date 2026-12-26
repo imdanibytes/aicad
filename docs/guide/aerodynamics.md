@@ -57,12 +57,15 @@ __main_part__ = Rocket
 
 ## How a part says what of it is in the air
 
-A part has a method `in_air()` that gives a list of two kinds of shape, in mm and in the part's own axes:
+A part has a method `in_air()` that gives a list of shapes, in mm and in the part's own axes:
 
 - **`aero.RoundBody`**: a round body, as `(how far along its axis, radius)` pairs.
 - **`aero.Vane`**: a thin wing, as its leading and trailing edges, its thickness and its camber.
+- **`aero.Wash`**: the air a turning part drives, as the radius and the place of its blades' disc.
 
 `wing.Wing` has one already. The check reads them all off the finished design, each where its part stands, and works them out together: the air speeds up round the tube, so the fins meet it more steeply, and part of their lift lands on the tube. A new shape needs no new sums, only an `in_air()`.
+
+A `propeller.Propeller` has an `aero.Wash`. Everything under it stands in that air, whether it has an `in_air()` or not, and `propeller.flies_ok` takes its push off the lift ([Propellers](propellers.md)).
 
 The check guards what it reads:
 
@@ -86,4 +89,4 @@ Nothing in the sums is fitted. Against wind tunnels, at 2 to 8 degrees:
 
 So on the rocket the likely figure is hopeful, by about half the body's width, and why is not known. The check therefore takes a wing's push as anywhere from 0.8 to 1.1 of what it reckons. That range was set from these same measurements: a rocket that is not among them would be the real test.
 
-The kit does not read the drag of a blunt body, a stall, wings past 10 degrees, gusts, a rocket's exhaust, or one propeller's air on what stands in it. For a shape the air breaks away from, solve the flow itself with the `flow` kit (`uv run aicad help flow`). A [propeller](propellers.md)'s blades are worked out by the same wing sums, with what turning adds.
+The kit does not read the drag of a blunt body, a stall, wings past 10 degrees, gusts, a rocket's exhaust, or one propeller's air on another. For a shape the air breaks away from, solve the flow itself with the `flow` kit (`uv run aicad help flow`). A [propeller](propellers.md)'s blades are worked out by the same wing sums, with what turning adds.

@@ -15,6 +15,7 @@ from aicad.kernel.measure.base import check_result
 from aicad.kits.aero import FASTEST
 from aicad.kits.aero.air_state import air_at
 from aicad.kits.aero.steady_wind import RoundBody, Vane, pushed
+from aicad.kits.aero.wash import Wash
 
 VANE_RATIO = (0.8, 1.1)  # a vane's push, measured over reckoned: tests/aero/test_benchmarks.py
 SIDES = 4  # the wind comes from, over half a turn: the other half is its mirror image, near enough
@@ -51,15 +52,17 @@ def in_air(node) -> tuple:
         things = say() if callable(say) else None
         path = n.part.path[top:] or n.part.path
         if things is not None:
-            if not isinstance(things, (list, tuple)) or not all(isinstance(t, (Vane, RoundBody)) for t in things):
-                raise ModelError(f"{n.part.path}: in_air() gives a list of aero.Vane and aero.RoundBody", code="bad-feature-args",
+            if not isinstance(things, (list, tuple)) or not all(isinstance(t, (Vane, RoundBody, Wash)) for t in things):
+                raise ModelError(f"{n.part.path}: in_air() gives a list of aero.Vane, aero.RoundBody and aero.Wash", code="bad-feature-args",
                                  path=n.part.path, source=n.part._source)
             _stands_on_its_body(n, things)
             trsf = n.placement
 
             def place(points, trsf=trsf):
                 return points if trsf is None else np.array([moved_xyz(tuple(map(float, p)), trsf) for p in points])
-            found.extend((path, t, place) for t in things)
+            found.extend((path, t, place) for t in things if not isinstance(t, Wash))
+            if any(isinstance(t, Wash) for t in things):
+                silent.append(path)  # the air it drives is not in a steady wind's sums
         elif n.body is not None and not told:
             silent.append(path)
         for child in n.children.values():

@@ -4,7 +4,10 @@ The propellers' shapes and their thrust and power coefficients are the Universit
 G. K. Ananda and M. S. Selig, UIUC Propeller Data Site, volumes 1 and 2, https://m-selig.ae.illinois.edu/props/propDB.html). Those
 in `nasa_drones.json`, their sections' camber with them, and the lift of the five drones they fly on are from C. Russell and others,
 NASA/TM-2018-219758 (appendix A's tables and drawings, tables C74 to C88). Nothing in the kit is fitted to them:
-`blade_air.THRUST_RATIO`, `POWER_RATIO` and `ON_A_DRONE`, which every check's range is made of, hold them."""
+`blade_air.THRUST_RATIO`, `POWER_RATIO` and `ON_A_DRONE`, which every check's range is made of, hold them.
+
+What stands `under` one propeller of each drone was read off that report's photographs (figures 1 to 5) before any loss was worked out, widths good
+to a quarter and depths to a third: `(from, to, width at each, how far up its top faces, depth)`, mm, along the arm from the motor's axis."""
 import json
 import math
 from pathlib import Path
@@ -15,6 +18,7 @@ import pytest
 from aicad import A, V, rpm
 from aicad.kits import propeller
 from aicad.kits.aero.air_state import AirState
+from aicad.kits.aero.wash import standing
 from aicad.kits.aero.wing_sections import AIR_ROUGH, AIR_SMOOTH
 from aicad.kits.propeller.blade_air import ON_A_DRONE, POWER_RATIO, THRUST_RATIO, Blown, blow
 from aicad.kits.propeller.blade_bend import BladeBeam, Matter, bent, twisted
@@ -55,6 +59,10 @@ DRONES = json.loads(Path(__file__).with_name("nasa_drones.json").read_text(encod
 SLOWEST = {"3DR Solo": 5500, "DJI Phantom 3": 5000, "3DR Iris+": 5500, "Drone America x8, T-Motor 11x3.7": 4500,
            "SUI Endurance, T-Motor 15x5": 3500}  # about the speed each drone hovers at: slower, the balance reads too little
 
+# the share of its propellers' lift each drone lost, measured and reckoned: what is left is not explained
+FOUND = {"3DR Solo": (.112, .041), "DJI Phantom 3": (.080, .050), "3DR Iris+": (.065, .045), "Drone America x8, T-Motor 11x3.7": (.123, .029),
+         "SUI Endurance, T-Motor 15x5": (.044, .020)}
+
 
 def as_measured(name):
     diameter, chords, pitches, _ = MEASURED[name]
@@ -92,21 +100,42 @@ def test_a_soft_propeller_of_more_curved_sections_is_outside_it():
     assert 1.20 < power.min() and power.max() < 1.56, power
 
 
+def stands_under(drone):
+    half, patch = drone["diameter"] / 2, 0.5
+    along = np.arange(-half, half, patch) + patch / 2
+    x, y = np.meshgrid(along, along)
+    out, seen = np.hypot(x, y), []
+    for start, end, wide, wider, facing, depth in drone["under"]:
+        bar = (x >= start) & (x < end) & (abs(y) < np.interp(x, (start, end), (wide, wider)) / 2)
+        on = (out < half) & (bar if start else out < end)
+        seen.append(np.stack((out[on], np.full(on.sum(), depth), np.full(on.sum(), facing))))
+    return standing(half, *np.concatenate(seen, axis=1), patch**2)
+
+
 @pytest.mark.parametrize("name", DRONES)
 def test_a_drone_and_its_propeller_alone_are_inside_the_range_a_check_allows(name):
     drone = DRONES[name]
     shape = propeller.BladeShape(drone["diameter"], drone["hub"], 2, *(tuple(drone[k]) for k in ("radii", "chords", "pitches", "thicks")),
                                  cambers=tuple(drone["cambers"]))
-    air = AirState(drone["density"], 1.79e-5, 340.0)
 
-    def gives(turns):
-        both = [blow(shape, turns, air, state) for state in (AIR_ROUGH, AIR_SMOOTH)]
-        return np.mean([(b.thrust, b.torque) for b in both], axis=0)
-    out = np.array([(thrust, torque) / gives(turns) for turns, thrust, torque in drone["alone"] if turns >= SLOWEST[name]])
+    def gives(turns, density, stands=None):
+        air = AirState(density, 1.79e-5, 340.0)
+        both = [blow(shape, turns, air, state, stands=stands) for state in (AIR_ROUGH, AIR_SMOOTH)]
+        return np.mean([(b.thrust, b.torque, b.gives(stands is None)[1]) for b in both], axis=0)
+    out = np.array([(thrust, torque) / gives(turns, drone["density"])[:2] for turns, thrust, torque in drone["alone"] if turns >= SLOWEST[name]])
     assert THRUST_RATIO[0] <= out[:, 0].min() and out[:, 0].max() <= THRUST_RATIO[1], out
     assert POWER_RATIO[0] <= out[:, 1].min() and out[:, 1].max() <= POWER_RATIO[1], out
-    whole = [lifts / drone["rotors"] / gives(turns)[0] for turns, lifts in drone["drone"] if turns >= SLOWEST[name]]
-    assert ON_A_DRONE <= min(whole) and max(whole) <= THRUST_RATIO[1], whole
+    whole = drone["whole_density"]  # the air was not the same in the two tests
+    under, turned, lifted = stands_under(drone), *np.array([row for row in drone["drone"] if row[0] >= SLOWEST[name]]).T
+    lifted = lifted / drone["rotors"]
+    blades, left = np.array([gives(turns, whole, under)[[0, 2]] for turns in turned]).T
+    assert ON_A_DRONE <= (lifted / blades).min() and (lifted / left).max() <= THRUST_RATIO[1], (lifted / blades, lifted / left)
+
+    # what it lost, and how much of that is found
+    speeds, thrusts = np.array(drone["alone"])[:, :2].T
+    lost = 1 - np.mean(lifted / (np.interp(turned, speeds, thrusts / speeds**2) * turned**2 * whole / drone["density"]))
+    found = 1 - np.mean([one / gives(turns, whole)[0] for one, turns in zip(left, turned)])
+    assert FOUND[name] == (pytest.approx(lost, abs=0.002), pytest.approx(found, abs=0.002))
 
 
 def test_a_blade_loses_by_being_wide_and_a_narrow_one_does_not():

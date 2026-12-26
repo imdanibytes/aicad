@@ -1,7 +1,7 @@
 """One arm of the drone on its own, held where the plates hold it: the checks of its strength and of how it rings, which take
 some five minutes and need nothing of the rest of the drone.
 
-- Flat out on a full battery the propeller pulls 15.1N up at most: the high end of what `propeller.flies_ok` says on a nearly flat
+- Flat out on a full battery the propeller pulls 15.1N up at most: the high end of what `propeller.flies_ok(alone=True)` says on a nearly flat
   one, times the square of how much faster it turns.
 - The arm must ring faster than the propeller ever turns, 187 turns a second flat out on a full battery, so that a blade out of
   balance never finds it ringing. The two blades' beat, at twice that, passes over the arm's ring at part throttle: a

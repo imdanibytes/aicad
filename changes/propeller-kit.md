@@ -5,4 +5,4 @@
 
 ### Changed
 
-- The propeller kit counts what a blade loses by being wide, about a twentieth of its thrust, and holds its ranges against nine measured propellers and, for what a drone's body and arms take of the lift, five whole drones measured by NASA. The low end of a drone's lift is lower than it was, so a check that passed narrowly may now fail.
+- The propeller kit counts what a blade loses by being wide, about a twentieth of its thrust, and holds its ranges against nine measured propellers and, for what a drone's body and arms take of the lift, five whole drones measured by NASA. `propeller.flies_ok` reads what stands in the propeller's air off the assembly it is declared on, names it and takes its share off the lift: on those drones that is 2 to 5% of the 4 to 12% they lost. The low end of a drone's lift is lower than it was, so a check that passed narrowly may now fail.

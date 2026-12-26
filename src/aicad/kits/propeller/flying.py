@@ -14,7 +14,7 @@ from aicad.core.units import require
 from aicad.errors import caller_source
 from aicad.kits.aero.air_state import AirState
 from aicad.kits.aero.wing_sections import AIR_ROUGH, AIR_SMOOTH
-from aicad.kits.propeller.blade_air import ON_A_DRONE, POWER_RATIO, THRUST_RATIO, blow
+from aicad.kits.propeller.blade_air import POWER_RATIO, blow
 from aicad.kits.propeller.blade_bend import BladeBeam, Matter, twisted
 
 SETTLED = 1e-4
@@ -84,6 +84,7 @@ class TurningBlade:
     matter: Matter
     air: AirState
     climb: float = 0.0
+    stands: object = None  # in its air: `aero.wash.Standing`
 
     def __post_init__(self):
         self.beam = BladeBeam.of(self.blade)
@@ -92,7 +93,7 @@ class TurningBlade:
         """`(blown, twist)` settled together at `rpm`, from the `twist` (rad at the rings) of a speed near it."""
         twist = np.zeros(len(self.beam.radii)) if twist is None else twist
         for tries in range(TRIES):
-            blown = blow(self.blade, rpm, self.air, state, climb=self.climb, twist=twist)
+            blown = blow(self.blade, rpm, self.air, state, climb=self.climb, twist=twist, stands=self.stands)
             now, _ = twisted(self.beam, blown, rpm, self.matter)
             if np.abs(now - twist).max() < 10 * SETTLED:
                 return blown, now
@@ -125,7 +126,7 @@ class Hover:
 
 @dataclass(eq=False)
 class FlatOut:
-    """At full throttle, nothing in the propeller's air: `rpm`, `thrust` (N), the motor's `amps`, and `tip`, the tip's speed as a share of sound's; `turning`, the
+    """At full throttle: `rpm`, `thrust` (N), the motor's `amps`, and `tip`, the tip's speed as a share of sound's; `turning`, the
     `Blown` and speed of the fastest case, which loads the blade most, and `twist`, its tip's then (deg, nose up)."""
 
     rpm: Reckoned
@@ -136,17 +137,15 @@ class FlatOut:
     twist: float
 
 
-def _ratios(alone: bool) -> tuple:
-    """`(thrust, power)` measured over reckoned: the worst for the motor, as reckoned, and the best."""
-    return (THRUST_RATIO[0] if alone else ON_A_DRONE, POWER_RATIO[1]), (1.0, 1.0), (THRUST_RATIO[1], POWER_RATIO[0])
+TAKES = POWER_RATIO[1], 1.0, POWER_RATIO[0]  # power, measured over reckoned: the worst for the motor, as reckoned, and the best: `Blown.gives`' order
 
 
 def hovering(prop: TurningBlade, motor: Motor, volts: float, thrust: float, *, alone: bool) -> Hover:
     found = []
     for state in (AIR_ROUGH, AIR_SMOOTH):
         rows, start = [], 5000.0
-        for lifts, takes in _ratios(alone):
-            rpm, blown, _ = prop.at_speed(lambda b, n: n * math.sqrt(thrust / max(b.thrust * lifts, thrust / 25)), start, state)
+        for k, takes in enumerate(TAKES):
+            rpm, blown, _ = prop.at_speed(lambda b, n, k=k: n * math.sqrt(thrust / max(b.gives(alone)[k], thrust / 25)), start, state)
             start, torque = rpm, blown.torque * takes
             at = motor.volts(torque, rpm)
             rows.append((rpm, at * motor.amps(torque), at * motor.amps(torque) / volts, at / volts))
@@ -154,11 +153,11 @@ def hovering(prop: TurningBlade, motor: Motor, volts: float, thrust: float, *, a
     return Hover(*(_range([rows[:, k] for rows in found]) for k in range(4)))
 
 
-def flat_out(prop: TurningBlade, motor: Motor, volts: float) -> FlatOut:
+def flat_out(prop: TurningBlade, motor: Motor, volts: float, *, alone: bool = True) -> FlatOut:
     found, fastest = [], None
     for state in (AIR_ROUGH, AIR_SMOOTH):
         rows, start = [], 0.7 * motor.kv * volts
-        for lifts, takes in _ratios(alone=True):
+        for k, takes in enumerate(TAKES):
             def reached(blown, n, takes=takes):
                 # volts = n / kv + loses (k n² / per_amp + idle), k the torque it takes now over n²
                 a, b = motor.loses * blown.torque * takes / n**2 / motor.per_amp, 1 / motor.kv
@@ -166,7 +165,7 @@ def flat_out(prop: TurningBlade, motor: Motor, volts: float) -> FlatOut:
                 return 2 * left / (b + math.sqrt(b * b + 4 * a * left))
             rpm, blown, twist = prop.at_speed(reached, start, state)
             start = rpm
-            rows.append((rpm, blown.thrust * lifts, motor.amps(blown.torque * takes)))
+            rows.append((rpm, blown.gives(alone)[k], motor.amps(blown.torque * takes)))
             if fastest is None or rpm > fastest[1]:
                 fastest = blown, rpm, float(np.degrees(twist[-1]))
         found.append(np.array(rows))

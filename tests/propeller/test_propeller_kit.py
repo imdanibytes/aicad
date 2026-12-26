@@ -1,11 +1,12 @@
 """The propeller kit read from a design: the blade it works out, its body for either hand, and what its two checks say of a
 propeller that is too weak, too hungry, too fast or of a material nobody described. `test_benchmarks` holds the sums."""
 import math
+import re
 
 import numpy as np
 import pytest
 
-from aicad import A, Assembly, N, V, build, mm, rpm
+from aicad import A, Assembly, Box, N, Part, V, build, mm, rpm
 from aicad.core.graph import ModelError
 from aicad.core.units import UnitError
 from aicad.kernel.faces import exact_volume
@@ -140,6 +141,29 @@ def test_a_motor_turns_slower_under_load_than_with_none():
 def test_a_hub_too_small_for_its_hole_is_refused():
     result = build(propeller.Propeller(shape=BLADES, hole=19 * mm))
     assert [d.code for d in result.diagnostics if d.level == "error"] == ["bad-feature-args"]
+
+
+class Boom(Part):
+    process, material = "none", "aluminium_6061"
+
+    def build(self):
+        self.bar = Box(100 * mm, 20 * mm, 20 * mm)
+
+
+class OnABoom(Rotor):
+    def build(self):
+        super().build()
+        self.boom = Boom().at(60 * mm, 0 * mm, -40 * mm)
+
+
+def test_what_stands_in_its_air_takes_some_of_its_lift():
+    def flat_out(kind, **how):
+        [flies] = build(type("Craft", (kind,), {"flies": how})(), only=["flies"]).checks
+        return flies.message, float(re.search(r"it lifts ([\d.]+)", flies.message)[1]), flies.foretells[1].likely
+    (none, bare, stand), (names, left, under), (_, alone, _) = flat_out(Rotor), flat_out(OnABoom), flat_out(OnABoom, alone=True)
+    assert "Nothing in craft stands in its air" in none and "takes 3% of its lift: boom" in names
+    assert alone == bare and 0.95 * bare < left < 0.99 * bare
+    assert under == stand  # a thrust stand has no boom
 
 
 def test_a_thrust_stand_can_try_what_the_check_worked_out():

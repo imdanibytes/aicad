@@ -331,7 +331,7 @@ class Warming(Assembly):
 
     def checks(self):
         yield thermal.source(self.block, 0.0 * W)
-        yield thermal.network(ambient=self.room)
+        yield thermal.network(ambient=self.room, convection=thermal.convection(5.0))
         yield thermal.temps_ok(self.block, below=40)
 
     def sims(self):

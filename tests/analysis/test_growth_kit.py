@@ -190,7 +190,7 @@ class NetBed(Bed):
 
     def checks(self):
         yield thermal.source(self.plate, 8 * W)
-        yield thermal.network(ambient=25)
+        yield thermal.network(ambient=25, convection=thermal.convection(5.0, 2.5, 10.0))
         yield growth.free(anchor=self.frame)
         yield growth.gap_hot_ok(self.plate.end, self.stop.face, min=0.1 * mm)
 

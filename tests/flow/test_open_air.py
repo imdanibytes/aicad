@@ -15,7 +15,7 @@ from aicad.kits.flow.case import FlowResult, Mirror
 from aicad.kits.flow.foam_run import _agreed
 from aicad.kits.flow.kernel import flow_reader, region
 from aicad.kits.flow.kernel.region import open_mesh, wetted
-from aicad.kits.flow.mesh_geometry import cell_shapes, face_vectors
+from aicad.kits.flow.mesh_geometry import cell_shapes, face_vectors, sharp_edges
 from aicad.profile import Profile
 
 pytest.importorskip("netgen")
@@ -94,6 +94,27 @@ def test_a_grid_refined_or_coarsened_still_meshes():
     node, room = _space()
     sizes = [open_mesh(node, room, ("post",), g).size("cells") for g in (GRID.finer(1 / 1.5), GRID, GRID.finer(1.5))]
     assert sizes == sorted(sizes) and GRID.finer(1.5).layers == GRID.layers
+
+
+def test_air_is_finer_along_a_sharp_edge_and_not_on_a_round():
+    """Half of a car's drag on its upright back was a false suction in the cells along its edges."""
+    mesh = open_mesh(*_space(), ("post",), GRID)
+    faces = mesh.patches["post"]
+    size = np.sqrt(np.linalg.norm(face_vectors(mesh, "post"), axis=1))
+    middle = mesh.points[faces[:, :3]].mean(axis=1)
+    rim = np.hypot(np.hypot(middle[:, 0], middle[:, 1]) - WIDE / 2, middle[:, 2] - HIGH)
+    side = (middle[:, 2] > 12) & (middle[:, 2] < HIGH - 12)
+    assert np.median(size[rim < 2]) < 0.5 * np.median(size[side])
+
+
+def test_a_sharp_edge_is_an_outside_corner_between_two_faces():
+    box = np.array([[x, y, z] for z in (0, 1) for y in (0, 1) for x in (0, 1)], float)
+    skin = np.array([[0, 2, 1], [1, 2, 3], [4, 5, 6], [5, 7, 6], [0, 1, 4], [1, 5, 4], [2, 6, 3], [3, 6, 7], [0, 4, 2],
+                     [2, 4, 6], [1, 3, 5], [3, 7, 5]])
+    faces = np.repeat(np.arange(6), 2)
+    assert len(sharp_edges(box, skin, faces, 20.0)) == 12 and len(sharp_edges(box, skin, faces, 95.0)) == 0
+    assert len(sharp_edges(box, skin[:, ::-1], faces, 20.0)) == 0  # the same corners seen from inside
+    assert len(sharp_edges(box, skin, np.zeros(12, int), 20.0)) == 0
 
 
 @pytest.mark.parametrize("size", [6.0, 25.0])

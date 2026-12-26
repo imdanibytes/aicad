@@ -16,7 +16,7 @@ from aicad.profile import Profile
 HOLDER = ((40 * mm, 60 * mm),)
 SLIM = ((14 * mm, 60 * mm),)
 FACE = making.mill("30mm face mill", d=30 * mm, flute=8 * mm, out=50 * mm, holder=HOLDER, force=400 * N)
-END = making.mill("8mm end mill", d=8 * mm, flute=20 * mm, out=30 * mm, holder=HOLDER, force=300 * N)
+END = making.mill("8mm end mill", d=8 * mm, flute=20 * mm, out=30 * mm, holder=HOLDER, force=400 * N)
 DRILL = making.twist_drill("4.2mm drill", d=4.2 * mm, flute=30 * mm, out=40 * mm, holder=SLIM, force=200 * N)
 TAP = making.tap("M5 tap", d=5 * mm, flute=15 * mm, out=40 * mm, holder=SLIM, force=50 * N)
 CUTS = (toolpath.cut(FACE, speed=5000 * rpm, feed=1500 * mm / minute, down=1 * mm, over=20 * mm, flutes=4),
@@ -167,7 +167,9 @@ def test_a_metal_with_no_known_force(freecad):
         material = "steel"
 
     assert "give gcode_ok kc=" in checked(Steel)[FORCE].message
-    assert "30mm face mill 296N" in checked(Steel, kc=2500 * N / mm ** 2)[FORCE].message
+    # 25mm wide and 1mm deep, two teeth in it at once, 45 degrees each side of square: 700 x 0.075 x 1.41 along the cut, 1.12 with
+    # what pushes square to it
+    assert "30mm face mill 83N" in checked(Steel, kc=700 * N / mm ** 2)[FORCE].message
 
 
 def test_the_metal_a_project_says_is_the_parts(freecad):

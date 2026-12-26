@@ -39,9 +39,16 @@ def test_a_plunge_takes_a_round_hole():
 
 
 def test_the_heaviest_cut_is_the_metal_in_its_way():
-    h = run("G0 Y32\nG0 Z6\nG1 X120 F500\n").record.heaviest[1]  # 3mm of it on the block, 4mm deep
+    cuts = run("G0 Y32\nG0 Z6\nG1 X120 F500\n").record.heaviest[1].values()  # 3mm of it on the block, 4mm deep
+    h = max(cuts, key=lambda h: h.hard)
     assert (h.deep, h.wide) == (pytest.approx(4), pytest.approx(3, rel=0.1))
     assert (h.feed, h.rpm) == (500, 5000)
+
+
+def test_the_heaviest_cut_is_not_the_one_down_a_ramp():
+    """It takes more metal in each mm of its way, a tenth as fast."""
+    cuts = run("G0 Y32\nG0 Z6\nG1 X120 F2000\nG0 Y0 Z12\nG1 X20 F2000\nG1 X0 Z4 F20\n").record.heaviest[1].values()
+    assert max(cuts, key=lambda h: h.hard).feed == 2000
 
 
 @pytest.mark.parametrize("body, kind, deep", [

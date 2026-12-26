@@ -26,7 +26,7 @@ CHORD = 0.2  # x the tolerance: how far the marks' mesh may lie off a round face
 @dataclass
 class SetupFiles:
     """One setup's G-code: its `plan`, each file's text by name (`files`), what each was read as (`reads`) and what its moves met
-    (`record`); `minutes` it runs."""
+    (`record`); `minutes` it runs; its `cuts` and the `stock` they started on."""
 
     plan: object
     files: dict
@@ -35,6 +35,7 @@ class SetupFiles:
     minutes: float
     inputs: tuple
     cuts: list = field(repr=False, default_factory=list)
+    stock: object = field(repr=False, default=None)
 
 
 @dataclass
@@ -163,13 +164,14 @@ class GcodeRun:
         grid = stage.grid
         clamps = StockTops(grid.x0, grid.y0, grid.h, stage.fixed)
         swept = MillingRun(stock, clamps, loose)
+        raw = StockTops(stock.x0, stock.y0, stock.pitch, stock.top)
         tools = {n: self._cutter(c.tool.tool) for n, c in plan.numbers.items()}
         for read in reads.values():
             swept.run([replace(m, path=m.path + o) for m in read.moves], tools)
         self._mark(stage, swept.cuts)
         self.before.append((stage.turn, stock))
         return SetupFiles(plan, files, reads, swept.record, sum(r.minutes(self.machine.rapid) for r in reads.values()), inputs,
-                          swept.cuts)
+                          swept.cuts, raw)
 
     @staticmethod
     def _cutter(tool):
@@ -244,6 +246,21 @@ class GcodeRun:
     def _by_face(self, wrong) -> dict:
         at = np.flatnonzero(wrong)
         return {int(i): at[self.marks.on[at] == i] for i in np.unique(self.marks.on[at])}
+
+    def cut_at(self, which, inside, outside) -> tuple:
+        """`(kept, gone)` of the marks `which`: whether metal `inside` (mm) each is still there and `outside` (mm) it is gone, once
+        every setup is cut."""
+        p, n = self.marks.p[which], self.marks.n[which]
+        kept, gone = np.ones(len(p), bool), np.zeros(len(p), bool)
+        for s in self.setups:
+            for off, outer in ((-inside, True), (outside, False)):
+                q = (p + np.broadcast_to(off, len(p))[:, None] * n) @ s.plan.stage.turn.T
+                cut = cut_down_to(s.cuts, q[:, :2], outer) < q[:, 2]
+                if outer:
+                    kept &= ~cut
+                else:
+                    gone |= cut
+        return kept, gone
 
     def depth_of(self, bad, outside: bool) -> float:
         """How far (mm) past the tolerance the worst of the marks `bad` is out: metal `outside` the face still there, or gone

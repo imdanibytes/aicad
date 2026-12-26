@@ -28,7 +28,8 @@ what it stands on.
 
 What is checked, on the text of the files alone
   the G-code makes the part      points all over the part's faces: just outside each the metal is gone, just inside it is
-                                 still there, by within= (0.05mm)
+                                 still there, by within= (0.05mm). How far each mill bends, where it is the last to cut a wall,
+                                 comes off that: a lighter finishing pass (leave=, finish=) or a shorter tool bends less
   <setup>'s G-code runs clear    the control knows every word; no feed is 0, no cut has the spindle stopped, no corner may be
                                  rounded freely; no rapid move, shank or holder meets the part, the stock or a clamp; no
                                  cut is deeper than the flutes; the speeds and travel are the machine's
@@ -46,8 +47,10 @@ toolpath: the check fails and names it.
 
 How far to trust it
 - Nothing written by this kit has been cut on a real machine. Run each file in the air first.
-- The simulated cutter is round and stiff, at its nominal size. It does not bend (route_ok's gives= reads that), chatter,
-  heat up, wear or pack with chips. Drills' and taps' forces aren't read, nor is a thread's own shape.
+- The simulated cutter is round, at its nominal size. Its bend is read at about 1,500 spots or more on the walls, under the
+  most its teeth push, either way off its path unless the cut is too thin to pull it in. An earlier pass that bends
+  through the metal it is to leave isn't seen. Nor is the give of the part (route_ok's gives= reads it), the holder or the
+  machine, or chatter, heat, wear and packed chips. Drills' and taps' forces aren't read, nor is a thread's own shape.
 - After the first setup the stock is read on a lattice of a quarter of a millimetre or so, and a holder that would touch
   it by less than that isn't seen.
 - A point nearer than twice within= to a face's own edge isn't read; a face with no other is said to be unread.

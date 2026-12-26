@@ -72,12 +72,16 @@ class Met:
             self.deep, self.where, self.line = float(deep), tuple(map(float, where)), line
 
 
+BANDS = 20  # over a cutter's width: cuts as wide as each other to this are told apart by their depth and chip alone
+THINNER = 0.75  # a tooth's push goes with its chip's thickness to about this power (Kienzle, 1 - mc)
+
+
 @dataclass
 class Heaviest:
-    """The heaviest a tool cuts: `area` (mm²) of metal in its way square to its travel, `deep` and `wide` (mm), at `feed`
-    (mm/min) and `rpm`, on `line`."""
+    """The heaviest a tool cuts: `deep` and `wide` (mm) of metal in its way square to its travel, at `feed` (mm/min) and `rpm`, on
+    `line`; `hard`, what the cuts are told apart by."""
 
-    area: float = 0.0
+    hard: float = 0.0
     deep: float = 0.0
     wide: float = 0.0
     feed: float = 0.0
@@ -88,7 +92,7 @@ class Heaviest:
 @dataclass
 class SweepRecord:
     """What the moves met, by kind: `rapid`, `holder` (its shank or holder on the part or stock), `clamp`, `flute` (metal
-    above its cutting edges); the `heaviest` cut of each tool; the volume (mm³) `gone`."""
+    above its cutting edges); the `heaviest` cuts of each tool, one for each of `BANDS` widths; the volume (mm³) `gone`."""
 
     met: dict = field(default_factory=dict)
     heaviest: dict = field(default_factory=dict)
@@ -130,6 +134,13 @@ class StockTops:
         out = np.full(len(p), np.inf)
         out[on] = field_[j[on], i[on]]
         return out
+
+
+def end_over(tool, x, y, d) -> np.ndarray:
+    """How far over where its tip starts the end of `tool` goes over each point `(x, y)` from there, as it runs by `d`."""
+    if tool.ball:
+        return lowest_ball(x, y, d, tool.d / 2)
+    return np.min([lowest(x, y, d, r) + z for r, z in _end(tool, outer=False)], axis=0)
 
 
 def _end(tool, outer: bool) -> list:
@@ -194,7 +205,7 @@ class MillingRun:
     def __init__(self, stock: StockTops, clamps: StockTops | None, loose: float = 0.0):
         self.stock, self.clamps, self.loose = stock, clamps, loose
         self.record = SweepRecord()
-        self.cuts: list = []  # (tool, from, by): every cut's stretches
+        self.cuts: list = []  # (tool, from, by, (its number, feed, rpm)): every cut's stretches
 
     def run(self, moves, tools: dict) -> SweepRecord:
         """Every move, `tools` the `Cutter` of each number."""
@@ -221,7 +232,8 @@ class MillingRun:
         """What one tool does between two changes."""
         s = Stretches.of_moves(moves, tool.d / 4)
         cuts = np.array([not (m.rapid or m.taps) for m in moves])[s.of]
-        self.cuts.append((tool, s.a[cuts], s.d[cuts]))
+        pace = np.array([(m.tool, m.feed, m.rpm) for m in moves], float)[s.of[cuts]]
+        self.cuts.append((tool, s.a[cuts], s.d[cuts], pace))
         body = self._reaches(tool)
         size = int(math.ceil(1.25 * tool.d / self.stock.pitch)) + 2
         stock = self.stock.padded(size)
@@ -277,13 +289,7 @@ class MillingRun:
         px = (stock.x0 + cols * stock.pitch - s.a[:, 0])[:, None, None] + steps[None, None, :]
         py = (stock.y0 + rows * stock.pitch - s.a[:, 1])[:, None, None] + steps[None, :, None]
         by = tuple(s.d[:, k][:, None, None] for k in range(3))
-        out = np.full((len(s.a), size, size), np.inf)
-        if tool.ball:
-            out = lowest_ball(px, py, by, tool.d / 2)
-        else:
-            for r, z in _end(tool, outer=False):
-                np.minimum(out, lowest(px, py, by, r) + z, out=out)
-        return out + s.a[:, 2][:, None, None], rows, cols
+        return end_over(tool, px, py, by) + s.a[:, 2][:, None, None], rows, cols
 
     def _reaches(self, tool) -> list:
         """What of `tool` may hit what: `[(columns, kind, its radius, its height, how deep is let pass, highest)]`, `highest`
@@ -326,9 +332,12 @@ class _Weigh:
         self.move, self.far, self.volume, self.deep = None, 0.0, 0.0, 0.0
         if deep <= 0:
             return
-        area, best = volume / far, self.record.heaviest.setdefault(m.tool, Heaviest())
-        if area > best.area:
-            best.area, best.deep, best.wide = area, deep, min(area / deep, self.tool.d)
+        wide = min(volume / far / deep, self.tool.d)
+        best = self.record.heaviest.setdefault(m.tool, {}).setdefault(int(wide / self.tool.d * BANDS), Heaviest())
+        half = min(wide / self.tool.d, 0.5)
+        hard = deep * (m.feed / max(m.rpm, 1e-9) * math.sqrt(half * (1 - half))) ** THINNER
+        if hard > best.hard:
+            best.hard, best.deep, best.wide = hard, deep, wide
             best.feed, best.rpm, best.line = m.feed, m.rpm, m.line
 
 
@@ -340,7 +349,7 @@ def cut_down_to(cuts, xy, outer: bool) -> np.ndarray:
     if not len(xy):
         return out
     points = shapely.points(xy)
-    for tool, a, d in cuts:
+    for tool, a, d, _ in cuts:
         flat = (np.abs(d[:, 2]) < 1e-9) | (np.hypot(d[:, 0], d[:, 1]) < 1e-9)
         bottom = np.round(a[:, 2] + np.minimum(d[:, 2], 0.0), 6)
         if tool.kind == "mill" and tool.point > 0:
@@ -391,4 +400,4 @@ def _slanting(a, d, xy, r: float, z: float, out, end=lowest) -> None:
         np.minimum.at(out, at, end(xy[at, 0] - a_[k, 0], xy[at, 1] - a_[k, 1], tuple(d_[k].T), r) + a_[k, 2] + z)
 
 
-__all__ = ["Heaviest", "StockTops", "Met", "SweepRecord", "MillingRun", "cut_down_to", "lowest", "lowest_ball"]
+__all__ = ["Heaviest", "StockTops", "Met", "SweepRecord", "MillingRun", "cut_down_to", "end_over", "lowest", "lowest_ball"]

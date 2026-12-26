@@ -15,7 +15,7 @@ from aicad.kernel.common import find_node
 from aicad.kernel.export import BAD_ARGS_CODE, blocked, file_tail, out_root, write_file
 from aicad.kits.making.route import SawnBlock, ScrewedDown, Vise
 from aicad.kits.toolpath.gcode_ok import GcodeMakes
-from aicad.kits.toolpath.kernel.gcode_checks import forces, gcode_run_of, off_part, too_hard, unsafe
+from aicad.kits.toolpath.kernel.gcode_checks import bent_off, forces, gcode_run_of, off_part, too_hard, unsafe
 
 DIR = "gcode"
 SHEET = "SETUPS.md"
@@ -31,7 +31,7 @@ def wrong_with(run, decl) -> list:
     """All that `gcode_ok` would fail this G-code for."""
     names = [s.name for s in decl.route.setups]
     out = [w for w, _ in off_part(run)] + [f"{n}: {w}" for n in names for w in unsafe(run, n)]
-    return out or [f"{n}: {w}" for n in names for w in too_hard(forces(run, n, decl.kc))]
+    return out or [w for w, _ in bent_off(run, decl.kc)] + [f"{n}: {w}" for n in names for w in too_hard(forces(run, n, decl.kc))]
 
 
 def _held(stage, origin) -> str:
@@ -56,7 +56,7 @@ def setup_sheet(run, decl) -> str:
            f"G-code for {control.named}, written by FreeCAD and run by aicad in simulation only. **It has never cut metal.** "
            "Check each zero and tool length, and run every file in the air above the work first.", "",
            "Not checked: the machine's own limits and offsets, the clamps' real places, chatter, heat, chips, tool wear, and "
-           "how far the cutter bends (`making.route_ok` reads that).", ""]
+           "how far the part, the holder and the machine give under the cut.", ""]
     for s in run.setups:
         setup, plan = s.plan.stage.setup, s.plan
         out += [f"## {setup.name}: {setup.way} up", "", f"- Held {_held(s.plan.stage, plan.origin)}.",

@@ -7,17 +7,15 @@ import numpy as np
 
 from aicad.checks import FAIL, PASS
 from aicad.core.graph import ModelError
-from aicad.core.units import N, mm
 from aicad.kernel.common import find_node
 from aicad.kernel.measure.base import check_result
-from aicad.kits.cnc.cutting import CUT_MATERIALS, cutting_force
-from aicad.kits.cnc.tool_data import EndMillSpec
+from aicad.kits.cnc.cutting import CUT_MATERIALS
 from aicad.kits.making.kernel.route_checks import run_of
+from aicad.kits.toolpath.kernel.bending import RADIAL, bent, out_by, peak_of
 from aicad.kits.toolpath.kernel.gcode_run import GcodeRun
 from aicad.process import material_of
 
 SHOWN = 3  # faults a message tells apart
-RADIAL = 0.5  # x the force along the cut: the force square to it (0.3 to 0.5, typical)
 RUNS_INTO = {"rapid": "a rapid move runs {deep:.2f}mm into the metal",
              "holder": "the tool's shank or holder runs {deep:.2f}mm into the metal",
              "clamp": "the tool or its holder runs {deep:.2f}mm into a clamp",
@@ -67,6 +65,26 @@ def _by(run, bad, outside: bool, said: int) -> str:
     return f", over {deep / 2:.2g}mm deep" if deep >= 50 else f", {deep / 2:.2g} to {deep:.2g}mm deep"
 
 
+def bends(run: GcodeRun, kc) -> list:
+    """How far each mill bends at spots over the walls it makes (`bending.bent`), worked out once; [] with no cutting force known."""
+    memo = run.__dict__.setdefault("_bends", {})
+    if kc not in memo:
+        memo[kc] = bent(run, material(run), kc) if kc is not None or material(run) in CUT_MATERIALS else []
+    return memo[kc]
+
+
+def bent_off(run: GcodeRun, kc) -> list:
+    """`[(what is wrong, a point of it)]`: faces a mill's bend, with how far its path is off, puts out of tolerance."""
+    worst: dict = {}
+    for b in out_by(run, bends(run, kc)):
+        i = int(run.marks.on[b.mark])
+        if i not in worst or b.off > worst[i].off:
+            worst[i] = b
+    return [(f"{run.run.piece.name(i)} comes out more than {run.tol:g}mm off: the {b.cut.tool.name} bends {b.off:.3f}mm there under "
+             f"{b.push:.0f}N ({b.deep:.2g}mm deep, {b.wide:.2g}mm wide). A lighter finishing pass (leave=, finish=), or a "
+             f"stouter or shorter tool", run.marks.p[b.mark]) for i, b in sorted(worst.items(), key=lambda w: -w[1].off)]
+
+
 def unread(run: GcodeRun) -> list:
     """The faces the route cuts that are too narrow to put a mark on."""
     return [i for i in sorted(run.run.needed) if not (run.marks.on == i).any()]
@@ -106,15 +124,12 @@ def material(run: GcodeRun) -> str:
 def forces(run: GcodeRun, name: str, kc) -> list:
     """`[(ToolCut, the most it pushes (N), its Heaviest)]` of the setup's mills, each at its heaviest cut in the files."""
     s, out = _setup(run, name), []
-    for number, h in sorted(s.record.heaviest.items()):
+    for number, cuts in sorted(s.record.heaviest.items()):
         c = s.plan.numbers[number]
-        t = c.tool.tool
-        if t.kind != "mill" or h.deep <= 0:
-            continue
-        spec = EndMillSpec(t.name, t.d * mm, t.d * mm, t.flute * mm, t.out * mm, c.flutes)
-        got = cutting_force(material(run), spec, fz=h.feed / h.rpm / c.flutes * mm, ap=min(h.deep, t.flute) * mm,
-                            ae=min(h.wide, t.d) * mm, kc=None if kc is None else kc * N / mm ** 2)
-        out.append((c, float(got.peak.value) * math.hypot(1, RADIAL), h))
+        if c.tool.tool.kind == "mill":
+            peaks = [(peak_of(material(run), c, h.feed, h.rpm, h.deep, h.wide, kc), h) for h in cuts.values()]
+            peak, h = max(peaks, key=lambda got: got[0])
+            out.append((c, peak * math.hypot(1, RADIAL), h))
     return out
 
 
@@ -140,7 +155,7 @@ def _failed(node, decl, run, said: list, code: str, expected: str, at=None):
 
 def gcode_makes(node, decl, call):
     run = gcode_run_of(node, decl, call)
-    wrong = off_part(run)
+    wrong = off_part(run) or bent_off(run, decl.kc)
     if wrong:
         return _failed(node, decl, run, [w for w, _ in wrong], "gcode-off", f"every face within {decl.within:g}mm",
                        next((p for _, p in wrong if p is not None), None))
@@ -148,6 +163,9 @@ def gcode_makes(node, decl, call):
     files = sum(len(s.files) for s in run.setups)
     text = (f"{decl.label}: {files} file{'s' * (files > 1)}, {sum(s.minutes for s in run.setups):.0f} minutes of cutting, leave "
             f"every face within {decl.within:g}mm at {len(run.marks.p)} points ({SIMULATED})")
+    most = max(bends(run, decl.kc), key=lambda b: b.off, default=None)
+    text += (", no mill's bend read" if most is None else f", counting how far each mill bends (at most {most.off:.3f}mm, the "
+                                                          f"{most.cut.tool.name} under {most.push:.0f}N)")
     if narrow:
         text += f"; too narrow to read: {', '.join(narrow[:SHOWN])}" + (f" and {len(narrow) - SHOWN} more" if len(narrow) > SHOWN else "")
     return check_result(node, decl, PASS, text, warns="gcode-unread" if narrow else None, inputs=_inputs(run))

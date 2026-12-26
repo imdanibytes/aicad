@@ -21,8 +21,8 @@ How it is made (`ROUTE`), from a 72 x 72mm piece of 10mm plate:
 
 What is checked: that the route's tools reach (`making.route_ok`), then the G-code itself (`toolpath.gcode_ok`). FreeCAD writes it;
 aicad reads the file back line by line, cuts the plate with it in simulation, and compares what is left with the gear, to
-0.05mm: near enough for a lathe's change gear, not for a fast or a quiet one. How far the thin cutter bends isn't in that (a
-setup's `gives=` reads it). Nothing has been cut on a real machine.
+0.05mm: near enough for a lathe's change gear, not for a fast or a quiet one. How far the thin cutter bends counts in that;
+how far the gear itself gives doesn't. Nothing has been cut on a real machine.
 
 It needs FreeCAD (`aicad help toolpath`), and takes about three minutes:
 

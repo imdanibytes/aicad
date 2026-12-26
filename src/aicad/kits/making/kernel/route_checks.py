@@ -319,11 +319,16 @@ def model_of(run, k: int, inside, young: float) -> Bricks:
     return Bricks(*axes, full, young, POISSON, fixed)
 
 
-def _bend(t) -> float:
-    """How far the tool's tip gives (mm) under its own force: a rod held at the holder's face, its flutes and its neck."""
+def bend(t, force: float, up: float = 0.0) -> float:
+    """How far the tip of the route's tool `t` gives (mm) under a push of `force` (N) square to it, `up` mm above its tip: a rod
+    held at the holder's face, its flutes and its neck."""
     tool = t.tool
     flutes, neck = (math.pi * d ** 4 / 64 for d in (CORE * tool.d, tool.shank or tool.d))
-    return t.force / (3 * t.young) * (tool.flute ** 3 / flutes + (tool.out ** 3 - tool.flute ** 3) / neck)
+    far = max(tool.out - up, 0.0)  # from the holder to the push
+    past = max(far - (tool.out - tool.flute), 0.0)  # of that, along the flutes
+    sag = past ** 3 / (3 * flutes) + (far ** 3 - past ** 3) / (3 * neck)
+    lean = past ** 2 / (2 * flutes) + (far ** 2 - past ** 2) / (2 * neck)
+    return force / t.young * (sag + lean * up)
 
 
 def _apart(p, n: int) -> np.ndarray:
@@ -355,8 +360,8 @@ def gives(run, k: int, inside, young: float) -> list:
         # so one solve gives the worst way for the cut's force to point
         d = stage.turn @ model.pushed(model.around(p, PATCH * t.tool.d), n)
         u = t.force * float(math.hypot(d[0], d[1]) + LIFT * abs(d[2]))
-        bend = _bend(t) if abs(n @ stage.turn[2]) < 0.95 else 0.0  # a face square to the spindle: pushed along it
-        out.append((u + bend, u, bend, int(mine[i]), t))
+        tip = bend(t, t.force) if abs(n @ stage.turn[2]) < 0.95 else 0.0  # a face square to the spindle: pushed along it
+        out.append((u + tip, u, tip, int(mine[i]), t))
     return out
 
 
@@ -378,12 +383,12 @@ def run_stiff(node, decl, call):
     limit = stage.setup.gives
     if not rows:
         return check_result(node, decl, PASS, f"{decl.label}: no mill makes a face in this setup")
-    total, part, bend, i, t = max(rows, key=lambda r: r[0])
+    total, part, tip, i, t = max(rows, key=lambda r: r[0])
     text = (f"{decl.label}: {run.piece.name(int(run.pf[i]))} and the {t.tool.name} give {total:.3f}mm under its {t.force:g}N "
-            f"(the part {part:.3f}, the tool {bend:.3f})")
+            f"(the part {part:.3f}, the tool {tip:.3f})")
     ok = total <= limit
     if not ok:
         text += (f", over {limit:g}mm: " + ("hold the part nearer this face, leave more stock behind it until later, or "
-                                           "cut lighter" if part > bend else "a stouter or shorter tool, or a lighter cut"))
+                                           "cut lighter" if part > tip else "a stouter or shorter tool, or a lighter cut"))
     return check_result(node, decl, PASS if ok else FAIL, text, measured=f"{total:.3f}mm", expected=f"<= {limit:g}mm",
                    code=None if ok else "route-gives", location=None if ok else run.piece.node.to_world(tuple(run.p[i])))

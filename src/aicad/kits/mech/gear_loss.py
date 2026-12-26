@@ -64,7 +64,9 @@ GROUND_TEETH = Source("Britton, Elcoate, Alanou, Evans and Snidle, Effect of Sur
                       "gears in a gas turbine oil: superfinishing ground teeth from about 0.4 to 0.05um Ra took "
                       "typically 30% off their friction", "standard", url="https://doi.org/10.1115/1.555367",
                       note="only its abstract read, 2026-12-26. NASA TM-83716's discs were polished to 0.05um, so its "
-                           "friction is over 0.7 for ground teeth; superfinished gears lose that much less")
+                           "friction is over 0.7 for ground teeth; superfinished gears lose that much less. Looked for after "
+                           "polished discs read 18 to 38% under NASA's OH-58 gearbox (NTRS 19880005842), so that "
+                           "gearbox is no independent support for it")
 POLISHED = 0.7  # GROUND_TEETH's
 ESTER_MIDDLE = 47.0  # C, the middle of NASA_ESTER's tests
 SCHAEFFLER = Source("Schaeffler medias, Friction and increases in temperature",

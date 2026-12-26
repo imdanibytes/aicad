@@ -14,7 +14,7 @@ import aicad
 from aicad import reference
 from aicad.cli import main
 from aicad.core.graph import Feature
-from aicad.kits import grown, mould, sheet
+from aicad.kits import grown, mould, resin, sheet
 
 FEATURES_GUIDE = Path(__file__).parent.parent / "docs" / "guide" / "features.md"
 
@@ -110,7 +110,7 @@ def test_help_features_lists_the_m2b_features(capsys):
                                   aicad.Chamfer, aicad.Shell, aicad.Split, aicad.Draft, aicad.Wrap, aicad.WrenchFlats,
                                   aicad.StepFile, aicad.Surface, aicad.Offset, aicad.Trim, aicad.Thicken,
                                   aicad.Knit, aicad.Combine)
-    assert reference.kit_features() == (("grown.Grow", grown.Grow), ("mould.Rib", mould.Rib), *((f"sheet.{c.__name__}", c) for c in (
+    assert reference.kit_features() == (("grown.Grow", grown.Grow), ("mould.Rib", mould.Rib), ("resin.PryNotch", resin.PryNotch), *((f"sheet.{c.__name__}", c) for c in (
         sheet.Flange, sheet.Louvres, sheet.Corner, sheet.Hem, sheet.Jog, sheet.Embosses, sheet.ExtrudedHoles,
         sheet.Perforation)))
     extrude = _block(text, "Extrude(")

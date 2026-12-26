@@ -26,6 +26,9 @@ Controls: "linuxcnc" (one file a setup, tool changes in it) and "grbl" (one file
 Each file's zero is said at its head: the part's front left corner, or its middle with zero={"op20": "centre"}, and Z0
 what it stands on.
 
+FreeCAD writes a curve as thousands of tiny steps. aicad joins them into longer lines and arcs, within= / 5 off them at most,
+before it checks anything: a file a quarter to two thirds as long, which a small control can keep up with.
+
 What is checked, on the text of the files alone
   the G-code makes the part      points all over the part's faces: just outside each the metal is gone, just inside it is
                                  still there, by within= (0.05mm). How far each mill bends, where it is the last to cut a wall,

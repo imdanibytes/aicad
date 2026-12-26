@@ -15,10 +15,12 @@ from aicad.kits.toolpath.freecad_ask import ask_freecad
 from aicad.kits.toolpath.gcode_reader import CONTROLS, GcodeFile, read_gcode
 from aicad.kits.toolpath.kernel.setup_plan import CONE, cam_tool, faces_finely, facing, plan_setup
 from aicad.kits.toolpath.kernel.cutting_run import StockTops, SweepRecord, MillingRun, cut_down_to
+from aicad.kits.toolpath.shorter import shortened
 
 CUBES = 24_000_000  # of the stock's lattice, at most
 SPOTS = 0.4  # mm: between the marks on a face
 MOST = 400_000  # marks on a part, at most
+JOINED = 0.2  # x the tolerance: how far off FreeCAD's own steps the ones joined of them may lie
 BLEND = 0.01  # mm: how far the control may round a corner
 CHORD = 0.2  # x the tolerance: how far the marks' mesh may lie off a round face
 
@@ -156,7 +158,7 @@ class GcodeRun:
             tools = [cam_tool(n, c) for n, c in plan.numbers.items()]
             answer = ask_freecad(plan.programs, tools, plan.stock, plan.safe, self.machine.control, BLEND)
             files, inputs = answer.value, answer.inputs
-        files = {name: self._headed(plan, name, text) for name, text in files.items()}
+        files = {name: self._headed(plan, name, shortened(text, JOINED * self.tol)) for name, text in files.items()}
         reads = {name: read_gcode(text, self.control, tool=None if self.control.changes else self._only(plan, name), blend=BLEND)
                  for name, text in files.items()}
         stock, loose = self._stock(stage)
@@ -183,7 +185,7 @@ class GcodeRun:
     def _headed(self, plan, name: str, text: str) -> str:
         """The file with its setup, its zero and its tools at its head, in comments."""
         used = {op.tool for p in plan.programs if p.name == name for op in p.operations}
-        said = [f"{plan.stage.setup.name} of {self.run.piece.node.part.path}, written by FreeCAD, for {self.control.named}",
+        said = [f"{plan.stage.setup.name} of {self.run.piece.node.part.path}, written by FreeCAD, its short steps joined by aicad, for {self.control.named}",
                 plan.zero, *(f"T{n}: {plan.numbers[n].tool.name}, {plan.numbers[n].tool.tool.out:g}mm out of its holder"
                              for n in sorted(used)),
                 "checked by simulation only: run it in air first"]

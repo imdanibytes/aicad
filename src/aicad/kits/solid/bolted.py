@@ -91,12 +91,21 @@ def _boxes_meet(a: np.ndarray, b: np.ndarray) -> bool:
     return bool((a.min(axis=0) - REACH <= b.max(axis=0)).all() and (b.min(axis=0) - REACH <= a.max(axis=0)).all())
 
 
+def fast(mesh, held: tuple, stops: tuple = ()) -> np.ndarray:
+    """The freedoms (n, 3) that the faces `held` (each `(body, face)`) and `stops` (each `(body, face, which of x, y and z)`)
+    take away."""
+    out = np.zeros((len(mesh.points), 3), bool)
+    for body, face, ways in (*((*on, (True, True, True)) for on in held), *stops):
+        out[np.unique(mesh.tris[mesh.on(body, (face,))])] |= np.array(ways)
+    return out
+
+
 def joined(mesh, bodies: list, bolted: list, mu: float = FRICTION, held: tuple = (),
-           as_one: Mapping = MappingProxyType({})) -> BoltedJoint:
-    """The model of `bodies` (`kernel.joint.SolidBody`s, in the mesh's order), its faces `held` (each `(body, face)`) fast:
-    every two that touch meet with friction `mu`, but a screw in its thread and the pairs `as_one`, which are one (a frozenset of two
-    bodies' numbers -> the `PressRing`s in which they are; none: wherever they touch; None: nowhere, and they pass each other
-    freely)."""
+           as_one: Mapping = MappingProxyType({}), stops: tuple = ()) -> BoltedJoint:
+    """The model of `bodies` (`kernel.joint.SolidBody`s, in the mesh's order), its faces `held` and `stops` as `fast` takes
+    them: every two that touch meet with friction `mu`, but a screw in its thread and the pairs `as_one`, which are one (a
+    frozenset of two bodies' numbers -> the `PressRing`s in which they are; none: wherever they touch; None: nowhere, and
+    they pass each other freely)."""
     n = len(bodies)
     elastic = per_tet(mesh, [el.isotropic(b.e, b.nu) for b in bodies])
     density = per_tet(mesh, [b.density for b in bodies])
@@ -126,15 +135,12 @@ def joined(mesh, bodies: list, bolted: list, mu: float = FRICTION, held: tuple =
     if alone:
         raise NotSolved(f"{', '.join(bodies[i].name for i in sorted(alone))} touches none of the parts it is said to be one "
                         f"with, as drawn, or no screw through both presses them together")
-    fast = np.zeros((len(mesh.points), 3), bool)
-    for body, face in held:
-        fast[mesh.tris[mesh.on(body, (face,))]] = True
     clamps = [at.get(frozenset((s.screw, s.through))) for s in bolted]
     for s, clamp in zip(bolted, clamps):
         if clamp is None or frozenset((s.screw, s.into)) not in at:
             raise NotSolved(f"{bodies[s.screw].name} does not bear on {bodies[s.through].name}, or is not in "
                             f"{bodies[s.into].name}'s thread, as drawn")
-    return BoltedJoint(SolidModel(mesh, elastic, density, fast, contacts), clamps,
+    return BoltedJoint(SolidModel(mesh, elastic, density, fast(mesh, held, stops), contacts), clamps,
                        [_shank(mesh, s, clamp) for s, clamp in zip(bolted, clamps)], tuple(at[frozenset((s.screw, s.into))] for s in bolted))
 
 
@@ -172,8 +178,11 @@ def loaded(joint: BoltedJoint, loads: list, start: SolidState | None = None, str
     force = sum((load.forces(model.mesh, model.density) for load in loads), np.zeros_like(model.mesh.points))
     if not model.held.any():
         force, _ = model.balance(force)
+    elif model.pushed_loose(force):
+        raise NotSolved("the loads push the parts a way that nothing holds them: mirrors= stop a face leaving its plane, slides= stop "
+                        "it moving along itself, and held= stops both")
     parts = [g for g in (None if start is None else start.given, strain) if g is not None]
     return model.settle(force, sum(parts) if parts else None, start)
 
 
-__all__ = ["BoltedJoint", "PressRing", "joined", "loaded", "tighten"]
+__all__ = ["BoltedJoint", "PressRing", "fast", "joined", "loaded", "tighten"]

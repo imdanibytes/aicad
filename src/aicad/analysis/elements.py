@@ -22,11 +22,13 @@ class NotSolved(RuntimeError):
 
 @dataclass(frozen=True)
 class Sizing:
-    """How fine a mesh one reader of it needs. `size` (mm) the largest element, or `walls` the same in the body's mean
-    wall thicknesses; `grading` how fast they grow (0 to 1); `curvature` elements a curve's radius; `per_edge` the least
-    elements along an edge; `near` elements across a narrow place (0: not asked); `points` `(x, y, z, size)` where it
-    is to be finer; `drawn` meshed from its drawn skin at once (`mesher._by_its_skin`): far fewer elements on a body
-    full of small faces, for how it moves and not for its stress at them."""
+    """How fine a mesh one reader of it needs. `size` (mm) the largest element, or `walls` the same in the body's mean wall
+    thicknesses; `grading` how fast they grow (0 to 1); `curvature` elements a curve's radius; `per_edge` the least elements
+    along an edge; `near` elements across a narrow place (0: not asked); `points` `(x, y, z, size)` where it is to be finer;
+    `gridded` the largest block, in mean wall thicknesses, of a regular grid, in place of all the rest, for a body too thin
+    and wide to mesh freely whose faces allow one (`gridded.gridded`; 0: not asked); `drawn` meshed from its drawn skin at
+    once (`mesher._by_its_skin`): far fewer elements on a body full of small faces, for how it moves and not for its stress
+    at them."""
 
     size: float = np.inf
     walls: float = np.inf
@@ -35,6 +37,7 @@ class Sizing:
     per_edge: float = 1.0
     near: float = 0.0
     points: tuple = ()
+    gridded: float = 0.0
     drawn: bool = False
 
     def on(self, wall: float) -> "Sizing":
@@ -43,7 +46,8 @@ class Sizing:
 
     def finer(self, points: tuple = (), share: float = 1.0) -> "Sizing":
         """The same, finer at `points` too, its largest element `share` of this one's."""
-        return replace(self, size=self.size * share, walls=self.walls * share, points=(*self.points, *points))
+        return replace(self, size=self.size * share, walls=self.walls * share, points=(*self.points, *points),
+                       gridded=self.gridded * share)
 
 
 def finest(asked) -> Sizing:
@@ -52,7 +56,8 @@ def finest(asked) -> Sizing:
     return Sizing(size=min(a.size for a in asked), walls=min(a.walls for a in asked),
                   grading=min(a.grading for a in asked), curvature=max(a.curvature for a in asked),
                   per_edge=max(a.per_edge for a in asked), near=max(a.near for a in asked),
-                  points=tuple(dict.fromkeys(p for a in asked for p in a.points)), drawn=all(a.drawn for a in asked))
+                  points=tuple(dict.fromkeys(p for a in asked for p in a.points)),
+                  gridded=min(a.gridded for a in asked), drawn=all(a.drawn for a in asked))
 
 
 @dataclass(eq=False)

@@ -1,7 +1,7 @@
 """One body, or several that meet, loaded and settled: `SolidModel` is what is loaded (a mesh, each tet's material, what
 holds it, where its bodies meet), `SolidModel.settle` the movements and stresses under node forces and given strains, taken
-in steps so a bolt tightened first keeps its clamp when the load comes. `SolidModel.modes` and `SolidModel.buckling` start from a
-settled state. Arrays in, arrays out: nothing here knows of a design."""
+in steps so a bolt tightened first keeps its clamp when the load comes. `SolidModel.modes` and `SolidModel.buckling` start
+from a settled state. Arrays in, arrays out: nothing here knows of a design."""
 from dataclasses import dataclass, field
 from functools import cached_property, wraps
 
@@ -9,13 +9,15 @@ import numpy as np
 from threadpoolctl import threadpool_limits
 
 from aicad.analysis import elements as el
-from aicad.kits.solid.solving import NotSolved, System
+from aicad.kits.solid.factored import CutOrder
+from aicad.kits.solid.solving import FAR, NotSolved, System, unheld
 
 STEPS = 40  # Newton steps of one settling
 ROUNDS = 12  # corrections of the joints' push
 TRACE, TRACE_LEFT = 1e-3, 1e-7  # the share of a joint's springs an open point keeps, at the first step and at last
 ROUGH = 1e-3  # a step of a joint's settling is solved to this: the next starts from where it truly is
 BALANCED = 1e-5  # the share of the load left unbalanced
+SAME = 1e-3  # two buckling loads this near each other are one: as near as one is solved
 OVERLAP = 0.01  # the joints' overlap left, of the largest movement
 
 
@@ -44,13 +46,15 @@ class SolidState:
 @dataclass(eq=False)
 class SolidModel:
     """`mesh`; each tet's `elastic` matrix (m, 6, 6) in MPa and `density` (m,) in tonne/mm³; the freedoms `held`
-    (n, 3), bool; the `contacts` of its bodies (`joints.ContactPair`), which keep their push between settlings."""
+    (n, 3), bool; the `contacts` of its bodies (`joints.ContactPair`), which keep their push between settlings;
+    `direct`: its matrices are factored whole where that fits in memory (`factored`), as thin walls need."""
 
     mesh: el.TetMesh
     elastic: np.ndarray
     density: np.ndarray
     held: np.ndarray
     contacts: list = field(default_factory=list)
+    direct: bool = False
 
     @cached_property
     def k(self):
@@ -65,8 +69,9 @@ class SolidModel:
         """The system with no contacts in it: one for every load put on the model."""
         return self._system(self.k)
 
-    def _system(self, k) -> System:
-        return System(k, self.held.ravel(), self.near, self.mesh.corners)
+    def _system(self, k, held: np.ndarray | None = None, plan: CutOrder | None = None) -> System:
+        plan = CutOrder(self.mesh.points, k.tobsr((3, 3)).sorted_indices()) if self.direct and plan is None else plan
+        return System(k, (self.held if held is None else held).ravel(), self.near, self.mesh.corners, plan=plan)
 
     def stress_of(self, strain: np.ndarray) -> np.ndarray:
         return np.einsum("mij,mqj->mqi", self.elastic, strain, optimize=True)
@@ -138,11 +143,38 @@ class SolidModel:
     def buckling(self, state: SolidState, before: SolidState | None = None, count: int = 1) -> tuple:
         """How many times the load that took `before` (nothing, when None) to `state` the model carries before it
         buckles (linear buckling: small movements, no yielding), and the shapes."""
+        k, kg = self._loading(state, before)
+        return self._system(k).buckling(kg, count)
+
+    def _loading(self, state, before) -> tuple:
+        """The stiffness as the model stands in `before`, and what the load on to `state` takes off it."""
         k, load = self._joined(state.u.ravel()), state.stress
         if before is not None:
             load = load - before.stress
             k = k + el.stress_stiffness(self.mesh, before.stress)
-        return self._system(k).buckling(el.stress_stiffness(self.mesh, load), count)
+        return k, el.stress_stiffness(self.mesh, load)
+
+    @one_thread
+    def first_to_buckle(self, state: SolidState, before: SolidState | None, ways: list) -> tuple:
+        """The lowest of `buckling` with each of `ways`, freedoms (n, 3) held as it buckles: `(factor, shape (n, 3), its
+        number)`. One solved tells the most the rest may be, and a factor made at that load shows whether they are under
+        it."""
+        k, kg = self._loading(state, before)
+        best, plan = None, None
+        for i, held in enumerate(ways):
+            system = self._system(k, held, plan)
+            plan = system.plan
+            if best is not None and system.stands(kg, min(best[0], FAR) * (1 - SAME)):
+                continue
+            [factor], shapes = system.buckling(kg)
+            if best is None or factor < best[0]:
+                best = float(factor), shapes[:, 0].reshape(-1, 3), i
+        return best
+
+    def pushed_loose(self, force: np.ndarray) -> bool:
+        """Whether `force` (n, 3) pushes the model a way that nothing holds it."""
+        loose = unheld(self.near, self.held.ravel())
+        return loose is not None and np.linalg.norm(loose.T @ force.ravel()) > BALANCED * np.linalg.norm(force)
 
     def balance(self, force: np.ndarray) -> tuple:
         """`(force, acceleration)`: `force` with the inertia of a body held by nothing taken off (inertia relief), so

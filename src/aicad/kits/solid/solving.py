@@ -1,10 +1,12 @@
-"""The linear systems of a stress analysis: conjugate gradients under an algebraic multigrid preconditioner (PyAMG,
-smoothed aggregation on the six rigid movements), and the eigenproblems of vibration and buckling (scipy's LOBPCG with
-the same preconditioner). A body held by nothing has a singular matrix with the rigid movements for its null space: the
-solve is kept off them, which is inertia relief once the loads balance.
+"""The linear systems of a stress analysis: conjugate gradients under an algebraic multigrid preconditioner (PyAMG, smoothed
+aggregation on the six rigid movements), and the eigenproblems of vibration and buckling (scipy's LOBPCG with the same
+preconditioner). Asked to be `direct`, the matrix is factored whole (`factored`) and takes the multigrid's place, where the
+factor fits in memory. A body held by nothing has a singular matrix with the rigid movements for its null space: the solve
+is kept off them, which is inertia relief once the loads balance.
 
 A solve that does not reach its tolerance raises `NotSolved`: its answer is never read as a result."""
 import warnings
+from functools import cached_property
 
 import numpy as np
 import scipy.sparse as sp
@@ -12,10 +14,13 @@ from scipy.linalg import cho_factor, cho_solve
 from scipy.sparse.linalg import LinearOperator, eigsh, lobpcg
 
 from aicad.analysis.elements import NotSolved
+from aicad.kits.solid.factored import Factored, NotStiff, CutOrder
 
 TOL = 1e-8
 MOST = 1500  # iterations
 FAR = 1000.0  # times the load: a buckling further off is none
+MEMORY = 6e9  # bytes: a larger factor is not made
+TRACE = 1e-9  # of the mean stiffness: it holds a body nothing holds, so that its matrix can be factored
 BALANCED = 1e-2  # a mode's imbalance: its eigenvalue is out by some ten times the square of this
 
 
@@ -105,11 +110,20 @@ def _diagonal_blocks(k) -> np.ndarray:
     return out
 
 
+def unheld(near: np.ndarray, held: np.ndarray) -> np.ndarray | None:
+    """The rigid movements of `near` (3n, 6) that the freedoms `held` (3n,) do not stop, at right angles (3n, c), or None."""
+    _, size, ways = np.linalg.svd(np.linalg.qr(near[held], mode="r"))  # of six columns, however many rows are held
+    still = ways[int((size > 1e-9 * max(size.max(initial=0.0), 1e-300)).sum()):]
+    return np.linalg.qr(near @ still.T)[0] if len(still) else None
+
+
 class System:
     """A matrix `k` (3n by 3n) with some of its freedoms `held` (a bool mask, (3n,)), ready to solve: `solve(f)`,
-    `modes(m, count)`, `buckling(kg, count)`. `near`: the rigid movements (3n, 6); `corners`: the mesh's."""
+    `modes(m, count)`, `buckling(kg, count)`. `near`: the rigid movements (3n, 6); `corners`: the mesh's;
+    `plan`: the order it is to be factored whole in."""
 
-    def __init__(self, k, held: np.ndarray, near: np.ndarray, corners: tuple, tol: float = TOL):
+    def __init__(self, k, held: np.ndarray, near: np.ndarray, corners: tuple, tol: float = TOL,
+                 plan: CutOrder | None = None):
         self.free = ~held
         self.size = len(held)
         k = k.tobsr((3, 3))
@@ -117,13 +131,25 @@ class System:
         d = sp.diags_array(self.free.astype(float))
         self.k = (d @ k @ d + sp.diags_array(np.where(held, k.diagonal(), 0.0))).tobsr((3, 3)) if held.any() else k
         self.k.sort_indices()
-        # the rigid movements nothing held stops (all six of a body held by nothing): the solve is kept off them
-        _, size, ways = np.linalg.svd(np.linalg.qr(near[held], mode="r"))  # of six columns, however many rows are held
-        still = ways[int((size > 1e-9 * max(size.max(initial=0.0), 1e-300)).sum()):]
-        self.null = np.linalg.qr(near @ still.T)[0] if len(still) else None
-        self.precondition = _TwoGrids(self.k, near, corners, self.free)
+        self.null = unheld(near, held)  # all six of a body held by nothing: the solve is kept off them
+        self.plan = plan if plan is not None and plan.memory < MEMORY else None
+        self.near, self.corners = near, corners
         self.tol = tol
         self.iterations = 0
+
+    @cached_property
+    def stiff(self):
+        """`k` with a trace of stiffness that holds a body held by nothing; the solve is kept off what that gives."""
+        if self.null is None:
+            return self.k
+        return (self.k + TRACE * self.k.diagonal().mean() * sp.eye_array(self.size)).tobsr((3, 3))
+
+    @cached_property
+    def precondition(self):
+        """What a solve starts each step from: the whole factor, or the multigrid."""
+        if self.plan is not None:
+            return Factored(self.plan, self.stiff)
+        return _TwoGrids(self.k, self.near, self.corners, self.free)
 
     def _clear(self, v):
         """`v` with no part along the rigid movements of a body held by nothing."""
@@ -201,6 +227,20 @@ class System:
                                          self._each(lambda v: self.k @ v + stiff * (self.null @ (self.null.T @ v))),
                                          count, largest=True, least=1 / FAR)
         return np.array([1 / v if v > 1 / FAR else np.inf for v in values]), shapes
+
+    def stands(self, kg, load: float) -> bool | None:
+        """Whether nothing buckles at `load` times the load of `kg` or under it, read from one factor (None: this one
+        is not `direct`, and only `buckling` tells)."""
+        if self.plan is None:
+            return None
+        d = sp.diags_array(self.free.astype(float))
+        k = (self.stiff + load * (d @ kg @ d)).tobsr((3, 3))
+        k.sort_indices()
+        try:
+            Factored(self.plan, k)
+        except NotStiff:
+            return False
+        return True
 
 
 def _small_held(m, free):

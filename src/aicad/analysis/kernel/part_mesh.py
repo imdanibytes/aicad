@@ -164,7 +164,13 @@ class PartMesh:
     def finer(self, points: tuple = (), share: float = 1.0) -> "PartMesh":
         """The same body, finer at `points` `(x, y, z, size)` too, in the part's own axes, its largest element `share` of
         this mesh's; the same one each time."""
-        sizing = self.sizing.finer(points, share)
+        return self._sized(self.sizing.finer(points, share))
+
+    def on_a_grid(self, gridded: float) -> "PartMesh":
+        """The same body on a regular grid where its faces allow one (`Sizing.gridded`); its own, for 0."""
+        return self._sized(replace(self.sizing, gridded=gridded))
+
+    def _sized(self, sizing: Sizing) -> "PartMesh":
         if sizing == self.sizing:
             return self
         return self._kept.setdefault(sizing, PartMesh(self.drawn, sizing, self.placement, self._kept))

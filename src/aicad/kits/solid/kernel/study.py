@@ -65,7 +65,7 @@ def _heat(mesh, bodies, rises) -> np.ndarray | None:
 def _solved(ask, points) -> Study:
     bodies, bolted = ask["bodies"], ask["bolted"]
     mesh = side_by_side(in_parallel([partial(b.meshed, tuple(p)) for b, p in zip(bodies, points)]))
-    joint = joined(mesh, bodies, bolted, ask["mu"], ask["held"], ask["as_one"])
+    joint = joined(mesh, bodies, bolted, ask["mu"], ask["held"], ask["as_one"], ask["stops"])
     apart = unread(mesh, bodies, joint, ask["held"])
     start = tighten(joint, bodies, bolted, ask["pulls"]) if bolted else None
     out = Study(bodies, mesh, joint, {}, {}, {}, {})
@@ -104,12 +104,14 @@ def matters(body, name: str, value: float, margin: float) -> bool:
 
 @one_thread
 def study(bodies: list, bolted: list, pulls: list, cases: list, *, mu: float = FRICTION, held: tuple = (),
-          as_one: Mapping = MappingProxyType({}), margin: float = 1.0) -> Study:
-    """`bodies` and `bolted` (`kernel.joint.read_bodies`), each screw tightened to its `pulls` (N), in each of `cases`,
-    the faces `held` (each `(body, face)`) fast and the pairs `as_one` one (`joined`): on finer and finer meshes until every body's peak that could come
-    near its limit less `margin` (`matters`) stands still, `MESHES` of them at most."""
+          as_one: Mapping = MappingProxyType({}), margin: float = 1.0, stops: tuple = ()) -> Study:
+    """`bodies` and `bolted` (`kernel.joint.read_bodies`), each screw tightened to its `pulls` (N), in each of `cases`, the
+    faces `held` (each `(body, face)`) fast, those of `stops` in part and the pairs `as_one` one (`joined`): on finer and
+    finer meshes until every body's peak that could come near its limit less `margin` (`matters`) stands still, `MESHES` of
+    them at most."""
     screws = {b.screw for b in bolted}
-    ask = {"bodies": bodies, "bolted": bolted, "pulls": pulls, "cases": cases, "mu": mu, "held": held, "as_one": as_one}
+    ask = {"bodies": bodies, "bolted": bolted, "pulls": pulls, "cases": cases, "mu": mu, "held": held, "as_one": as_one,
+           "stops": stops}
     points, was = [()] * len(bodies), None
     for _ in range(MESHES):
         now = _solved(ask, points)

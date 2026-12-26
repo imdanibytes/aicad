@@ -41,11 +41,11 @@ POISSON = 0.3  # where a material gives none: a metal's, 0.27 to 0.34
 @dataclass(eq=False)
 class SolidBody:
     """One body: `name`, `shape` (one solid, in the holding assembly's frame), `e` and `limit` (its yield) in MPa, `nu`,
-    `expansion` (1/K, or None), `density` in tonne/mm³, `faces` each face's name by number, `corners` its sharp
-    inside corners `(points (k, 3), (face, face))`, `wall` its mean thickness (mm); `assumed` what was not given;
-    `endurance` and `ultimate` (MPa, or None) what its stress may swing by without end, and its strength;
-    `made` its part's mesh (`PartMesh`; None: a body that is no part's own) and `into` the `(turn, shift)` from that
-    part's axes to this frame; `fine` points `(x, y, z, size)` round which every mesh of it is as fine as `size` times its `share`."""
+    `expansion` (1/K, or None), `density` in tonne/mm³, `faces` each face's name by number, `corners` its sharp inside
+    corners `(points (k, 3), (face, face))`, `wall` its mean thickness (mm); `assumed` what was not given; `endurance` and
+    `ultimate` (MPa, or None) what its stress may swing by without end, and its strength; `made` its part's mesh
+    (`PartMesh`; None: a body that is no part's own) and `into` the `(turn, shift)` from that part's axes to this frame;
+    `fine` points `(x, y, z, size)` round which every mesh of it is as fine as `size` times its `share`."""
 
     name: str
     shape: object
@@ -65,15 +65,16 @@ class SolidBody:
     into: tuple = ()
     fine: tuple = ()
 
-    def meshed(self, points: tuple = (), share: float = 1.0) -> TetMesh:
-        """Its mesh in the frame of `shape`, finer at `points`, its elements at most `share` of the first mesh's: the part's own (`made`), put there by `into`, or, of a
-        body no part is (a screw cut where its thread sits), one of its own."""
+    def meshed(self, points: tuple = (), share: float = 1.0, gridded: float = 0.0) -> TetMesh:
+        """Its mesh in the frame of `shape`, finer at `points`, its elements at most `share` of the first mesh's: the part's
+        own (`made`), put there by `into`, or, of a body no part is (a screw cut where its thread sits), one of its own.
+        `gridded`: on a regular grid where its faces allow one (`Sizing.gridded`)."""
         points = (*points, *((*p[:3], p[3] * share) for p in self.fine))
         if self.made is None:
-            return one_body(self.shape, FIRST.finer(points, share))
+            return one_body(self.shape, replace(FIRST, gridded=gridded).finer(points, share))
         turn, shift = self.into
         own = tuple((*map(float, (np.array(p[:3]) - shift) @ turn), p[3]) for p in points)
-        got = self.made.finer(own, share).el
+        got = self.made.on_a_grid(gridded).finer(own, share).el
         return replace(got, points=got.points @ turn.T + shift)
 
 

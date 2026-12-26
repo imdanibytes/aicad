@@ -324,12 +324,13 @@ def test_a_part_rings_with_the_weight_it_says_it_has():
     ([100.0, 99.0], 2, (100.0, 99.0)),  # two in a row agree: no finer mesh is solved (#345)
     ([120.0, 104.0, 100.0, 99.5], 4, (100.0, 99.5)),
     ([MeshRefused("too coarse"), 100.0, 99.0], 3, (100.0, 99.0)),
+    ([100.0, 90.0, MeshRefused("too fine")], 3, (100.0, 90.0)),
     ([100.0, 90.0, 80.0, 70.0], 4, (80.0, 70.0))])  # never settled: the band says so
 def test_a_first_mode_is_solved_on_finer_meshes_until_two_agree(monkeypatch, figures, solved, read):
     left, gripped = iter(figures), []
 
-    def on_a_mesh(*_, ends):
-        got = next(left)
+    def on_a_mesh(*_, before):
+        got, ends = next(left), before is None
         gripped.append((got, ends))
         if isinstance(got, Exception):
             raise got
@@ -339,7 +340,7 @@ def test_a_first_mode_is_solved_on_finer_meshes_until_two_agree(monkeypatch, fig
     decl = object.__new__(SolidModes)
     object.__setattr__(decl, "name", "rings")
     asked = SimpleNamespace(bolted=(), bodies=(), held=())
-    (((coarse, fine, reach, _),), _), _ = steady_solved._figures(SimpleNamespace(part=SimpleNamespace(path="rig")), decl, asked, None, [])
+    (((coarse, fine, _, reach, *_),), *_), _ = steady_solved._figures(SimpleNamespace(part=SimpleNamespace(path="rig")), decl, asked, None, [])
     assert (coarse, fine) == read and len(list(left)) == len(figures) - solved
     # how far its bolts' grip moves it is asked until a mesh has solved, and no more
     assert reach == (0.5, 2.0) and [got for got, ends in gripped if ends and not isinstance(got, Exception)] == \

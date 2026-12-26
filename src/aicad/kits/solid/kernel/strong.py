@@ -27,8 +27,8 @@ def read(node, decl, profile) -> dict:
     if decl.surface is not None:
         screws = {s.screw for s in asked.bolted}
         bodies = [b if i in screws else _finished(b, decl.surface) for i, b in enumerate(bodies)]
-    return {"bodies": bodies, "bolted": asked.bolted, "held": asked.held, "pulls": asked.pulls, "as_one": asked.as_one,
-            "running": cases_of(asked.reader, sims_of(node.part))}
+    return {"bodies": bodies, "bolted": asked.bolted, "held": asked.held, "stops": asked.stops(), "pulls": asked.pulls,
+            "as_one": asked.as_one, "running": cases_of(asked.reader, sims_of(node.part))}
 
 
 def _finished(body, surface: str):
@@ -44,7 +44,7 @@ def _finished(body, surface: str):
 def solved(node, decl, profile) -> tuple:
     ask = read(node, decl, profile)
     return ask, study(ask["bodies"], ask["bolted"], ask["pulls"], ask["running"].cases, mu=decl.friction, as_one=ask["as_one"],
-                      held=ask["held"], margin=decl.margin)
+                      held=ask["held"], stops=ask["stops"], margin=decl.margin)
 
 
 def measure_strong(node, decl, call):

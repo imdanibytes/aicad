@@ -29,10 +29,12 @@ _KERNEL = "aicad.kits.solid.kernel.steady_solved"
 
 
 class _Figure:
-    """The plugin of both: the one facet it `writes` of the assembly at `scope`, from the view `figures` (its kernel's:
-    each figure on the last two meshes, how its bolts' grip may move it and its shape in words, and what they rest on, or why there are none)."""
+    """The plugin of both: the one facet it `writes` of the assembly at `scope`, from the view `figures` (its kernel's: each
+    figure on the last two meshes, how far it may still fall on finer ones, how its bolts' grip may move it, its shape in
+    words and the share of it that is sure, and what they rest on, or why there are none; and why no limit is shown to hold
+    by it, or "")."""
 
-    version = 3
+    version = 4
     reads = ()
 
     @property
@@ -41,18 +43,18 @@ class _Figure:
 
     def solve(self, view) -> dict:
         [facet], key = self.writes, structure_key(self.scope)
-        (rows, words), origin = view.attribute(self.figures)[key]
+        (rows, words, doubt), origin = view.attribute(self.figures)[key]
         if not rows:
             return {facet: FacetValue({}, self.name, missing={key: f"{facet}[{self.scope}]: {words}"})}
-        # a finer mesh is softer: what is left to fall is under what the last one took off
-        bands = [((fine - abs(coarse - fine)) * least, fine * most) for coarse, fine, (least, most), _ in rows]
-        coarse, fine, reach, _ = rows[0]
+        bands = [((fine - left) * least * sure, fine * most) for _, fine, left, (least, most), _, sure in rows]
+        coarse, fine, _, reach, _, sure = rows[0]
         grip = [Input("grip", f"how widely the screws press the parts together moves it {reach[0] - 1:+.1%} to {reach[1] - 1:+.1%}, "
                       f"the mesh {-abs(coarse / fine - 1):+.1%}", "derived", "the solve")] if reach != (1.0, 1.0) else []
         each = [Input(f"mode {i}", f"{fine:.4g}Hz ({low:.4g} to {high:.4g}), {shape}", "derived", "the solve")
-                for i, ((low, high), (_, fine, _, shape)) in enumerate(zip(bands, rows), 1) if shape]
-        return {facet: FacetValue({key: rows[0][1]}, self.name, {key: origin},
-                                  (Input(facet, words, "derived", "the solve"), *grip, *each), bands={key: bands[0]})}
+                for i, ((low, high), (_, fine, _, _, shape, _)) in enumerate(zip(bands, rows), 1) if shape]
+        return {facet: FacetValue({key: fine * sure}, self.name, {key: origin},
+                                  (Input(facet, words, "derived", "the solve"), *grip, *each), bands={key: bands[0]},
+                                  doubts={key: doubt} if doubt else {})}
 
 
 @dataclass(frozen=True)
@@ -96,12 +98,17 @@ class SolidModes(Joined, Declaration):
 
 @dataclass(frozen=True, eq=False)
 class SolidBuckling(Joined, Declaration):
-    """`solid.buckling(...)`'s declaration (`asked.Joined`): `buckling_factor` of the checking assembly, in each case."""
+    """`solid.buckling(...)`'s declaration (`asked.Joined`): `buckling_factor` of the checking assembly, in each case;
+    `knockdown`, the share of a perfect wall's load the design says its walls are sure of (None: as published)."""
 
     surrounded_by = (HEAVY,)
     measured_by = Measured(f"{_KERNEL}:measure_steady")
+    knockdown: float | None = None
     analysis = True
     typical_seconds = 60.0
+
+    def said(self) -> tuple:
+        return (*super().said(), self.knockdown)
 
     def default_name(self) -> str:
         return f"solid.buckling({', '.join(p.name for p in self.parts)})"
@@ -120,10 +127,15 @@ def modes(*parts, count: int = 1, moves_with=None, held=(), preload=None, fricti
                             count=count, name=name, source=line, function="solid.modes"), runs_at)
 
 
-def buckling(*parts, moves_with=None, held=(), preload=None, friction=0.15, as_one=(), gripped=(),
+def buckling(*parts, moves_with=None, held=(), mirrors=(), slides=(), knockdown=None, preload=None, friction=0.15, as_one=(), gripped=(),
              name: str | None = None, runs_at: str | None = None) -> SolidBuckling:
-    """How many times each case's loads `parts` carry before they buckle, elastic and as drawn, as the
-    `buckling_factor` of this assembly; the arguments are `solid.strong_ok`'s."""
+    """How many times each case's loads `parts` carry before they buckle, elastic, as the `buckling_factor` of this
+    assembly; the other arguments are `solid.strong_ok`'s. Across `mirrors` they may also buckle opposite ways, and that is
+    solved too. A thin round wall is held to what NASA SP-8007 says one with its dents and waves is sure of; `knockdown`
+    is that share of a perfect one's load (0.8) where the walls as made were tested."""
     line = caller_source()
+    if knockdown is not None and (isinstance(knockdown, bool) or not isinstance(knockdown, (int, float)) or not 0 < knockdown <= 1):
+        raise ModelError(f"solid.buckling(knockdown=) is the share of a perfect wall's load that walls made like these were "
+                         f"tested to carry, over 0 and up to 1; got {value_text(knockdown)}", code="bad-check-args", source=line)
     return moved(SolidBuckling(**joined_parts("solid.buckling", parts, moves_with, held, preload, friction, as_one, gripped,
-                                              line), name=name, source=line, function="solid.buckling"), runs_at)
+                                              line, mirrors, slides), knockdown=knockdown, name=name, source=line, function="solid.buckling"), runs_at)

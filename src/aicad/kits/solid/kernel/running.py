@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from itertools import combinations
 
 import numpy as np
+from OCP.gp import gp_Ax3
 
 from aicad.analysis.entity_keys import EntityKey, PartKey
 from aicad.analysis.facets import facet_named
@@ -17,7 +18,7 @@ from aicad.core.graph import ModelError
 from aicad.core.noted import records_of
 from aicad.core.part import Port, port_origin
 from aicad.core.situation import Case
-from aicad.kernel.faces import area, centroid, faces_of, is_planar, plane_normal
+from aicad.kernel.faces import area, bounds_in, centroid, faces_of, is_planar, plane_normal
 from aicad.kernel.mass import mass_inertia, nodes
 from aicad.kits.mech.forces import LinkWeight, linkage_forces
 from aicad.kits.mech.linkage import Drawn, Linkage
@@ -28,6 +29,8 @@ from aicad.kits.solid.solid_loads import ForceLoad, Moving, PinLoad, PressureLoa
 from aicad.run_context import active_case
 
 ACROSS = 2  # elements from the middle of where a screw presses two parts together to its edge, on the first mesh
+ON_PLANE = 1e-3  # mm: a face this near a mirror lies on it
+SQUARE = 1 - 1e-9  # the cosine to an axis of a face square to it
 DRAWN_AT = 20.0  # °C: the temperature the model is drawn at (ISO 1)
 
 
@@ -202,8 +205,9 @@ class LoadReader:
 @dataclass(eq=False)
 class AskedJoint:
     """What an analysis of the kit is asked about (`asked.Joined`), read from the build: `bodies` and `bolted`
-    (`kernel.joint.read_bodies`), each screw's `pulls` (N), the faces `held` (each `(body, face)`), their `friction`,
-    the pairs that are `as_one` (`bolted.joined`), and the `reader` of the cases' loads on them."""
+    (`kernel.joint.read_bodies`), each screw's `pulls` (N), the faces `held` (each `(body, face)`), those on each of its
+    `mirrors` and those that are `slides` (each `(body, face, the axis it faces along)`), their `friction`, the pairs that
+    are `as_one` (`bolted.joined`), and the `reader` of the cases' loads on them."""
 
     bodies: list
     bolted: list
@@ -212,6 +216,15 @@ class AskedJoint:
     friction: float
     as_one: dict
     reader: LoadReader
+    mirrors: tuple = ()
+    slides: tuple = ()
+
+    def stops(self, opposite: tuple = ()) -> tuple:
+        """What the mirrors and slides stop (`bolted.fast`): the parts alike across each mirror, or opposite across those
+        numbered `opposite`, whose points move only straight through it."""
+        out = [(b, f, tuple((k == way) != (i in opposite) for way in range(3)))
+               for i, plane in enumerate(self.mirrors) for b, f, k in plane]
+        return (*out, *((b, f, tuple(k != way for way in range(3))) for b, f, k in self.slides))
 
 
 def read_joint(node, decl, profile, where: str, endurance: float | None = None) -> AskedJoint:
@@ -241,15 +254,48 @@ def read_joint(node, decl, profile, where: str, endurance: float | None = None) 
     bodies = [replace(b, fine=tuple((*map(float, p), r.out / ACROSS) for two, rings in as_one.items() if i in two
                                     for r in rings or () for p in r.edge())) for i, b in enumerate(bodies)]
     reader = LoadReader(node, frame, order, profile, lk, link)
-    held = tuple((i, f) for p in decl.held for i, faces in [_held(reader, p, where)] for f in faces)
-    return AskedJoint(bodies, bolted, [decl.preload.value for _ in bolted], held, decl.friction, as_one, reader)
+    held = tuple((i, f) for p in decl.held for i, faces in [_on(reader, p, where, "held")] for f in faces)
+    planes = {(k, round(at, 3)): at for (_, _, k), at in _facing(reader, bodies, decl.mirrors, where, "mirrors")}
+    return AskedJoint(bodies, bolted, [decl.preload.value for _ in bolted], held, decl.friction, as_one, reader,
+                      tuple(_cut(bodies, k, at, where) for (k, _), at in planes.items()),
+                      tuple(face for face, _ in _facing(reader, bodies, decl.slides, where, "slides")))
 
 
-def _held(reader: LoadReader, port, where: str) -> tuple:
+def _on(reader: LoadReader, port, where: str, name: str) -> tuple:
     on = reader.numbers(port)
     if on is None:
-        raise ModelError(f"{where}(held=): {port} is not on one of its parts", code="bad-check-args")
+        raise ModelError(f"{where}({name}=): {port} is not on one of its parts", code="bad-check-args")
     return on
+
+
+def _cut(bodies: list, k: int, at: float, where: str) -> tuple:
+    """`(body, face, k)` of every face of `bodies` on the plane `at` along axis `k`: what a mirror there cuts, whichever of
+    them the design names."""
+    out = []
+    for i, body in enumerate(bodies):
+        box = bounds_in(body.shape, gp_Ax3())
+        if min(at - box[k], box[k + 3] - at) > ON_PLANE:
+            raise ModelError(f"{where}(mirrors=): {body.name} reaches past the plane at {'xyz'[k]} = {at:.4g}mm on both sides: a "
+                             f"mirror is an end of what is drawn", code="bad-check-args")
+        out += [(i, f, k) for f, face in enumerate(faces_of(body.shape))
+                if is_planar(face) and abs(plane_normal(face)[k]) > SQUARE and abs(centroid(face)[k] - at) < ON_PLANE]
+    return tuple(out)
+
+
+def _facing(reader: LoadReader, bodies: list, ports, where: str, name: str) -> list:
+    """`((body, face, the axis it faces along), how far along it)` of each face of `ports`, flat and square to an axis."""
+    out = []
+    for port in ports:
+        i, numbers = _on(reader, port, where, name)
+        every = faces_of(bodies[i].shape)
+        for f in numbers:
+            way = np.abs(plane_normal(every[f])) if is_planar(every[f]) else np.zeros(3)
+            if way.max() < SQUARE:
+                raise ModelError(f"{where}({name}=): {port} is not a flat face square to x, y or z of the parts' assembly",
+                                 code="bad-check-args")
+            k = int(way.argmax())
+            out.append(((i, f, k), centroid(every[f])[k]))
+    return out
 
 
 def cases_of(reader: LoadReader, sims) -> Running:

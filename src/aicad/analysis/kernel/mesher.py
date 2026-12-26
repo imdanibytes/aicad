@@ -2,6 +2,8 @@
 triangles curved onto the body's true faces and numbered by them (`faces_of`), so a load on a feature's face finds
 its triangles. A mesh is taken only once it is checked against the body: its volume, and each face's area.
 
+Where its reader asks (`Sizing.gridded`), a body that would take too many of them, its walls thin and wide, is meshed on a
+regular grid instead, if its faces all follow one set of axes; so is one that Netgen cannot mesh.
 A body Netgen refuses is tried again finer at its narrow places, then finer all over, then from its drawn skin
 (`_by_its_skin`). One it cannot mesh at all is a `MeshRefused` that says why, and at which faces."""
 import json
@@ -23,7 +25,8 @@ from scipy.spatial import cKDTree
 
 from aicad.kernel.faces import area, faces_of, volume
 from aicad.kernel.triangulate import face_triangles
-from aicad.analysis.elements import EDGES, TET4, NotSolved, Sizing, TetMesh, gradients, shape_slopes
+from aicad.analysis.elements import EDGES, TET4, TRI6, NotSolved, Sizing, TetMesh, gradients, shape_slopes, tri_slopes
+from aicad.analysis.kernel.gridded import gridded
 from aicad.strength.frame import usable_cores
 
 CHILD = Path(__file__).parent.parent / "netgen_child.py"
@@ -31,6 +34,9 @@ TIMEOUT = 600  # s, one body
 AREA_OUT = 0.05  # a face's meshed area may differ by this share of its own: more is a face the mesher left out
 FLAT_OUT = 0.5  # the same of flat triangles
 VOLUME_OUT = 0.02
+TRIANGLE = 0.43  # the area of a triangle, of its longest side squared
+FREE = 10_000  # triangles on a body's faces, elements as wide as its walls: with more a regular grid is the quicker by far
+MOST = 2_000_000  # triangles on a body's faces: Netgen does not finish more in its time
 WELD = 1e-3  # mm: two corners of a drawn skin nearer than this are one
 DEFLECTION = 0.05  # mm: how far a drawn skin's triangles may stand off the body
 
@@ -68,15 +74,14 @@ def _run(shape, sizing: Sizing, surface_only: bool = False, skin: np.ndarray | N
 def _uncovered(shape, points, tris, tri_face) -> list:
     """The numbers of the faces whose triangles do not add up to their area. Flat triangles of a surface alone cut the
     corners of a round face: only one they mostly miss is told from them."""
-    a, b, c = (points[tris[:, i]] for i in range(3))
-    each = np.linalg.norm(np.cross(b - a, c - a), axis=1) / 2
     faces = faces_of(shape)
+    if tris.shape[1] == 6:
+        slopes = np.einsum("kai,qaj->kqij", points[tris], tri_slopes(TRI6[0]), optimize=True)
+        each = np.linalg.norm(np.cross(slopes[..., 0], slopes[..., 1]), axis=-1) @ TRI6[1]
+    else:
+        a, b, c = (points[tris[:, i]] for i in range(3))
+        each = np.linalg.norm(np.cross(b - a, c - a), axis=1) / 2
     got = np.bincount(tri_face, each, minlength=len(faces))
-    if tris.shape[1] == 6:  # a curved triangle: its four flat quarters come nearer to it than one
-        mids = [points[tris[:, i]] for i in (3, 4, 5)]
-        quarters = ((a, mids[0], mids[2]), (mids[0], b, mids[1]), (mids[2], mids[1], c), tuple(mids))
-        each = sum(np.linalg.norm(np.cross(q - p, r - p), axis=1) / 2 for p, q, r in quarters)
-        got = np.bincount(tri_face, each, minlength=len(faces))
     # a face smaller than a hundredth of the mean says nothing about its size: only whether it is there
     want = np.array([area(f) for f in faces])
     floor = 0.01 * want.mean()
@@ -148,16 +153,48 @@ def _sound(shape, got: dict) -> dict:
     return got
 
 
-def wall(shape) -> float:
-    """The mean thickness of `shape` (mm): twice its volume over its skin."""
+def _skin(shape) -> float:
     props = GProp_GProps()
     BRepGProp.SurfaceProperties_s(shape, props)
-    return 2 * volume(shape) / props.Mass()
+    return props.Mass()
+
+
+def wall(shape) -> float:
+    """The mean thickness of `shape` (mm): twice its volume over its skin."""
+    return 2 * volume(shape) / _skin(shape)
+
+
+def _on_a_grid(shape, walls: float) -> dict | None:
+    """`shape` on a regular grid of blocks `walls` mean walls long at most, None where its faces do not allow one."""
+    got = gridded(shape, walls, wall(shape))
+    if got is None:
+        return None
+    try:
+        got = _sound(shape, got)
+    except MeshRefused:
+        return None
+    return None if _uncovered(shape, got["points"], got["tris"], got["tri_face"]) else got
 
 
 def mesh_body(shape, sizing: Sizing) -> dict:
     """`shape` (one solid) meshed: `points`, `tets`, `tris`, `tri_face`, checked against it; `MeshRefused` otherwise."""
-    sizing = sizing.on(wall(shape))
+    asks, thin = sizing.gridded and not sizing.points, _skin(shape) > FREE * TRIANGLE * wall(shape) ** 2
+    if asks and thin and (got := _on_a_grid(shape, sizing.gridded)) is not None:
+        return got
+    try:
+        return _free(shape, sizing.on(wall(shape)))
+    except MeshRefused:
+        if asks and not thin and (got := _on_a_grid(shape, sizing.gridded)) is not None:
+            return got
+        raise
+
+
+def _free(shape, sizing: Sizing) -> dict:
+    """`mesh_body` by Netgen, its elements `sizing.size` (mm) at most."""
+    many = _skin(shape) / (TRIANGLE * sizing.size ** 2)
+    if many > MOST:
+        raise MeshRefused(f"elements of {sizing.size:.2g}mm, as fine as its walls are thin, would take {many / 1e6:.1f} million "
+                          f"triangles on its faces alone, and {MOST / 1e6:g} million is the most: ask about a smaller piece")
     if sizing.drawn:
         return _by_its_skin(shape, sizing)
     tried = (sizing, replace(sizing, near=2.0), replace(sizing, size=sizing.size / 2, near=2.0))

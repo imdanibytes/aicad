@@ -6,7 +6,9 @@ heights are those of the flat floors and of the feet of the upright walls the se
 route's order, what it fits into and its holder gets down to; the next takes the corners it left. Holes are the drills' and
 taps'. The outlines come off the part's own faces (a mesh within `FINE`), not off the lattice the route is read on.
 
-A face that is neither level nor upright (a fillet, a slope) is not planned: it is `unplanned`, and the check fails on it."""
+A chamfer is a chamfer mill's, whose cone has its slope (`_chamfers`). A face that slopes any other way (a fillet, a dome) is a ball
+mill's (`_curves`), which runs over it both ways once the other mills have cut it in steps. One no tool of the setup is there
+for is `unplanned`, with why, and the check fails on it."""
 import math
 from dataclasses import dataclass, field, replace
 
@@ -18,6 +20,7 @@ from shapely.geometry import LineString, MultiLineString, Point, Polygon
 
 from aicad.core.directions import direction_name
 from aicad.errors import AicadError
+from aicad.kernel.export import step_bytes
 from aicad.kernel.triangulate import face_triangles
 from aicad.kits.making.kernel.carried_out import CLEAR, SAME
 from aicad.kits.toolpath.cutting_plan import CODE
@@ -25,19 +28,25 @@ from aicad.kits.toolpath.freecad_ask import CamProgram, CamTool, Operation
 
 FINE = 0.003  # mm: how far the outlines lie off the part's round faces
 SNAP = 1e-5  # mm: corners this near are one
+SLIT = 1e-3  # mm²: a hole in an outline no tool or hole of a part is as small as
 LEVEL, UPRIGHT = 0.9999, 0.001  # a face whose normals along the spindle are all over, all under this
 GRID = 7  # places each way a face's normals are read at
 PAST = 0.3  # mm: how far below a wall's foot its cutter goes, where nothing is there
 BEYOND = 1.0  # mm: the least a whole cutter clears the stock's edge by as it goes round it
+NOT_FLAT = "is neither level nor upright in its setup, which has no ball mill, nor a chamfer mill of its slope: it gets no toolpath"
+UNDER = "leans over in its setup, out of reach from above: it gets no toolpath"
+NO_ROOM = "is a chamfer its chamfer mill has no room beside: it gets no toolpath"
+CLAMPED = "is a curve with a clamp in its ball mill's way: it gets no toolpath"
 SAFE = 5.0  # mm: over the highest thing, for moves across
+DIPS = (1.0, 0.6, 0.3, 0.15, 0.05)  # mm: how far a chamfer mill's tip may go below the chamfer's foot, the best first
 CONE = 0.3  # x a drill's diameter: the height of its 118deg point
 
 
 @dataclass
 class SetupPlan:
     """One setup's G-code to be: its `programs`; `origin`, the file's zero in the setup's axes, and `zero` in words; the
-    height `safe` over everything; `stock`, `(polygons, bottom, top)`, both in the file's axes; `unplanned`, faces it can't
-    plan for; `numbers`, each `ToolCut`'s tool number."""
+    height `safe` over everything; `stock`, `(polygons, bottom, top)`, both in the file's axes; `unplanned`, the faces it can't
+    plan for, each with why; `numbers`, each `ToolCut`'s tool number."""
 
     stage: object
     origin: np.ndarray
@@ -45,13 +54,14 @@ class SetupPlan:
     safe: float
     stock: tuple
     programs: list = field(default_factory=list)
-    unplanned: list = field(default_factory=list)
+    unplanned: dict = field(default_factory=dict)
     numbers: dict = field(default_factory=dict)
 
 
 def polygons(area) -> list:
-    """The polygons of a shapely area, crumbs left out."""
-    return [p for p in getattr(area, "geoms", [area]) if isinstance(p, Polygon) and p.area > 1e-6]
+    """The polygons of a shapely area, crumbs left out, and the slits between a mesh's triangles that read as holes in them."""
+    return [Polygon(p.exterior, [r for r in p.interiors if Polygon(r).area > SLIT])
+            for p in getattr(area, "geoms", [area]) if isinstance(p, Polygon) and p.area > 1e-6]
 
 
 def faces_finely(piece, deflection: float) -> list:
@@ -106,7 +116,7 @@ def outline_above(tris, z: float = -math.inf):
     high, low = up[:, :, 2].min(axis=1) >= z, up[:, :, 2].max(axis=1) <= z
     whole = shapely.polygons(up[high][:, :, :2]) if high.any() else np.array([])
     cut = [Polygon(c) for c in (_above(t, z) for t in up[~high & ~low]) if len(c) >= 3]
-    return shapely.union_all([*whole, *(p for p in cut if p.area > 1e-9)], grid_size=SNAP)
+    return shapely.union_all(polygons(shapely.union_all([*whole, *(p for p in cut if p.area > 1e-9)], grid_size=SNAP)))
 
 
 def _chords(r: float) -> int:
@@ -138,6 +148,7 @@ class Planner:
                 drilled |= {i for i in b.faces if self._in_bore(fine[i], b)}
         self.mine = sorted(self.stage.mine & run.needed - drilled)
         self.levels, self.unplanned = self._levels()
+        self._steps()
         self._outlines, self._keep = {}, {}  # by height
         self.origin, self.zero = self._zero(zero)
         fixed = self.stage.fixed
@@ -163,7 +174,7 @@ class Planner:
 
     def _levels(self) -> tuple:
         """`({height: (the floors there, the walls whose foot it is)}, faces neither)`."""
-        out, other = {}, []
+        out, other = {}, {}
 
         def at(z: float) -> tuple:
             key = next((h for h in out if abs(h - z) < 2e-3), z)
@@ -179,8 +190,29 @@ class Planner:
                 at(float(z.min()))[1].append(MultiLineString([LineString(e) for c in t for e in
                                                               ((c[0, :2], c[1, :2]), (c[1, :2], c[2, :2]), (c[2, :2], c[0, :2]))]))
             elif not (n < -LEVEL).all():
-                other.append(i)
+                other[i] = NOT_FLAT
         return dict(sorted(out.items(), reverse=True)), other
+
+    def _steps(self) -> None:
+        """Adds the heights a curve is cut in steps at before a ball mill runs over it."""
+        mills = [t.tool for t in self.stage.setup.tools if t.tool.kind == "mill"]
+        balls = [self.cuts[id(t)].down for t in self.stage.setup.tools if t.tool.ball]
+        self.curves = [i for i in self.unplanned if balls and not any(self._sloped(i, t) for t in mills if t.point)]
+        for i in list(self.curves):
+            if ((self.facing[i] @ self.stage.turn[2]) < -UPRIGHT).any():
+                self.unplanned[i] = UNDER
+                self.curves.remove(i)
+        for i in self.curves:
+            foot, top = float(self.faces[i][:, :, 2].min()), float(self.faces[i][:, :, 2].max())
+            seen = self._seen([i])
+            for z in np.append(np.arange(foot, top - 0.1, min(balls)), top).tolist():
+                key = next((h for h in self.levels if abs(h - z) < 2e-3), z)
+                self.levels.setdefault(key, ([], []))[0].append(seen)
+        self.levels = dict(sorted(self.levels.items(), reverse=True))
+
+    def _seen(self, faces: list):
+        """The outline of `faces` from above."""
+        return shapely.union_all([p for i in faces for p in shapely.polygons(self.faces[i][:, :, :2]) if p.area > 1e-9], grid_size=SNAP)
 
     def _over(self, z: float):
         """The outline of the part above `z`."""
@@ -234,6 +266,12 @@ class Planner:
             c = self.cuts[id(t)]
             if t.tool.kind != "mill":
                 out += [(c, op) for op in self._holes(c)]
+                continue
+            if t.tool.point:
+                out += [(c, op) for op in self._chamfers(c)]
+                continue
+            if t.tool.ball:
+                out += [(c, op) for op in self._curves(c)]
                 continue
             for z, (floors, walls) in self.levels.items():
                 out += [(c, op) for op in self._cleared(c, reach, z, floors, walls, left)]
@@ -298,6 +336,110 @@ class Planner:
             out.append(self._op("finish", f"{name}, walls", c, top, low, area=tuple(map(self._rings, walled))))
         return out
 
+    # --- chamfers ---------------------------------------------------------------------------------------------------
+
+    def _chamfers(self, c) -> list:
+        """The sloped edges the chamfer mill of `c` has the slope of, those of one height one operation."""
+        t = c.tool.tool
+        spread = _spread(t)
+        metal: dict = {}  # foot: what of the part is over it
+        found: dict = {}  # (foot, top, dip): faces
+        for i in list(self.unplanned):
+            if not self._sloped(i, t):
+                continue
+            z = self.faces[i][:, :, 2]
+            foot, top = (round(float(v), 3) for v in (z.min(), z.max()))
+            if foot not in metal:
+                metal[foot] = polygons(self._over(foot + 1e-3).simplify(FINE / 2))
+            dip = self._dip(metal[foot], i, foot, top, t, spread)
+            if dip is None:
+                self.unplanned[i] = NO_ROOM
+            else:
+                del self.unplanned[i]
+                found.setdefault((foot, top, dip), []).append(i)
+        out = []
+        for (foot, top, dip), faces in sorted(found.items(), key=lambda f: -f[0][1]):
+            sharp = [self._feet(p, faces) for p in metal[foot]]
+            area = [(self._rings(p, 0.0), tuple(on.tolist() for on in rings)) for p, rings in zip(metal[foot], sharp)
+                    if any(on.any() for on in rings)]
+            out.append(self._op("chamfer", f"{t.name}, chamfers to Z{foot - self.origin[2]:.2f}", c, top, foot - dip,
+                                area=tuple(a for a, _ in area), sharp=tuple(s for _, s in area), width=(top - foot) * spread))
+        return out
+
+    def _sloped(self, i: int, t) -> bool:
+        """Whether the face `i` is a chamfer of the slope of the chamfer mill `t`, and no higher than its cone."""
+        n = self.facing[i] @ self.stage.turn[2]
+        return bool(np.abs(n - math.sin(math.atan(_spread(t)))).max() <= 1e-3 and np.ptp(self.faces[i][:, :, 2]) <= t.point + 1e-3)
+
+    def _feet(self, p, faces: list) -> list:
+        """Which edges of each ring of the polygon `p` are the feet of the slopes `faces`."""
+        slope = self._seen(faces)
+        rings = [np.asarray(ring.coords) for ring in (p.exterior, *p.interiors)]
+        return [shapely.dwithin(shapely.points((at[:-1] + at[1:]) / 2), slope, 0.01) for at in rings]
+
+    def _dip(self, metal: list, i: int, foot: float, top: float, t, spread: float) -> float | None:
+        """How far below its foot the cone's tip goes to cut the chamfer `i`; None where the cone meets the part or a clamp."""
+        feet = [LineString(s) for p in metal for ring, on in zip((p.exterior, *p.interiors), self._feet(p, [i]))
+                for s in np.stack([np.asarray(ring.coords)[:-1], np.asarray(ring.coords)[1:]], axis=1)[on]]
+        if not feet:
+            return None
+        whole, foots = shapely.union_all(metal), shapely.line_merge(shapely.union_all(feet))
+        for dip in (d for d in DIPS if d + top - foot <= t.point + 1e-6):
+            out = t.tip / 2 + dip * spread
+            way = whole.buffer(out, quad_segs=32).boundary.intersection(
+                foots.buffer(out + 0.01, quad_segs=32, cap_style="flat"))  # it stops square to an open edge's ends
+            if self._cone_clears(way, foot - dip, top, t, spread):
+                return dip
+        return None
+
+    def _cone_clears(self, way, tip: float, top: float, t, spread: float) -> bool:
+        """Whether the cone clears the part and the clamps all along `way`, its tip at the height `tip`."""
+        if way.is_empty:
+            return False
+        for z in np.linspace(tip, top, 9):
+            r = t.tip / 2 + (z - tip) * spread
+            if way.distance(self._over(z + 1e-3)) < r - 0.01 or way.distance(self._clamps(z)) < r:
+                return False
+        return True
+
+    # --- curves -----------------------------------------------------------------------------------------------------
+
+    def _curves(self, c) -> list:
+        """The curved faces the ball mill of `c` runs over, along X and then along Y: ridges stay between passes up a steep side, and
+        what is steep one way is not the other."""
+        t = c.tool.tool
+        r = t.d / 2
+        found: dict = {}  # (how far past their edges, how deep the tip goes): faces
+        for i in (i for i in self.curves if i in self.unplanned):
+            tris, seen = self.faces[i], self._seen([i])
+            middles = tris.mean(axis=1)[:, :2] + r * normals(tris)[:, :2]  # the ball's, where it touches each triangle
+            past = r if shapely.distance(shapely.points(middles), seen).max() > 0.01 else 0.0
+            low = max(float(tris[:, :, 2].min()) - past, self.floor)
+            if seen.dwithin(self._clamps(low), past + r):
+                self.unplanned[i] = CLAMPED
+                continue
+            del self.unplanned[i]
+            found.setdefault((past, round(low, 3)), []).append(i)
+        out = []
+        for (past, low), faces in found.items():
+            spots = tuple(tuple((self._spot(i) - self.origin).tolist()) for i in faces)
+            out += [self._op("curve", f"{t.name}, curves down to Z{low - self.origin[2]:.2f} along {way}", c, self.top, low, spots=spots,
+                             past=past, turned=turned) for way, turned in (("X", 0.0), ("Y", 90.0))]
+        return out
+
+    def _spot(self, i: int) -> np.ndarray:
+        """The middle of the face's biggest triangle."""
+        tris = self.faces[i]
+        return tris[np.linalg.norm(np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0]), axis=1).argmax()].mean(axis=0)
+
+    def solids(self) -> tuple:
+        """The finished part's bodies as `CamProgram` takes them."""
+        turn, out = self.stage.turn, []
+        for n, body in enumerate(self.run.piece.bodies):
+            rows = np.column_stack([turn @ body.turn, turn @ body.shift - self.origin])
+            out.append((step_bytes([(body.node.local_body.shape, f"body{n}")], f"body{n}").decode(), rows.tolist()))
+        return tuple(out)
+
     def _empty_under(self, area, z: float) -> bool:
         low = z - PAST
         return low - CLEAR > self._table(area) and area.intersection(self._over(low)).area \
@@ -309,9 +451,9 @@ class Planner:
         inside = shapely.contains_xy(area, g.x0 + i * g.h, g.y0 + j * g.h)
         return float(self.stage.fixed[j[inside], i[inside]].max(initial=-math.inf))
 
-    def _rings(self, polygon) -> tuple:
+    def _rings(self, polygon, within: float = FINE) -> tuple:
         o = self.origin[:2]
-        polygon = polygon.simplify(FINE)
+        polygon = polygon.simplify(within) if within else polygon
         rings = [np.asarray(ring.coords)[:-1] - o for ring in (polygon.exterior, *polygon.interiors)]
         return rings[0].tolist(), [ring.tolist() for ring in rings[1:]]
 
@@ -339,6 +481,11 @@ class Planner:
                 for (top, low), at in out.items()]
 
 
+def _spread(t) -> float:
+    """How much wider the cone of the chamfer mill `t` gets with height."""
+    return (t.d - t.tip) / 2 / t.point
+
+
 def plan_setup(run, k: int, fine: list, way: list, cuts: dict, control, zero: str) -> SetupPlan:
     """The files of setup `k`: one, or one for each tool in turn where the control changes none."""
     p = Planner(run, k, fine, way, cuts, control, zero)
@@ -358,14 +505,17 @@ def plan_setup(run, k: int, fine: list, way: list, cuts: dict, control, zero: st
         groups[-1][1].append(op)
     for n, (c, ops) in enumerate(groups, 1):
         name = p.name if control.changes else f"{p.name}-{n}-{c.tool.name}"
-        plan.programs.append(CamProgram("".join(ch if ch.isalnum() else "-" for ch in name).lower(), tuple(ops), (p.zero,)))
+        plan.programs.append(CamProgram("".join(ch if ch.isalnum() else "-" for ch in name).lower(), tuple(ops), (p.zero,),
+                                        p.solids() if any(op.kind == "curve" for op in ops) else ()))
     return plan
 
 
 def cam_tool(number: int, c) -> CamTool:
     t = c.tool.tool
-    return CamTool(number, t.name, t.kind, t.d, t.flute, t.out, c.rpm, c.feed, c.plunge, c.down, c.over, c.leave, c.finish,
-                   c.peck, c.pitch)
+    slopes = t.kind == "mill" and t.point > 0
+    angle = math.degrees(2 * math.atan((t.d - t.tip) / 2 / t.point)) if slopes else 0.0
+    return CamTool(number, t.name, "chamfer" if slopes else "ball" if t.ball else t.kind, t.d, t.flute, t.out,
+                   c.rpm, c.feed, c.plunge, c.down, c.over, c.leave, c.finish, c.peck, c.pitch, angle, t.tip)
 
 
 __all__ = ["CONE", "CODE", "SetupPlan", "cam_tool", "faces_finely", "facing", "normals", "plan_setup", "polygons"]

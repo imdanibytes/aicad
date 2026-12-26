@@ -22,9 +22,12 @@ SECONDS = 1800
 @dataclass(frozen=True)
 class Operation:
     """One thing a tool does. `kind`: "rough" clears `area` from `top` down to `bottom`, `leave` short of its edges, "finish" goes
-    round its edges; "drill" and "tap" go down at each of `at`, `(x, y)`. `area`: polygons, `(outer ring, its holes' rings)`.
-    `tool`: its number. `beside`: polygons too, what stands beside the stock at that height (a
-    clamp), which FreeCAD is told is stock: it takes all that is outside the stock to be free to come down in. Heights and places in the file's own axes, mm."""
+    round its edges; "chamfer" slopes the edges of the metal `area` that `sharp` marks, ring by ring and side by side, `width`
+    across and up to `top`, the tool's tip at `bottom`; "drill" and "tap" go down at each of `at`, `(x, y)`; "curve" runs a ball
+    over the faces of the program's `solids` that `spots`, `(x, y, z)`, lie on, and `past` their edges, to and fro at `turned`
+    degrees from X. `area`: polygons, `(outer ring, its holes' rings)`. `tool`: its number. `beside`: polygons too, what stands
+    beside the stock at that height (a clamp), which FreeCAD is told is stock: it takes all that is outside the stock to be
+    free to come down in. Heights and places in the file's own axes, mm."""
 
     kind: str
     name: str
@@ -34,6 +37,11 @@ class Operation:
     area: tuple = ()
     at: tuple = ()
     beside: tuple = ()
+    sharp: tuple = ()
+    width: float = 0.0
+    spots: tuple = ()
+    past: float = 0.0
+    turned: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -55,15 +63,19 @@ class CamTool:
     finish: float
     peck: float
     pitch: float
+    angle: float
+    tip: float
 
 
 @dataclass(frozen=True)
 class CamProgram:
-    """One file: its `name`, its `operations` in order, and the `notes` at its head."""
+    """One file: its `name`, its `operations` in order, and the `notes` at its head. `solids`: the finished part's bodies, where one
+    of them runs over its curves: each a STEP file's text and the three rows, `(x, y, z, shift)`, that bring it into the file's axes."""
 
     name: str
     operations: tuple
     notes: tuple
+    solids: tuple = ()
 
 
 def ask_freecad(programs, tools, stock, safe: float, control: str, blend: float) -> Answer:

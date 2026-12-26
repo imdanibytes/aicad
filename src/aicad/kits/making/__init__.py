@@ -14,15 +14,15 @@ has FreeCAD write G-code for a route and checks it."""
 from aicad.analysis.facets import Reader
 from aicad.kit import Kit, register
 from aicad.kits.making.route import (AsFormed, ScrewedDown, Route, RouteTool, SawnBlock, Setup, Straps, Vise, as_formed, block, bolted,
-                                     mill, route, setup, straps, tap, twist_drill, vise)
+                                     chamfer_mill, mill, route, setup, straps, tap, twist_drill, vise)
 from aicad.kits.making.route_ok import FacesMade, SetupHolds, SetupStiff, Welded, route_ok
 from aicad.kits.making.welding import AsWelded, FilletWeld, Torch, Welding, WeldStep, as_welded, fillet, torch, weld_step
 from aicad.kits.making.welding import welding as welding
 
 __all__ = ["AsFormed", "AsWelded", "ScrewedDown", "FacesMade", "FilletWeld", "Route", "RouteTool", "SawnBlock", "Setup", "SetupHolds",
            "SetupStiff", "Straps", "Torch", "Vise", "WeldStep", "Welded", "Welding", "as_formed", "as_welded", "block",
-           "bolted", "fillet", "mill", "route", "route_ok", "setup", "straps", "tap", "torch", "twist_drill", "vise", "weld_step",
-           "welding"]
+           "bolted", "chamfer_mill", "fillet", "mill", "route", "route_ok", "setup", "straps", "tap", "torch", "twist_drill",
+           "vise", "weld_step", "welding"]
 
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/making.kit`
 KIT = register(Kit(

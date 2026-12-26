@@ -1,6 +1,7 @@
 """Run inside FreeCAD (`freecadcmd job.py`), never by aicad: `given.json`'s operations as a job of FreeCAD's CAM workbench, and its
 post-processor's file for each program (`aicad.kits.toolpath.freecad_ask`)."""
 import json
+import math
 from pathlib import Path
 
 import FreeCAD
@@ -8,8 +9,10 @@ import Part
 import Path.Main.Job as CamJob
 import Path.Main.Stock as CamStock
 import Path.Op.Adaptive as Adaptive
+import Path.Op.Deburr as Deburr
 import Path.Op.Drilling as Drilling
 import Path.Op.Profile as Profile
+import Path.Op.Surface as Surface
 import Path.Op.Tapping as Tapping
 import Path.Tool.Controller as Controller
 from Machine.models.machine import Machine, Toolhead, ToolheadType
@@ -18,7 +21,10 @@ from Path.Tool.toolbit import ToolBit
 
 HERE = Path.cwd()
 given = json.loads((HERE / "given.json").read_text(encoding="utf-8"))
-SHAPES = {"mill": "endmill.fcstd", "drill": "drill.fcstd", "tap": "tap.fcstd"}
+SHAPES = {"mill": "endmill.fcstd", "drill": "drill.fcstd", "tap": "tap.fcstd", "chamfer": "chamfer.fcstd",
+          "ball": "ballend.fcstd"}
+SAMPLE = 0.05  # mm: between the points of a pass over a curve; straight between them, it cuts in a quarter of this at most
+MESH = 0.004  # mm: how far the mesh a ball is run over may lie off the curve
 FINE = 0.1  # Adaptive's own accuracy (its default); the finishing pass makes the size
 doc = FreeCAD.newDocument("aicad")
 
@@ -45,10 +51,53 @@ stock = given["stock"]
 block = Part.makeCompound([face(p, stock["bottom"]).extrude(FreeCAD.Vector(0, 0, stock["top"] - stock["bottom"]))
                            for p in stock["area"]])
 operations = [(p["name"], op) for p in given["programs"] for op in p["operations"]]
-areas = {k: solid(f"Area{k}", Part.makeCompound([face(p, op["bottom"]) for p in op["area"]]))
+
+
+def metal(op):
+    """The metal an edge is sloped of, its edge still sharp."""
+    return Part.makeCompound([face(p, op["top"] - 1).extrude(FreeCAD.Vector(0, 0, 1)) for p in op["area"]])
+
+
+def edges(shape, op):
+    """The names of the edges round the metal's top that are to be sloped."""
+    middles = [((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+               for p, flags in zip(op["area"], op["sharp"]) for ring, on in zip((p[0], *p[1]), flags)
+               for a, b, yes in zip(ring, [*ring[1:], ring[0]], on) if yes]
+    out = []
+    for n, e in enumerate(shape.Edges, 1):
+        ends = [v.Point for v in e.Vertexes]
+        if all(abs(p.z - op["top"]) < 1e-6 for p in ends):
+            x, y = (ends[0].x + ends[-1].x) / 2, (ends[0].y + ends[-1].y) / 2
+            if any(abs(x - u) < 1e-5 and abs(y - v) < 1e-5 for u, v in middles):
+                out.append(f"Edge{n}")
+    return out
+
+
+def whole(program):
+    """The finished part, as `program` was given it."""
+    bodies = []
+    for n, (text, rows) in enumerate(program["solids"]):
+        file = HERE / f"{program['name']}-{n}.step"
+        file.write_text(text, encoding="utf-8")
+        body = Part.read(str(file))
+        body.Placement = FreeCAD.Placement(FreeCAD.Matrix(*[v for row in rows for v in row], 0, 0, 0, 1))
+        bodies.append(body)
+    return solid(f"Whole-{program['name']}", Part.makeCompound(bodies))
+
+
+def curves(shape, spots):
+    """The names of the faces the `spots` lie on."""
+    near = [Part.Vertex(*p) for p in spots]
+    return sorted({f"Face{min((v.distToShape(f)[0], n) for n, f in enumerate(shape.Faces, 1))[1]}" for v in near})
+
+
+areas = {k: solid(f"Area{k}", metal(op) if op["kind"] == "chamfer" else
+                  Part.makeCompound([face(p, op["bottom"]) for p in op["area"]]))
          for k, (_, op) in enumerate(operations) if op["area"]}
-job = CamJob.Create("Job", [solid("Stock", block), *areas.values()], None)
-of_job = dict(zip(areas, job.Model.Group[1:]))
+parts = {p["name"]: whole(p) for p in given["programs"] if p["solids"]}
+job = CamJob.Create("Job", [solid("Stock", block), *areas.values(), *parts.values()], None)
+of_job = dict(zip([*areas, *parts], job.Model.Group[1:]))
+models = list(job.Model.Group)
 bounds = block.BoundBox
 job.Stock = CamStock.CreateBox(job, FreeCAD.Vector(bounds.XLength, bounds.YLength, bounds.ZLength),
                                FreeCAD.Placement(FreeCAD.Vector(bounds.XMin, bounds.YMin, bounds.ZMin), FreeCAD.Rotation()))
@@ -74,6 +123,8 @@ for t in given["tools"]:
         bit.Length = t["length"]
     if hasattr(bit, "CuttingEdgeHeight"):
         bit.CuttingEdgeHeight = t["flute"]
+    if t["kind"] == "chamfer":
+        bit.CuttingEdgeAngle, bit.TipDiameter = t["angle"], t["tip"]
     if t["kind"] == "tap":
         bit.Pitch = t["pitch"]
     tc = Controller.Create(t["name"], bit, t["number"])
@@ -85,13 +136,15 @@ job.Tools.Group = [tc for tc, _ in controllers.values()]
 made, moves = {}, {}
 for k, (program, op) in enumerate(operations):
     tc, t = controllers[op["tool"]]
-    module = {"rough": Adaptive, "finish": Profile, "drill": Drilling, "tap": Tapping}[op["kind"]]
+    module = {"rough": Adaptive, "finish": Profile, "drill": Drilling, "tap": Tapping, "chamfer": Deburr,
+              "curve": Surface}[op["kind"]]
     o = module.Create(f"Op{k}", parentJob=job)
     o.Label, o.ToolController = op["name"], tc
     heights = dict(StartDepth=op["top"], FinalDepth=op["bottom"], SafeHeight=given["safe"], ClearanceHeight=given["safe"])
     if op["area"]:
         faces = of_job[k]
-        o.Base = [(faces, [f"Face{i + 1}" for i in range(len(faces.Shape.Faces))])]
+        o.Base = [(faces, edges(faces.Shape, op) if op["kind"] == "chamfer"
+                   else [f"Face{i + 1}" for i in range(len(faces.Shape.Faces))])]
     if op["kind"] == "rough":
         say(o, StepDown=t["down"], **heights)
         o.Side, o.OperationType, o.StepOverPercent = "Inside", "Clearing", max(100 * t["over"] / t["d"], 1)
@@ -101,6 +154,20 @@ for k, (program, op) in enumerate(operations):
         say(o, StepDown=t["finish"], **heights)
         o.Side, o.processHoles, o.processPerimeter, o.processCircles = "Inside", True, True, True
         o.Direction = "CCW"  # climbing round the inside of an area
+    elif op["kind"] == "chamfer":
+        down = op["top"] - op["bottom"]
+        say(o, StepDown=t["down"], SafeHeight=given["safe"], ClearanceHeight=given["safe"], Width=op["width"],
+            ExtraDepth=down - op["width"] / math.tan(math.radians(t["angle"] / 2)))
+        o.Direction = "CW"  # climbing round the outside of the metal
+    elif op["kind"] == "curve":
+        part = of_job[program]
+        o.Base = [(part, curves(part.Shape, op["spots"]))]
+        job.Model.Group = [part]  # what it runs over
+        say(o, StepDown=op["top"] - op["bottom"], **heights)
+        o.LayerMode, o.CutPattern, o.CutPatternAngle = "Single-pass", "ZigZag", op["turned"]
+        o.StepOver, o.SampleInterval = max(100 * t["over"] / t["d"], 1), SAMPLE
+        o.LinearDeflection, o.AngularDeflection = MESH, 0.1
+        o.BoundaryEnforcement, o.BoundaryAdjustment = True, op["past"] + t["d"] / 2  # it reads this from the ball's rim
     else:
         o.Locations = [FreeCAD.Vector(x, y, 0) for x, y in op["at"]]
         say(o, **heights)
@@ -111,6 +178,7 @@ for k, (program, op) in enumerate(operations):
             say(o, RetractHeight=op["top"] + 2)
     job.Stock = stock_with(op["beside"])
     o.Proxy.execute(o)
+    job.Model.Group = models
     made.setdefault(program, []).append(o)
     moves[f"{k + 1}, {program}: {op['name']}"] = sum(c.Name in ("G1", "G2", "G3", "G73", "G81", "G82", "G83", "G84") for c in o.Path.Commands)
 

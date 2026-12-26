@@ -22,7 +22,7 @@ being how far the first process may leave the face from nominal (aicad help Part
 
 Tools (d, flute, out: how far it stands from its holder; holder: its steps from there up; force: the most it pushes)
   making.mill(...)  corner=: its end's radius    making.twist_drill(...)  a drill, reamer or boring head of its size
-  making.tap(...)
+  making.tap(...)   making.chamfer_mill(...)  angle=: its whole cone's, 90deg for a 45deg edge; tip=: its end's width
 
 What holds it: making.vise(fixed, moving, rest=, ...), making.straps(point, ..., rest=, away=, ...),
   making.bolted(point, ..., rest=, washer=, seat=, ...): a screw through a hole it has by then, its outside left free (a gear).

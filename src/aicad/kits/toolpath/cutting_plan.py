@@ -14,6 +14,7 @@ from aicad.kits.making.route import RouteTool
 from aicad.kits.toolpath.gcode_reader import CONTROLS
 
 CODE = "bad-toolpath"
+RIDGE = 0.02  # mm: how high the ridges between a ball mill's passes are left
 bad = partial(ModelError, code=CODE)
 
 
@@ -51,7 +52,8 @@ def cut(tool: RouteTool, *, speed, feed, plunge=None, down=None, over=None, leav
     `down` and `over`, the depth and the width of a roughing pass; `leave` (0.2mm, a tenth of a small cutter) stays on the
     walls for the finishing pass, which goes `finish` deep at a time (its diameter, within its flutes). `plunge` is its feed
     straight down (a third of `feed`), `flutes` its cutting edges. A drill feeds at `feed`, `peck` deep at a time (its
-    diameter); a tap needs its `pitch`, and its feed is its speed times that."""
+    diameter); a tap needs its `pitch`, and its feed is its speed times that. A ball mill's `down` is the height of the steps
+    left for it on a curve, and its `over`, how far apart its passes are, may be left out."""
     source = caller_source()
     if not isinstance(tool, RouteTool):
         raise bad(f"toolpath.cut takes a tool of the route (making.mill, twist_drill, tap), got {value_text(tool)}", source=source)
@@ -82,6 +84,11 @@ def cut(tool: RouteTool, *, speed, feed, plunge=None, down=None, over=None, leav
         return ToolCut(tool, turns, rate, rate, t.flute, t.d, 0.0, t.flute, flutes,
                    size(peck, "peck", t.d, t.flute, "how deep it goes before it clears its chips, within its flutes"), 0.0,
                    source)
+    if t.point > 0:  # a chamfer mill: one pass unless told, as wide as the chamfer is
+        return ToolCut(tool, turns, rate, down_rate, size(down, "down", t.flute, t.flute, "the depth of a pass, within its cone"),
+                       t.d, 0.0, t.flute, flutes, 0.0, 0.0, source)
+    if t.ball:  # as close as leaves ridges `RIDGE` high on the steepest side, which its passes both ways cross at 45deg
+        over = size(over, "over", 2 * math.sqrt(t.d * RIDGE / 2), t.d, "how far apart its passes are") * mm
     return ToolCut(tool, turns, rate, down_rate, size(down, "down", None, t.flute, "the depth of a roughing pass, within its flutes"),
                size(over, "over", None, t.d, "the width of a roughing pass, within its diameter"),
                _over(leave, "length", f"{what} leave", source, zero=True) if leave is not None else min(0.2, t.d / 10),

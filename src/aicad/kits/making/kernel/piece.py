@@ -8,7 +8,7 @@ from OCP.gp import gp_Trsf
 from aicad.core.features import Holes
 from aicad.core.graph import FeatureInstance, Ref
 from aicad.hole.kernel.hole_checks import hole_axes
-from aicad.kernel.faces import FaceKey, bounds
+from aicad.kernel.faces import FaceKey
 from aicad.kernel.lint_common import face_names
 from aicad.kernel.made import Made
 from aicad.kits.making.kernel.shapes import box_of, cast_blank, triangles
@@ -146,10 +146,7 @@ class Workpiece:
         return np.concatenate(out), unread
 
     def ends(self) -> tuple:
-        """The finished piece's box."""
-        if len(self.bodies) == 1 and np.allclose(self.bodies[0].turn, np.eye(3)):
-            lo, hi = np.asarray(bounds(self.bodies[0].node.local_body.shape)).reshape(2, 3) + self.bodies[0].shift
-            return lo, hi
+        """The finished piece's box, off its triangles: OpenCascade's own box is loose round a curved face."""
         p = self.tris.reshape(-1, 3)
         return p.min(axis=0), p.max(axis=0)
 

@@ -1,10 +1,11 @@
 """`toolpath.gcode_ok` on a small tray: the checks held to G-code written here in place of FreeCAD's, right and then wrong in one
 known way each; and FreeCAD itself, where it is installed."""
+import math
 import shutil
 
 import pytest
 
-from aicad import M5, Box, Holes, N, Part, build, hole, kN, mm, rpm
+from aicad import M5, Box, Chamfer, Datum, Fillet, Holes, N, Part, Revolve, Sketch, build, deg, hole, kN, mm, rpm
 from aicad.analysis.program import Answer, Settled
 from aicad.core.units import minute
 from aicad.kernel.export import export
@@ -178,8 +179,6 @@ def test_the_metal_a_project_says_is_the_parts(freecad):
 
 
 def test_a_slope_gets_no_toolpath_and_no_pass(freecad):
-    from aicad import Chamfer
-
     class Sloped(Tray):
         def build(self):
             Tray.build(self)
@@ -187,6 +186,145 @@ def test_a_slope_gets_no_toolpath_and_no_pass(freecad):
 
     got = checked(Sloped)
     assert "neither level nor upright" in got[MAKES].message and not got[MAKES].passed
+
+
+def chamfer_mill(name="10mm chamfer mill", d=10 * mm, **kw):
+    return making.chamfer_mill(name, d=d, out=30 * mm, holder=SLIM, force=150 * N, **kw)
+
+
+class Bevelled(Tray):
+    """The tray with 1mm off its top's left edge and off the bore's rim."""
+
+    mill = chamfer_mill()
+    jaws = {"width": 50 * mm, "grip": 8 * mm}
+
+    def build(self):
+        Tray.build(self)
+        self.edge = Chamfer(1 * mm, edges_between=(self.body.top, self.body.left))
+        self.rim = Chamfer(1 * mm, edges_between=(self.body.top, self.bore.wall))
+        self.ask = {"cuts": (*CUTS, toolpath.cut(self.mill, speed=8000 * rpm, feed=600 * mm / minute, flutes=2))} | self.ask
+
+    def route(self):
+        b = self.body
+        return making.route(making.block(3 * mm, above=2 * mm, below=0 * mm, front=0 * mm, back=0 * mm), making.setup(
+            "op10", up="+z", tools=(FACE, END, DRILL, TAP, self.mill), hold=making.vise(
+                b.front, b.back, rest=b.bottom, **self.jaws, height=40 * mm, force=5 * kN, friction=0.2)),
+            fine=1 * mm)
+
+
+def bevelled_by_hand(z=18.0, x=0.0, r=10.0, down="G1 Z{z} F200") -> str:
+    """The tray's file with its sides faced, then the chamfers: the left edge is at the right of the machine."""
+    down = down.format(z=z)
+    sides = ["G0 X-4 Y-10 Z27"] + [w for a, b in ((-4, 64), (64, -4)) for z in (16, 12, 8, 4, 0)
+                                  for w in (f"G0 X{a} Y-10", f"G1 Z{z} F200", "G1 Y50 F1200", "G0 Z27")]
+    bevels = ["M6 T5", "G43 H5", "M3 S8000", f"G0 X{61 + x} Y50 Z27", down, "G1 Y-10 F600", "G0 Z27",
+              f"G0 X{40 + r} Y20", down, f"G3 X{40 + r} Y20 I{-r} J0 F600", "G0 Z27", "M5", "M2"]
+    cleared = by_hand().replace("G0 Z27\nM5\nM6 T3", "\n".join(["G0 Z27", *sides, "M5", "M6 T3"]))
+    return cleared.replace("M2\n", "") + "\n".join(bevels) + "\n"
+
+
+def test_right_chamfers_pass(freecad):
+    freecad["text"] = bevelled_by_hand()
+    got = checked(Bevelled)
+    assert not failed(got), [c.message for c in got.values()]
+    op = freecad["programs"][0].operations[-1]
+    assert (op.kind, op.top, op.width) == ("chamfer", pytest.approx(20), pytest.approx(1))
+    assert sum(map(any, op.sharp[0])) == 2  # the left edge and the rim, and no slit between a mesh's triangles
+
+
+@pytest.mark.parametrize("change, face, words", [
+    ({"z": 17.9}, "edge", "cut into"),
+    ({"z": 18.1}, "edge", "metal left"),
+    ({"x": -0.1}, "edge", "cut into"),
+    ({"x": 0.1}, "edge", "metal left"),
+    ({"r": 10.1}, "rim", "cut into"),
+    ({"r": 9.9}, "rim", "metal left"),
+])
+def test_a_chamfer_a_tenth_out_is_seen(freecad, change, face, words):
+    freecad["text"] = bevelled_by_hand(**change)
+    got = checked(Bevelled)
+    assert MAKES in failed(got), got[MAKES].message
+    assert face in got[MAKES].message and words in got[MAKES].message
+
+
+def test_a_chamfer_mill_brought_down_too_fast(freecad):
+    freecad["text"] = bevelled_by_hand(down="G0 Z{z}")
+    got = checked(Bevelled)
+    assert "a rapid move runs" in got[CLEAR].message and not got[CLEAR].passed
+
+
+@pytest.mark.parametrize("change, words, faces", [
+    ({"mill": chamfer_mill(angle=60 * deg)}, "neither level nor upright", ("edge", "rim")),
+    ({"mill": chamfer_mill(d=30 * mm, tip=24 * mm)}, "no room beside", ("rim",)),  # it doesn't go into the bore
+    ({"jaws": {"width": 70 * mm, "grip": 19 * mm}}, "no room beside", ("edge",)),  # the jaws stand at the edge's ends
+])
+def test_a_chamfer_its_mill_cannot_cut(freecad, change, words, faces):
+    freecad["text"] = bevelled_by_hand()
+    got = checked(type("Asked", (Bevelled,), change))
+    assert not got[MAKES].passed and words in got[MAKES].message
+    assert [f for f in ("edge", "rim") if f"{f}.face" in got[MAKES].message] == list(faces)
+
+
+BALL = making.mill("6mm ball mill", d=6 * mm, corner=3 * mm, flute=12 * mm, out=30 * mm, holder=SLIM, force=150 * N)
+
+
+class Rounded(Bevelled):
+    """The tray with its top's left edge rounded to 4mm."""
+
+    mill = BALL
+
+    def build(self):
+        Tray.build(self)
+        self.edge = Fillet(4 * mm, edges_between=(self.body.top, self.body.left))
+        self.ask = {"cuts": (*CUTS, toolpath.cut(self.mill, speed=10000 * rpm, feed=1200 * mm / minute, down=1.5 * mm))} | self.ask
+
+
+def rounded_by_hand(r=4.0, passes=30) -> str:
+    """The tray's file with its sides faced, then the ball along the edge, from its top down."""
+    out = [bevelled_by_hand().split("M6 T5")[0] + "M6 T5", "G43 H5", "M3 S10000", "G0 X56 Y50 Z27"]
+    for k in range(passes + 1):
+        a = math.pi / 2 * k / passes
+        x, z = 56 + (r + 3) * math.sin(a), 16 + (r + 3) * math.cos(a) - 3
+        out += [f"G1 X{x:.4f} Z{z:.4f} F400", f"G1 Y{-10 if k % 2 == 0 else 50} F1200"]
+    return "\n".join([*out, "G0 Z27", "M5", "M2"]) + "\n"
+
+
+def test_a_right_curve_passes(freecad):
+    freecad["text"] = rounded_by_hand()
+    got = checked(Rounded)
+    assert not failed(got), [c.message for c in got.values()]
+    program = freecad["programs"][0]
+    runs = [op for op in program.operations if op.kind == "curve"]
+    assert [(op.turned, op.past, op.bottom) for op in runs] == [(0, 3, pytest.approx(13)), (90, 3, pytest.approx(13))]
+    assert len(program.solids) == 1 and program.solids[0][0].startswith("ISO-10303-21")
+    x, _, z = runs[0].spots[0]
+    assert math.hypot(x - 56, z - 16) == pytest.approx(4, abs=0.01)
+
+
+@pytest.mark.parametrize("change, words", [({"r": 3.9}, "cut into"), ({"r": 4.1}, "metal left"), ({"passes": 6}, "metal left")])
+def test_a_curve_cut_wrong_is_seen(freecad, change, words):
+    freecad["text"] = rounded_by_hand(**change)
+    got = checked(Rounded)
+    assert not got[MAKES].passed and "edge.face" in got[MAKES].message and words in got[MAKES].message
+
+
+@pytest.mark.parametrize("change, words", [
+    ({"jaws": {"width": 70 * mm, "grip": 15 * mm}}, "a clamp in its ball mill's way"),
+    ({"mill": chamfer_mill()}, "neither level nor upright"),
+])
+def test_a_curve_no_ball_can_cut(freecad, change, words):
+    freecad["text"] = rounded_by_hand()
+    assert words in checked(type("Asked", (Rounded,), change))[MAKES].message
+
+
+def test_a_curve_that_leans_over(freecad):
+    class Under(Rounded):
+        def build(self):
+            Rounded.build(self)
+            self.under = Fillet(2 * mm, edges_between=(self.body.bottom, self.body.right))
+
+    freecad["text"] = rounded_by_hand()
+    assert "leans over in its setup" in checked(Under)[MAKES].message
 
 
 def test_only_passing_gcode_is_exported(freecad, tmp_path):
@@ -239,3 +377,91 @@ def test_freecads_files_for_grbl():
     got = checked(Grbl)
     assert got[MAKES].passed and got[FORCE].passed
     assert "grbl 1.1 has no G84" in got[CLEAR].message
+
+
+class Sink(Bevelled):
+    """A deep countersink, taken in passes, and a wider chamfer on the edge."""
+
+    mill = chamfer_mill("16mm countersink", d=16 * mm)
+
+    def build(self):
+        Tray.build(self)
+        self.screw_head = Chamfer(3 * mm, edges_between=(self.body.top, self.bore.wall))
+        self.edge = Chamfer(1.5 * mm, edges_between=(self.body.top, self.body.left))
+        self.ask = {"cuts": (*CUTS, toolpath.cut(self.mill, speed=8000 * rpm, feed=600 * mm / minute, down=1 * mm, flutes=2))}
+
+
+@needs_freecad
+@pytest.mark.parametrize("part", [Bevelled, Sink, type("Flat", (Bevelled,), {"mill": chamfer_mill(tip=2 * mm)}),
+                                  type("Grbl", (Bevelled,), {"control": "grbl"})])
+def test_freecads_own_chamfers(part):
+    got = checked(part)
+    assert got[MAKES].passed and got[FORCE].passed, [c.message for c in got.values()]
+    assert got[CLEAR].passed or "grbl 1.1 has no G84" in got[CLEAR].message
+
+
+class Pocketed(Rounded):
+    """The tray's bore with its floor's corner rounded."""
+
+    def build(self):
+        Rounded.build(self)
+        self.floor = Fillet(4 * mm, edges_between=(self.bore.wall, self.bore.bottom))
+
+
+class Domed(Rounded):
+    """A dome 4mm high on a 32 x 32 x 8mm block, its foot rounded."""
+
+    jaws = {"width": 24 * mm, "grip": 4 * mm}
+
+    def build(self):
+        self.body = Box(32 * mm, 32 * mm, 8 * mm)
+        self.up = Datum.axial("+z")
+        self.dome = Revolve(Sketch.path(start=(0 * mm, 0 * mm)).line_to((9 * mm, 8 * mm)).arc_to(
+            (0 * mm, 145 ** 0.5 * mm), center=(0 * mm, 0 * mm), ccw=True).close().on(self.up), angle=360 * deg)
+        self.root = Fillet(4 * mm, edges_between=(self.body.top, self.dome.side))
+        self.ask = {"cuts": (*CUTS[:2], toolpath.cut(self.mill, speed=10000 * rpm, feed=1200 * mm / minute, down=1.5 * mm))}
+
+    def route(self):
+        r = Rounded.route(self)
+        return making.route(r.blank, making.setup("op10", up="+z", tools=(FACE, END, self.mill), hold=r.setups[0].hold), fine=1 * mm)
+
+
+@needs_freecad
+@pytest.mark.slow
+@pytest.mark.parametrize("part", [Rounded, Pocketed, Domed])
+def test_freecads_own_curves(part):
+    got = checked(part)
+    assert not failed(got), [c.message for c in got.values()]
+
+
+@needs_freecad
+@pytest.mark.slow
+def test_a_corner_sharper_than_the_ball_is_seen():
+    class Tight(Rounded):
+        def build(self):
+            Rounded.build(self)
+            self.floor = Fillet(1.5 * mm, edges_between=(self.bore.wall, self.bore.bottom))
+
+    got = checked(Tight)
+    assert not got[MAKES].passed and "floor.face" in got[MAKES].message and "metal left" in got[MAKES].message
+
+
+class Over(Rounded):
+    """Its edge rounded on the side it lies on first, so it is turned over for it."""
+
+    def build(self):
+        Rounded.build(self)
+        self.under = Fillet(3 * mm, edges_between=(self.body.bottom, self.body.right))
+
+    def route(self):
+        r, b = Rounded.route(self), self.body
+        return making.route(r.blank, making.setup("op10", up="+z", tools=r.setups[0].tools, hold=r.setups[0].hold), making.setup(
+            "op20", up="-z", tools=(END, self.mill), makes=(self.under,), hold=making.vise(
+                b.front, b.back, rest=b.top, width=40 * mm, grip=8 * mm, height=40 * mm, force=5 * kN, friction=0.2)), fine=1 * mm)
+
+
+@needs_freecad
+@pytest.mark.slow
+def test_a_curve_on_the_other_side():
+    got = checked(Over)
+    assert not failed(got), [c.message for c in got.values()]

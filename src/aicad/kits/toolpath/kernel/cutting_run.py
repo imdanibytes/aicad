@@ -38,6 +38,21 @@ def lowest(px, py, d, r: float) -> np.ndarray:
     return np.where((off2 <= r * r) & ((first <= last) | still), fall, np.inf)
 
 
+def lowest_ball(px, py, d, r: float) -> np.ndarray:
+    """`lowest` for the tip of a ball of radius `r`."""
+    dx, dy, dz = d
+    long = np.hypot(dx, dy)
+    still = long < 1e-9
+    safe = np.where(still, 1.0, long)
+    along = np.where(still, 0.0, (px * dx + py * dy) / safe)
+    half2 = r * r - np.maximum(px * px + py * py - along * along, 0.0)
+    half = np.sqrt(np.maximum(half2, 0.0))
+    fall = np.where(still, 0.0, dz / safe)
+    best = np.clip(along - fall * half / np.sqrt(1 + fall * fall), 0.0, long)  # where on its way it is lowest over the point
+    up2 = np.where(still, half2, half2 - (best - along) ** 2)
+    return np.where(up2 >= 0, r - np.sqrt(np.maximum(up2, 0.0)) + np.where(still, np.minimum(dz, 0.0), fall * best), np.inf)
+
+
 @dataclass
 class Met:
     """The worst of one kind of trouble: how `deep` (mm), `where` (x, y, z of the tip) and on which `line`; `count` moves
@@ -263,8 +278,11 @@ class MillingRun:
         py = (stock.y0 + rows * stock.pitch - s.a[:, 1])[:, None, None] + steps[None, :, None]
         by = tuple(s.d[:, k][:, None, None] for k in range(3))
         out = np.full((len(s.a), size, size), np.inf)
-        for r, z in _end(tool, outer=False):
-            np.minimum(out, lowest(px, py, by, r) + z, out=out)
+        if tool.ball:
+            out = lowest_ball(px, py, by, tool.d / 2)
+        else:
+            for r, z in _end(tool, outer=False):
+                np.minimum(out, lowest(px, py, by, r) + z, out=out)
         return out + s.a[:, 2][:, None, None], rows, cols
 
     def _reaches(self, tool) -> list:
@@ -325,6 +343,14 @@ def cut_down_to(cuts, xy, outer: bool) -> np.ndarray:
     for tool, a, d in cuts:
         flat = (np.abs(d[:, 2]) < 1e-9) | (np.hypot(d[:, 0], d[:, 1]) < 1e-9)
         bottom = np.round(a[:, 2] + np.minimum(d[:, 2], 0.0), 6)
+        if tool.kind == "mill" and tool.point > 0:
+            _under_cone(tool, a[flat], d[flat], bottom[flat], points, out)
+            for radius, z in _end(tool, outer=outer):
+                _slanting(a[~flat], d[~flat], xy, radius, z, out)
+            continue
+        if tool.ball:
+            _slanting(a, d, xy, tool.d / 2, 0.0, out, lowest_ball)
+            continue
         for radius, z in _end(tool, outer=outer):
             for level in np.unique(bottom[flat]):  # the deepest first: what it reaches no other takes lower
                 due = np.flatnonzero(out > level + z)
@@ -336,14 +362,25 @@ def cut_down_to(cuts, xy, outer: bool) -> np.ndarray:
     return out
 
 
+def _under_cone(tool, a, d, bottom, points, out) -> None:
+    """Bring `out` down to where a chamfer mill's cone takes each point as it runs level or straight down."""
+    for level in np.unique(bottom):
+        at = bottom == level
+        lines = shapely.linestrings(np.stack([a[at, :2], a[at, :2] + d[at, :2]], axis=1))
+        (due, _), far = shapely.STRtree(lines).query_nearest(points, max_distance=tool.d / 2, return_distance=True, all_matches=False)
+        up = np.maximum(far - tool.tip / 2, 0.0) * tool.point / ((tool.d - tool.tip) / 2)
+        np.minimum.at(out, due, level + up)
+
+
 def _within(lines, points, r: float) -> np.ndarray:
     """Which of `points` are within `r` of one of `lines`."""
     which, _ = shapely.STRtree(lines).query_nearest(points, max_distance=r * (1 + 1e-12), all_matches=False)
     return np.unique(which)
 
 
-def _slanting(a, d, xy, r: float, z: float, out) -> None:
-    """Bring `out` down to where the stretches that go down as they go along take each point."""
+def _slanting(a, d, xy, r: float, z: float, out, end=lowest) -> None:
+    """Bring `out` down to where the stretches take each point, whether they go down as they go along or not. `end`: the
+    tool's end."""
     if not len(a):
         return
     tree = shapely.STRtree(shapely.points(xy))
@@ -351,7 +388,7 @@ def _slanting(a, d, xy, r: float, z: float, out) -> None:
         a_, d_ = a[part], d[part]
         lines = shapely.linestrings(np.stack([a_[:, :2], a_[:, :2] + d_[:, :2]], axis=1))
         k, at = tree.query(lines, predicate="dwithin", distance=r)
-        np.minimum.at(out, at, lowest(xy[at, 0] - a_[k, 0], xy[at, 1] - a_[k, 1], tuple(d_[k].T), r) + a_[k, 2] + z)
+        np.minimum.at(out, at, end(xy[at, 0] - a_[k, 0], xy[at, 1] - a_[k, 1], tuple(d_[k].T), r) + a_[k, 2] + z)
 
 
-__all__ = ["Heaviest", "StockTops", "Met", "SweepRecord", "MillingRun", "cut_down_to", "lowest"]
+__all__ = ["Heaviest", "StockTops", "Met", "SweepRecord", "MillingRun", "cut_down_to", "lowest", "lowest_ball"]

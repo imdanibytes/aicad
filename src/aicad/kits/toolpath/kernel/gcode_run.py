@@ -13,7 +13,7 @@ from scipy.spatial import cKDTree
 from aicad.kits.making.kernel.shapes import filled, spread_over
 from aicad.kits.toolpath.freecad_ask import ask_freecad
 from aicad.kits.toolpath.gcode_reader import CONTROLS, GcodeFile, read_gcode
-from aicad.kits.toolpath.kernel.setup_plan import CONE, cam_tool, faces_finely, facing, normals, plan_setup
+from aicad.kits.toolpath.kernel.setup_plan import CONE, cam_tool, faces_finely, facing, plan_setup
 from aicad.kits.toolpath.kernel.cutting_run import StockTops, SweepRecord, MillingRun, cut_down_to
 
 CUBES = 24_000_000  # of the stock's lattice, at most
@@ -83,15 +83,31 @@ def marks_of(fine: list, tol: float) -> Marks:
             far = cKDTree(rim).query(q, distance_upper_bound=2.5 * tol)[0] > 2 * tol
             q, which = q[far], which[far]
         p.append(q)
-        n.append(normals(t)[which])
+        n.append(_facing(t)[which])
         on.append(np.full(len(q), i))
     p, n, on = np.concatenate(p), np.concatenate(n), np.concatenate(on)
     return Marks(p, n, on, np.ones(len(p), bool), np.zeros(len(p), bool))
 
 
+def _corners(t) -> np.ndarray:
+    """The number of each triangle's corners (n, 3), one number a place."""
+    return np.unique(t.reshape(-1, 3).round(6), axis=0, return_inverse=True)[1].reshape(-1, 3)
+
+
+def _facing(t) -> np.ndarray:
+    """Which way the face looks at each of its triangles, evened with those round it by their areas: a sliver beside the top of a
+    dome has three corners in a line along it, and leans anywhere."""
+    corners, n = _corners(t), np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+    at = np.zeros((corners.max() + 1, 3))
+    for k in range(3):
+        np.add.at(at, corners[:, k], n)
+    even = (at / np.maximum(np.linalg.norm(at, axis=1), 1e-300)[:, None])[corners].sum(axis=1)
+    return even / np.maximum(np.linalg.norm(even, axis=1), 1e-300)[:, None]
+
+
 def _rim(t, tol: float) -> np.ndarray:
     """Points `tol` apart along the edges only one triangle of the face has."""
-    corners = np.unique(t.reshape(-1, 3).round(6), axis=0, return_inverse=True)[1].reshape(-1, 3)
+    corners = _corners(t)
     pairs = np.concatenate([corners[:, [0, 1]], corners[:, [1, 2]], corners[:, [2, 0]]])
     ends = np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]])
     _, first, count = np.unique(np.sort(pairs, axis=1), axis=0, return_index=True, return_counts=True)

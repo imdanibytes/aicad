@@ -93,7 +93,7 @@ def _worked(run, stage, c, near, reach: float, swept, floor: bool) -> bool:
     elif len(close):
         z = run.p[close] @ up
         close = close[z <= z.min() + 2 * run.h]
-    return bool(len(close)) and bool(run.swept(stage, run.p[close], run.pn[close], run.slack, swept).any())
+    return bool(len(close)) and bool(run.swept(stage, close, run.slack, swept).any())
 
 
 def left_round(run) -> list:

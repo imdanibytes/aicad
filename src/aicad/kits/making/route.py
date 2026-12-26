@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from aicad.core.directions import direction, direction_name
 from aicad.core.graph import Feature, FeatureInstance, ModelError, Ref
 from aicad.core.part import Port
-from aicad.core.units import Quantity, mm, require, value_text
+from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.making.removal import Cutter
 
@@ -126,14 +126,14 @@ def _steps(holder, what: str, source) -> tuple:
                    f"and a length", source) from None
 
 
-def _tool(kind: str, name: str, source, *, d, flute, out, holder, force, of, corner=0 * mm, shank=None, point=0.0):
+def _tool(kind: str, name: str, source, *, d, flute, out, holder, force, of, corner=0 * mm, shank=None, point=0.0, tip=0.0):
     what = f"{kind} {name!r}"
     if of not in YOUNG:
         raise _bad(f"{what} of= is {' or '.join(map(repr, YOUNG))}, got {value_text(of)}", source)
     tool = Cutter(name, _length(d, f"{what} d", source), _length(flute, f"{what} flute", source),
                 _length(out, f"{what} out", source), _steps(holder, what, source),
                 _length(corner, f"{what} corner", source, zero=True),
-                None if shank is None else _length(shank, f"{what} shank", source), kind, point)
+                None if shank is None else _length(shank, f"{what} shank", source), kind, point, tip)
     fault = tool.fault()
     if fault is not None:
         raise _bad(f"{what}: {fault}", source)
@@ -148,6 +148,21 @@ def mill(name: str, *, d, flute, out, holder, force, corner=0 * mm, shank=None, 
     (`cnc.cutting_force(...).peak` works one out). `of`: `"carbide"` or `"steel"`."""
     return _tool("mill", name, caller_source(), d=d, flute=flute, out=out, holder=holder, force=force, of=of,
                  corner=corner, shank=shank)
+
+
+def chamfer_mill(name: str, *, d, out, holder, force, angle=90 * deg, tip=0 * mm, of: str = "carbide") -> RouteTool:
+    """`making.chamfer_mill("10mm chamfer mill", d=10*mm, angle=90*deg, out=30*mm, holder=((40*mm, 60*mm),), force=150*N)`: a
+    pointed mill that cuts sloped edges with its cone: `angle` is the whole cone's (90deg cuts a 45deg chamfer), `d` its widest,
+    `tip` how far it is across at its end (0: a point)."""
+    source, what = caller_source(), f"chamfer_mill {name!r}"
+    whole = float(require(angle, "angle", f"{what} angle", source).to(deg))
+    if not 10 <= whole <= 170:
+        raise _bad(f"{what} angle= is its whole cone's, 10 to 170deg, got {value_text(angle)}", source)
+    across = _length(tip, f"{what} tip", source, zero=True)
+    high = (_length(d, f"{what} d", source) - across) / 2 / math.tan(math.radians(whole / 2))
+    if high <= 0:
+        raise _bad(f"{what} tip= is less than its d=, got {value_text(tip)}", source)
+    return _tool("mill", name, source, d=d, flute=high * mm, out=out, holder=holder, force=force, of=of, point=high, tip=across)
 
 
 def twist_drill(name: str, *, d, flute, out, holder, force, of: str = "steel") -> RouteTool:

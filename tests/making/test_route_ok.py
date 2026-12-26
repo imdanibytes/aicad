@@ -1,7 +1,7 @@
 """`making.route_ok` on small parts: a route that works, and routes each wrong in one known way."""
 import pytest
 
-from aicad import M5, Assembly, Box, Cylinder, Draft, Extrude, Fillet, Holes, N, Part, Sketch, W, build, deg, hole, kN, mm
+from aicad import M5, Assembly, Box, Cylinder, Datum, Draft, Extrude, Fillet, Holes, N, Part, Revolve, Sketch, W, build, deg, hole, kN, mm
 from aicad.kits import making, thermal
 from aicad.kits.making.kernel.carried_out import Run
 from aicad.kits.making.kernel.piece import Workpiece
@@ -305,3 +305,59 @@ def test_a_lighter_tool_listed_later_does_not_excuse_the_one_that_cut_the_face()
     light = making.mill("12mm end mill", d=12 * mm, flute=40 * mm, out=45 * mm, holder=HOLDER, force=5 * N)
     c = checked(Fin, op((heavy, light), gives=0.05 * mm), level="heavy")["op10 is stiff enough"]
     assert c.status == "fail" and "16mm end mill" in c.message, c.message
+
+
+@pytest.mark.parametrize("ask, words", [
+    ({"angle": 180 * deg}, "10 to 170deg"),
+    ({"tip": 10 * mm}, "less than its d="),
+    ({"out": 2 * mm}, "2"),
+])
+def test_a_chamfer_mill_that_is_none(ask, words):
+    from aicad.core.graph import ModelError
+    with pytest.raises(ModelError, match=words):
+        making.chamfer_mill("bad", **({"d": 10 * mm, "out": 30 * mm, "holder": SLIM, "force": 100 * N} | ask))
+
+
+class Domed(Part):
+    """A dome 8mm high on a 50 x 40 x 12mm block, its foot and two edges rounded."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+    out = 30 * mm
+
+    def build(self):
+        self.body = Box(50 * mm, 40 * mm, 12 * mm)
+        self.up = Datum.axial("+z")
+        self.dome = Revolve(Sketch.path(start=(0 * mm, 0 * mm)).line_to((12 * mm, 12 * mm)).arc_to(
+            (0 * mm, 288 ** 0.5 * mm), center=(0 * mm, 0 * mm), ccw=True).close().on(self.up), angle=360 * deg)
+        self.foot = Fillet(4 * mm, edges_between=(self.body.top, self.dome.side))
+        self.edge = Fillet(3 * mm, edges_between=(self.body.top, self.body.left))
+
+    def checks(self):
+        b = self.body
+        end, ball = (making.mill(f"{name} mill", d=d * mm, corner=c * mm, flute=2 * mm, out=self.out, holder=((60 * mm, 60 * mm),),
+                                 force=100 * N) for name, d, c in (("8mm end", 8, 0), ("6mm ball", 6, 3)))
+        yield from making.route_ok(self, making.route(
+            making.block(3 * mm, above=4 * mm, below=0 * mm, front=0 * mm, back=0 * mm), making.setup(
+                "op10", up="+z", tools=(end, ball), hold=making.vise(b.front, b.back, rest=b.bottom, width=36 * mm, grip=5 * mm,
+                                                                     height=40 * mm, force=5 * kN, friction=0.2)), fine=1 * mm))
+
+
+def test_a_curved_top_can_be_made():
+    """No face of it is level but one, and that one runs smoothly into the foot."""
+    got = {c.name: c for c in build(Domed(), level="heavy").checks}
+    assert got["every face is made"].passed, got["every face is made"].message
+
+
+def test_a_curved_top_a_holder_stands_off():
+    class Short(Domed):
+        out = 3 * mm
+
+    got = {c.name: c for c in build(Short(), level="heavy").checks}
+    assert not got["every face is made"].passed
+
+
+def test_a_bare_side_of_a_domed_block_is_no_cut():
+    """OpenCascade's own box of a dome is loose, and no side of the block lay on it."""
+    lo, hi = Workpiece(build(Domed()).built, Profile()).ends()
+    assert lo == pytest.approx([-25, -20, 0], abs=1e-9) and hi == pytest.approx([25, 20, 288 ** 0.5], abs=0.01)

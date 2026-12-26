@@ -14,7 +14,7 @@ It builds with checks and runs the deferred `build_order` too, which takes minut
 | `parts/` | one file per made part, named `<id>-<path>`: a machined part's STEP in its shop frame, a printed part's STL and 3MF in its print pose |
 | `<root>.step` | the whole machine as an XCAF assembly STEP: a product per part definition named `<id> <designation>`, an instance per placement, colour by process |
 | `holes/`, `holes.md` | a hole table per machined part (CSV, and Markdown for people) |
-| `cam.md`, `cam.csv` | the CAM index: per made part its process, material (with the yield the checks read: its temper), blank, the 3D model to program from, its 2D files (a sheet part's flat, the drawing's DXF views), its hole table, setups and the threads to tap. aicad writes no toolpaths or G-code: any CAM program takes these files |
+| `cam.md`, `cam.csv` | the CAM index: per made part its process, material (with the yield the checks read: its temper), blank, the 3D model to program from, its 2D files (a sheet part's flat, the drawing's DXF views), its hole table, setups and the threads to tap. any CAM program takes these files; for simple milled parts `aicad export --format gcode` has FreeCAD write the G-code (`aicad help toolpath`) |
 | `sliced/` | with `slicing.prints_ok` on a printed part: the file its printer runs ([Slicing printed parts](slicing.md)) |
 | `cuts.tsv`, `cuts.md` | what is bought by length and how each end is machined; the cables' cut list after it |
 | `build-order.md` | the steps numbered across the tree, sub-assemblies first, each tagged `verified` |

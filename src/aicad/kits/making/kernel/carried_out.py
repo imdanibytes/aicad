@@ -115,6 +115,8 @@ class Run:
         keys = ((at[:, 0] * wide[1] + at[:, 1]) * wide[2] + at[:, 2]) * len(piece.faces) + self.on[mine]
         first = mine[np.unique(keys, return_index=True)[1]]
         self.p, self.pn, self.pf = self.points[first], self.normals[first], self.on[first]
+        curved = [i for i in self.needed if np.ptp(self.pn[self.pf == i], axis=0).max(initial=0.0) > 1e-3]
+        self.round = np.isin(self.pf, curved)
         self.done = np.zeros(len(first), bool)
         self.by = np.full(len(first), -1)
         self.bored = np.zeros(len(first), bool)  # made by a drill
@@ -281,18 +283,19 @@ class Run:
 
     # --- what is made -----------------------------------------------------------------------------------------------
 
-    def swept(self, stage, p, n, off: float, low=None) -> np.ndarray:
-        """Which points `p` (with outward normals `n`) this setup's mills swept: at their own height where the face
-        looks up, else `off` away from it (`low`: one mill's own map)."""
-        up = stage.turn[2]
-        level = n @ up > LOOKS_UP
+    def swept(self, stage, which, off: float, low=None) -> np.ndarray:
+        """Which of the points `which` of the faces this setup's mills swept: at their own height where a flat face looks
+        up, else `off` away from it (`low`: one mill's own map). Over the top of a curved face a round cutter's map is as rough
+        as down its side."""
+        p, n = self.p[which], self.pn[which]
+        level = (n @ stage.turn[2] > LOOKS_UP) & ~self.round[which]
         q = (p + np.where(level[:, None], 0.0, off) * n) @ stage.turn.T
         i, j, ok = stage.grid.cells(q)
         low = np.where(ok, (stage.swept if low is None else low)[np.clip(j, 0, stage.grid.ny - 1), np.clip(i, 0, stage.grid.nx - 1)], np.inf)
         return low <= q[:, 2] + SAME
 
     def _mark(self, k: int, stage) -> None:
-        got = self.swept(stage, self.p, self.pn, self.slack if self.sense == SURE else SAME)
+        got = self.swept(stage, slice(None), self.slack if self.sense == SURE else SAME)
         for at, way, r, a, b in stage.drilled:
             rel = self.p - at
             t = rel @ way
@@ -313,6 +316,7 @@ class Run:
         if len(late):
             q = self.p[late] + self.slack * self.pn[late]
             tight[late] = cKDTree(self.points[::3]).query(q, distance_upper_bound=self.slack)[0] < ROOM * self.slack
+            tight[late] |= self._runs_into_a_curve(late)
         for i in sorted(self.needed):
             mine = np.flatnonzero(self.pf == i)
             good, bad = mine[self.done[mine]], mine[~self.done[mine]]
@@ -329,6 +333,15 @@ class Run:
             else:
                 out[i] = (MADE, soft)
         return out
+
+    def _runs_into_a_curve(self, at) -> np.ndarray:
+        """Which of the points `at` a curved face starts beside smoothly: the maps can't tell where."""
+        if not self.round.any():
+            return np.zeros(len(at), bool)
+        far, k = cKDTree(self.p[self.round]).query(self.p[at], distance_upper_bound=self.slack)
+        near = np.isfinite(far)
+        near[near] = (self.pn[self.round][k[near]] * self.pn[at][near]).sum(axis=1) > LOOKS_UP
+        return near & ~self.round[at]
 
     def makes_along(self, k: int, way) -> bool:
         """Whether setup `k` makes anything placed along `way`: a face that looks along it, or a hole's end or axis."""

@@ -224,7 +224,7 @@ There are more under [examples/](examples/): a crew capsule, a freeform mouse, a
 
 ## What it does not do
 
-aicad is alpha software, and before 1.0 a minor version may change the modelling language. Its strength, stiffness, heat and vibration checks are hand-calculation, beam-frame and lumped models with stated bounds, not finite element analysis or CFD. It writes no toolpaths or G-code: the fab pack holds the files a CAM program takes. A passing build means the stated checks hold, and a person still reviews a design before it is made or relied on.
+aicad is alpha software, and before 1.0 a minor version may change the modelling language. Its strength, stiffness, heat and vibration checks are hand-calculation, beam-frame and lumped models with stated bounds, not finite element analysis or CFD. It works out no toolpaths itself: the fab pack holds the files a CAM program takes, and for simple milled parts FreeCAD writes the G-code, which aicad checks in simulation (`aicad help toolpath`); none of it has been cut on a real machine. A passing build means the stated checks hold, and a person still reviews a design before it is made or relied on.
 
 ## The guide
 

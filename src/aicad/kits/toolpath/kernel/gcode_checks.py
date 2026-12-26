@@ -44,9 +44,11 @@ def _setup(run: GcodeRun, name: str):
 def off_part(run: GcodeRun) -> list:
     """`[(what is wrong, a point of it or None)]`: faces the files leave metal on or cut into."""
     piece, out = run.run.piece, []
-    unplanned = {i for s in run.setups for i in s.plan.unplanned}
+    plans = [s.plan for s in run.setups]
+    unplanned = {i: why for p in plans for i, why in p.unplanned.items()
+                 if all(i in q.unplanned for q in plans if i in q.stage.mine)}  # else another setup makes it
     for i in sorted(unplanned):
-        out.append((f"{piece.name(i)} is neither level nor upright in its setup, and only faces that are get a toolpath", None))
+        out.append((f"{piece.name(i)} {unplanned[i]}", None))
     for i, bad in run.gouged().items():
         out.append((f"{piece.name(i)} is cut into{_by(run, bad, False, len(out))}", run.marks.p[bad[0]]))
     for i, bad in run.left().items():

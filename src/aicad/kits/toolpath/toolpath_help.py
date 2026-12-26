@@ -35,8 +35,14 @@ What is checked, on the text of the files alone
   <setup>'s cuts stay within     each mill's heaviest cut, by the metal in its way, against the force= its making.mill
   their tools' force             states, which is what route_ok held the clamps to. kc= for a metal aicad has no figure for
 
-What it can cut: flat floors, upright walls, drilled and tapped holes, from any number of setups. A slope, a fillet or a
-curved top gets no toolpath, and the check fails and names the face.
+What it can cut, from any number of setups
+- flat floors, upright walls, drilled and tapped holes
+- chamfers and countersinks, by a making.chamfer_mill with the chamfer's own slope
+- fillets, domes and other slopes, by a ball mill (making.mill with corner= half its d=): the flat mills before it leave steps
+  its down= high, and it runs over them along X and then along Y, over= apart (left out: as close as leaves 0.02mm ridges).
+  A corner rounder than the ball fits; a sharper one stays full, and the check says so
+A face that leans over, that a clamp or the part leaves no room beside, or that no tool of the setup is there for gets no
+toolpath: the check fails and names it.
 
 How far to trust it
 - Nothing written by this kit has been cut on a real machine. Run each file in the air first.

@@ -106,3 +106,11 @@ def test_the_material_seen_from_another_side_is_never_too_low():
     assert highest_within(top, grid, (1.0, 10.0), 0.4)[0] == -np.inf
     cut = blocks.drop(lambda p: p[:, 2] > 9.5)
     assert cut.full.sum() == 5 * 5 * 5
+
+
+def test_a_chamfer_mill_is_read_as_discs_either_side_of_its_cone():
+    cone = Cutter("c", 10.0, 4.0, 30.0, ((14.0, 60.0),), point=4.0, tip=2.0)
+    for outer, side in ((False, 1), (True, -1)):
+        for radius, z in cone.cutting(outer):
+            assert side * (z - (radius - 1.0)) >= -1e-9  # the cone is 1mm out at its tip and 45 degrees
+        assert max(r for r, _ in cone.cutting(outer)) == 5.0

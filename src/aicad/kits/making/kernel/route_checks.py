@@ -223,7 +223,7 @@ def _loads(run, k: int, stage) -> list:
     """`[(force, point, tool)]`: each cut this setup makes, at the furthest points it makes it."""
     out, up = [], stage.turn[2]
     for t, _, swept in stage.cuts:
-        p = run.p[run.swept(stage, run.p, run.pn, run.slack, swept) & (run.by == k)]
+        p = run.p[run.swept(stage, slice(None), run.slack, swept) & (run.by == k)]
         if not len(p):
             continue
         ends = sorted({int(np.argmax(p @ d)) for d in _directions(stage.turn)})
@@ -343,7 +343,7 @@ def gives(run, k: int, inside, young: float) -> list:
     mine = np.flatnonzero((run.by == k) & ~run.bored)
     by = np.full(len(mine), -1)
     for m, (_, _, swept) in reversed(list(enumerate(stage.cuts))):
-        by[run.swept(stage, run.p[mine], run.pn[mine], run.slack, swept)] = m
+        by[run.swept(stage, mine, run.slack, swept)] = m
     mine, by = mine[by >= 0], by[by >= 0]
     if not len(mine):
         return []

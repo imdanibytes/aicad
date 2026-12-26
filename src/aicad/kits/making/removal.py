@@ -23,6 +23,7 @@ from scipy.ndimage import maximum_filter, maximum_filter1d
 
 SURE, MAYBE = "sure", "maybe"
 RINGS = 8  # flat discs a rounded cutter end is read as
+CONE_STEP = 0.1  # mm: the height of the discs a cone is read as, at most
 SETTLED = 1e-3  # mm: a pass that lowers nothing by more than this is the last
 PASSES = 200
 
@@ -102,7 +103,7 @@ class Cutter:
     """A cutter in its holder, sizes in mm from its tip up: cutting diameter `d` with end corner radius `corner` (d/2: a
     ball) over `flute`; a neck or shank of `shank` from there to the holder's face, `out` above the tip; then the
     holder, `((diameter, length), ...)` from its face up, its last step taken to go on up as the spindle's nose.
-    `point`: a drill's, the height of its cone."""
+    `point`: a drill's or a chamfer mill's, the height of its cone, `tip` across at its end (a chamfer mill cuts with it)."""
 
     name: str
     d: float
@@ -113,6 +114,12 @@ class Cutter:
     shank: float | None = None
     kind: str = "mill"
     point: float = 0.0
+    tip: float = 0.0
+
+    @property
+    def ball(self) -> bool:
+        """Whether its end is half a ball."""
+        return self.kind == "mill" and self.corner > self.d / 2 - 1e-9
 
     def fault(self) -> str | None:
         """What is wrong with these sizes, or None."""
@@ -131,6 +138,10 @@ class Cutter:
         """The cutting end as flat discs, `[(radius, height above the tip)]`: `outer`, discs the end lies inside (an
         obstacle's reading), else discs that lie inside it (what it clears)."""
         r, c = self.d / 2, self.corner
+        if self.kind == "mill" and self.point > 0:
+            n = max(RINGS, math.ceil(self.point / CONE_STEP))
+            out = [(self.tip / 2 + (r - self.tip / 2) * k / n, self.point * k / n) for k in range(n + 1)]
+            return [(out[k + 1][0], out[k][1]) for k in range(n)] if outer else out
         if c <= 1e-9:
             return [(r, 0.0)]
         out = []

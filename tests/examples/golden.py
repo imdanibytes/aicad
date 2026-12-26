@@ -52,6 +52,7 @@ OVERRIDES = {"tire/parts/tire.py": {"tire.casing.pitch": "150mm"}}
 # under heavy; the whole drone is built at heavy with its build order, which a target that is not here leaves out
 LEVELS = {"engine/parts/rod_strength.py": "medium", "drone/parts/arm.py": "medium", "snap_clip/parts/clip.py": "medium",
           "snap_box/parts/snap_box.py": "medium",  # build_order can't put a snap-on lid on (#425)
+          "key_rack/parts/key_rack.py": "medium",  # above it, only the slicer's checks and the build order
           "drone/parts/drone.py": "heavy",
           "change_gear/parts/change_gear.py": "medium"}  # its G-code needs FreeCAD, which this may run without
 BINARY = {".step", ".stp", ".stl", ".3mf", ".png", ".pdf", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".webm", ".glb",

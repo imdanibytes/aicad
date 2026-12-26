@@ -1,0 +1,17 @@
+# Bins for loose Allen keys and a gauge that sizes them, printed in resin with no supports on an Elegoo Saturn 2.
+[project]
+process = "sla"
+material = "blu"
+
+[sla]
+build_volume = ["218.88mm", "122.88mm", "250mm"]
+layer_height = "0.05mm"
+
+# Siraya Tech Blu Obsidian Black (the regular Blu's figures, not Nylon Black's or Lava Black's), by its maker's data sheet, washed and cured:
+# https://siraya.tech/pages/blu-tough-resin-tds-for-regular-blu
+[materials.blu]
+extends = "resin_tough"
+modulus = 1800
+yield_strength = 51        # a shop, MatterHackers, lists 39 for the same resin
+max_service_temp = 45       # softens at 70 under load: well short of it
+min_wall = 1.5

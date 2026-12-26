@@ -52,7 +52,7 @@ class Tray(Part):
                                                             | self.ask))
 
 
-def by_hand(z=6.0, r=7.0, tip=7.74) -> str:
+def by_hand(z=6.0, r=7.0, tip=7.74, rings=(1.5, 3, 4.5, 6)) -> str:
     """The tray's file by hand: the top in two passes, the bore in rings, the hole drilled and tapped. The fixed jaw is
     at the back of the machine and closes on the part's front, so the part stands turned half round."""
     out = ["G17 G21 G90 G94 G64 P0.01", "M6 T1", "G43 H1", "M3 S5000", "G0 X-20 Y10 Z27"]
@@ -61,7 +61,7 @@ def by_hand(z=6.0, r=7.0, tip=7.74) -> str:
     out += ["M5", "M6 T2", "G43 H2", "M3 S10000", "G0 X40 Y20 Z27", "G0 Z21"]
     for down in (17, 14, 11, 8, z):
         out += [f"G1 X40 Y20 Z{down} F200"]
-        for ring in (1.5, 3, 4.5, 6, r):
+        for ring in (*rings, r):
             out += [f"G1 X{40 + ring} Y20 F1200", f"G3 X{40 + ring} Y20 I{-ring} J0"]
         out += ["G1 X40 Y20"]
     out += ["G0 Z27", "M5", "M6 T3", "G43 H3", "M3 S4000", "G0 X10 Y20 Z27", f"G98 G83 X10 Y20 Z{tip} R22 Q3 F200", "G80",

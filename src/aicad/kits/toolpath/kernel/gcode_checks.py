@@ -78,11 +78,19 @@ def bent_off(run: GcodeRun, kc) -> list:
     worst: dict = {}
     for b in out_by(run, bends(run, kc)):
         i = int(run.marks.on[b.mark])
-        if i not in worst or b.off > worst[i].off:
+        if i not in worst or b.worst > worst[i].worst:
             worst[i] = b
-    return [(f"{run.run.piece.name(i)} comes out more than {run.tol:g}mm off: the {b.cut.tool.name} bends {b.off:.3f}mm there under "
-             f"{b.push:.0f}N ({b.deep:.2g}mm deep, {b.wide:.2g}mm wide). A lighter finishing pass (leave=, finish=), or a "
-             f"stouter or shorter tool", run.marks.p[b.mark]) for i, b in sorted(worst.items(), key=lambda w: -w[1].off)]
+    return [(f"{run.run.piece.name(i)} {_bent(run, b)}", run.marks.p[b.mark])
+            for i, b in sorted(worst.items(), key=lambda w: -w[1].worst)]
+
+
+def _bent(run, b) -> str:
+    size = f"({b.deep:.2g}mm deep, {b.wide:.2g}mm wide)"
+    if b.keeps is None:
+        return (f"comes out more than {run.tol:g}mm off: the {b.cut.tool.name} bends {b.off:.3f}mm there under {b.push:.0f}N {size}. "
+                f"A lighter finishing pass (leave=, finish=), or a stouter or shorter tool")
+    return (f"is cut into before it is finished: the {b.cut.tool.name} can bend {b.into:.3f}mm towards it {size}, on a path "
+            f"{max(b.keeps, 0):.2g}mm off it. More left on it (leave=), a lighter cut (down=, over=), or a stouter or shorter tool")
 
 
 def unread(run: GcodeRun) -> list:

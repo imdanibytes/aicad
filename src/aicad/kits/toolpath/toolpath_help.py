@@ -48,9 +48,9 @@ toolpath: the check fails and names it.
 How far to trust it
 - Nothing written by this kit has been cut on a real machine. Run each file in the air first.
 - The simulated cutter is round, at its nominal size. Its bend is read at about 1,500 spots or more on the walls, under the
-  most its teeth push, either way off its path unless the cut is too thin to pull it in. An earlier pass that bends
-  through the metal it is to leave isn't seen. Nor is the give of the part (route_ok's gives= reads it), the holder or the
-  machine, or chatter, heat, wear and packed chips. Drills' and taps' forces aren't read, nor is a thread's own shape.
+  most its teeth push, either way off its path unless the cut is too thin to pull it in. An earlier pass is held
+  to the metal it leaves: it may not bend through that into the wall. Not read: the give of the part (route_ok's gives=
+  reads it), the holder or the machine, and chatter, heat, wear and packed chips. Drills' and taps' forces aren't read, nor is a thread's own shape.
 - After the first setup the stock is read on a lattice of a quarter of a millimetre or so, and a holder that would touch
   it by less than that isn't seen.
 - A point nearer than twice within= to a face's own edge isn't read; a face with no other is said to be unread.

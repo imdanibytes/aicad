@@ -96,3 +96,24 @@ def test_a_bend_adds_to_how_far_the_path_is_off(freecad, short, stout, long):  #
     for got, right in ((checked(), stout), (checked(part, cuts=cuts), long)):
         assert failed(got) == (set() if right else {MAKES}), got[MAKES].message
         assert "8mm end mill" in got[MAKES].message
+
+
+@pytest.mark.parametrize("out, rings, right", [(30, (2, 4, 6.97), True), (75, (2, 4, 6.97), False), (75, (2, 4, 6.75, 6.97), True)])
+def test_a_roughing_pass_that_bends_through_what_it_leaves(spots, freecad, out, rings, right):  # noqa: F811
+    """The bore's rings at 2 and 4mm, then one 3mm deep and nearly 3mm wide that leaves 0.03mm, or 0.25mm
+    for a light one to follow, then the wall's own."""
+    left = 0.03
+    freecad["text"] = by_hand(rings=rings)
+    part, cuts = long_mill(out)
+    got = checked(part, cuts=cuts)
+    earlier = [b for b in spots if b.keeps is not None]
+    assert failed(got) == (set() if right else {MAKES}), got[MAKES].message
+    assert bool(earlier) != right
+    if right:
+        return
+    assert "bore.wall is cut into before it is finished: the 8mm end mill can bend 0." in got[MAKES].message
+    turn = math.acos(1 - 2 * (3 - left) / 8)
+    chip = 3 * 0.04 * math.sin(turn)  # all three teeth's on one, by the runout assumed for so light a feed
+    pull = 350 * chip ** -0.25 * chip * 3 * (math.sin(turn) - 0.3 * math.cos(turn))
+    assert np.median([b.into for b in earlier]) == pytest.approx(bend(cuts[1].tool, pull, 1.5), rel=0.2)
+    assert np.median([b.keeps for b in earlier]) == pytest.approx(left, abs=0.01)

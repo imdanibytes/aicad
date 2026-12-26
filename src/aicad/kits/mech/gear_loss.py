@@ -2,12 +2,12 @@
 
 `MeshLoss(mesh, torque=, speed=, width=, oil=, oil_temp=)` is a spur pair's (external, or a ring and its pinion) by
 Anderson and Loewenthal's method (`NASA_TP_1622`): the teeth sliding on each other, the oil film they roll through, and
-the gears' windage; in an ester oil the teeth slide by NASA's later friction for one (`NASA_ESTER`). `BearingLoss(kind,
-...)` is a rolling bearing's friction (`SCHAEFFLER`). `PlanetaryLoss` adds up a stage with its ring held: every sun and
+the gears' windage; in an ester oil the teeth slide by NASA's later friction for one (`ester_friction`).
+`BearingLoss(kind, ...)` is a rolling bearing's friction (`SCHAEFFLER`). `PlanetaryLoss` adds up a stage with its ring held: every sun and
 ring mesh and planet bearing at the speeds they have about the carrier.
 
 Each has its `power` with the `least` and `most` it may be, for these methods are good to a factor, not to a percent: a
-mesh's from the tests its method was compared with (`MESH_SPREAD`, `ESTER_SPREAD`), a bearing's from the maker's
+mesh's from the tests its method was compared with (`MESH_SPREAD`, `ESTER_WARMTH`), a bearing's from the maker's
 factors for its kind. Oil that a gear dips into and churns is not counted: these are gears fed by a jet or a mist.
 
     loss = mech.MeshLoss(STAGE, torque=271 * N * m, speed=2000 * rpm, width=40 * mm, oil=OIL, oil_temp=66)
@@ -48,14 +48,25 @@ NASA_ESTER = Source("NASA TM-83716, Anderson, Loewenthal and Black, An Analytica
                     url="https://ntrs.nasa.gov/api/citations/19840017538/downloads/19840017538.pdf",
                     note="read 2026-12-26: Benedict and Kelley tested mineral oils, and these slide several times "
                          "easier. Fitted from 0.69 to 1.03GPa, 11 to 46m/s and 23 to 71C, and carried past them here. "
-                         "The discs were polished, so rougher teeth may slide harder: the most is a mineral oil's")
-ESTER_SPREAD = Source("NASA CR-175029, Tevaarwerk, Constitutive Modelling of Lubricants in Concentrated Contacts "
+                         "Its one temperature term, rising, is an average over those speeds: its level is read at the "
+                         "middle of its tests, 47C, and the rest is ESTER_WARMTH's")
+ESTER_WARMTH = Source("NASA CR-175029, Tevaarwerk, Constitutive Modelling of Lubricants in Concentrated Contacts "
                       "(1985)",
                       "two more ester turbine oils (NS-6774 and Royco 555) on polished discs, 1.0 to 1.9GPa, 10 to "
-                      "30m/s, 31 to 82C: friction from 0.39 to 1.05 times NASA TM-83716's", "standard",
+                      "30m/s, 31 to 82C: at 10m/s friction falls 0.66% a degree as the oil warms, at 30m/s it rises "
+                      "0.2%. The least measured is 0.71 of the friction here at 10m/s, 0.37 at 30m/s", "standard",
                       url="https://ntrs.nasa.gov/api/citations/19860008278/downloads/19860008278.pdf",
-                      note="48 points read off appendix I's curves at a slide to roll of 0.15, 2026-12-26")
-ESTER_LEAST = 0.39  # ESTER_SPREAD's
+                      note="48 points read off appendix I's curves at a slide to roll of 0.15, 2026-12-26, and a line "
+                           "put through them; at 10m/s it falls in each of the 8 pairs. Its figures 5-6 and 5-7 have "
+                           "both oils' gear friction fall 16 to 20% from 80 to 100C. Under 10m/s it is held")
+GROUND_TEETH = Source("Britton, Elcoate, Alanou, Evans and Snidle, Effect of Surface Finish on Gear Tooth Friction, "
+                      "ASME Journal of Tribology 122 (2000)",
+                      "gears in a gas turbine oil: superfinishing ground teeth from about 0.4 to 0.05um Ra took "
+                      "typically 30% off their friction", "standard", url="https://doi.org/10.1115/1.555367",
+                      note="only its abstract read, 2026-12-26. NASA TM-83716's discs were polished to 0.05um, so its "
+                           "friction is over 0.7 for ground teeth; superfinished gears lose that much less")
+POLISHED = 0.7  # GROUND_TEETH's
+ESTER_MIDDLE = 47.0  # C, the middle of NASA_ESTER's tests
 SCHAEFFLER = Source("Schaeffler medias, Friction and increases in temperature",
                     "a rolling bearing's friction torque: f1 P dm from its load, and f0 (nu n)^(2/3) dm^3 1e-7 from "
                     "its oil (160 for (nu n)^(2/3) under nu n = 2000), N mm", "standard",
@@ -89,24 +100,32 @@ def mineral_friction(per_width: float, mu: float, vs: float, vt: float) -> float
 
 
 def ester_friction(per_width: float, mu: float, vs: float, vt: float, req: float, temp: float) -> float:
-    """The friction in an ester turbine oil at `temp` C between teeth of relative radius `req` (m); the rest as
-    `mineral_friction`'s (`NASA_ESTER`)."""
+    """The friction in an ester turbine oil at `temp` C between ground teeth of relative radius `req` (m); the rest as
+    `mineral_friction`'s. `NASA_ESTER`'s level, its trend with temperature by `ESTER_WARMTH`, rougher by
+    `GROUND_TEETH`."""
     pressure = 1.902e-4 * math.sqrt(per_width / req)  # Hertz's greatest, GPa, steel on steel
     slip, bend = 2 * vs / vt, 0.35
     s = min(slip, bend)
-    friction = (0.00209 + 0.01696 * pressure - 3.553e-5 * vt + 8.739e-5 * temp + 6.998e-4 * math.log(s)
+    friction = (0.00209 + 0.01696 * pressure - 3.553e-5 * vt + 8.739e-5 * ESTER_MIDDLE + 6.998e-4 * math.log(s)
                 + 0.01734 * s - 0.0173 * s * s)
+    roll = min(max(vt / 2, 10.0), 30.0)  # the speeds `ESTER_WARMTH` was measured at, held at its ends
+    friction *= math.exp((-0.0066 + 0.0078 * math.log(roll / 10)) * (temp - ESTER_MIDDLE))
     if slip > bend:
         at_bend = mineral_friction(per_width, mu, bend * vt / 2, vt)
         friction *= mineral_friction(per_width, mu, vs, vt) / at_bend if at_bend else 0.0
-    return max(friction, 0.001)
+    return max(friction, 0.001) / POLISHED
+
+
+def ester_least(vt: float) -> float:
+    """The least friction over `ester_friction`'s that ESTER_WARMTH's discs measured, at rolling `vt` (m/s)."""
+    return 0.71 - 0.017 * (min(max(vt / 2, 10.0), 30.0) - 10)
 
 
 def contact_loss(load: float, width: float, mu: float, va: float, vb: float, req: float,
                  ester_at: float | None = None) -> tuple[float, float]:
     """(sliding, rolling) W lost where two flanks touch: `load` (N) over `width` (m), oil `mu` (cP), the surfaces'
     speeds `va` and `vb` (m/s) along the flanks and their relative radius `req` (m), by `NASA_TP_1622`; in an ester at
-    `ester_at` C, sliding by `NASA_ESTER`."""
+    `ester_at` C, sliding by `ester_friction`."""
     vs, vt = abs(va - vb), va + vb
     if vt <= 0:
         return 0.0, 0.0
@@ -150,8 +169,8 @@ class MeshLoss(_Loss):
     (a `mech.Oil`, or a name in `mech.OILS`) and running at `oil_temp` C (`NASA_TP_1622`: the oil leaving the mesh is
     the nearest guess). `sliding`, `rolling` and `windage` add up to `power`, and `efficiency` is what is left; the
     gears' bearings are not in it (`BearingLoss`). `least` to `most` is `MESH_SPREAD`'s in a mineral oil; an ester
-    slides easier (`NASA_ESTER`), from `ESTER_SPREAD`'s smooth discs to as hard as a mineral oil. A helical or a rack
-    pair is refused: the method is a spur pair's."""
+    slides easier (`NASA_ESTER`), from the least of `ESTER_WARMTH`'s tests to as hard as a mineral oil. A
+    helical or a rack pair is refused: the method is a spur pair's."""
 
     def __init__(self, mesh: Mesh, *, torque, speed, width, oil, oil_temp):
         self._source = source = caller_source()
@@ -173,7 +192,7 @@ class MeshLoss(_Loss):
         turn_a, turn_b = (rpm * 2 * math.pi / 60 for rpm in (self.speed.value, rpm_b))
         load = self.torque.value / (mesh.a.radii()[1] / 1000)
         ester = self.oil.base == "ester"
-        sliding = rolling = as_mineral = 0.0
+        sliding = rolling = as_mineral = smooth = 0.0
         step = (end - start) / _STEPS
         for i in range(_STEPS):
             along = start + (i + 0.5) * step
@@ -184,13 +203,14 @@ class MeshLoss(_Loss):
             as_mineral += slid * step / pitch
             if ester:
                 slid, _ = contact_loss(*touch, self.oil_temp)
+                smooth += slid * step / pitch * ester_least(turn_a * along + turn_b * to_b)
             sliding += slid * step / pitch
             rolling += rolled * step / pitch
         wind = sum(windage(face, g.pitch_d.value / 2000, rpm, mu)
                    for g, rpm in ((mesh.a, self.speed.value), (mesh.b, rpm_b)))
         self.sliding, self.rolling, self.windage = sliding * W, rolling * W, wind * W
         rest, (least, most) = rolling + wind, SPREAD
-        self._set(sliding + rest, (ESTER_LEAST if ester else least) * sliding + least * rest,
+        self._set(sliding + rest, (smooth if ester else least * sliding) + least * rest,
                   most * (as_mineral + rest))
         self._carried(self.torque.value * turn_a)
 

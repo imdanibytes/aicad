@@ -8,7 +8,7 @@ import pytest
 from aicad import N, deg, m, mm, rpm
 from aicad.errors import AicadError
 from aicad.kits import mech
-from aicad.kits.mech.gear_loss import SPREAD, contact_loss, ester_friction, mineral_friction, windage
+from aicad.kits.mech.gear_loss import SPREAD, contact_loss, ester_friction, ester_least, mineral_friction, windage
 
 SPUR = mech.Mesh(mech.GearSpec(48, 3.175 * mm), mech.GearSpec(80, 3.175 * mm))
 # 50cP at 66C, TP-1622's estimate of the teeth's oil
@@ -124,12 +124,38 @@ def test_an_ester_slides_easier_than_a_mineral_oil():
     contact = {"mu": 5.0, "vs": 3.0, "vt": 40.0}
     ester = [ester_friction(w, req=0.02, temp=71, **contact) for w in (4e5, 8e5)]
     mineral = [mineral_friction(w, **contact) for w in (4e5, 8e5)]
-    # by hand at 0.8506GPa, slide to roll 0.15: 0.00209 + 0.01443 - 0.00142 + 0.00620 - 0.00133 + 0.00260 - 0.00039
-    assert ester[0] == pytest.approx(0.0222, abs=2e-4)
+    # by hand at 0.8506GPa, slide to roll 0.15: 0.00209 + 0.01443 - 0.00142 + 0.00411 - 0.00133 + 0.00260 - 0.00039 =
+    # 0.02009 at 47C; at 20m/s it falls 0.12% a degree, and ground teeth are over 0.7
+    assert ester[0] == pytest.approx(0.02009 * math.exp(-0.00119 * 24) / 0.7, rel=0.003)
     assert ester[0] < mineral[0] and ester[1] / ester[0] > 1.2 > mineral[1] / mineral[0]
     # one value either side of the slide to roll where the fit ends
     ends = [ester_friction(4e5, 5.0, slip * 20, 40.0, 0.02, 71) for slip in (0.3499, 0.3501)]
     assert ends[0] == pytest.approx(ends[1], rel=1e-3)
+
+
+@pytest.mark.parametrize("oil, pressure, cool, warm", [
+    # friction NASA CR-175029 measured at a slide to roll of 0.15, 10m/s and 30m/s, cool then warm (C)
+    ("NS-6774", 1.0, (34, 0.0215, 0.008), (78, 0.0135, 0.012)), ("NS-6774", 1.59, (38, 0.032, 0.018), (77, 0.0265, 0.018)),
+    ("Royco 555", 1.26, (35, 0.028, 0.015), (79, 0.020, 0.015)), ("Royco 555", 1.92, (37, 0.0355, 0.021), (77, 0.0305, 0.0215))])
+def test_a_warmer_ester_slides_easier_at_a_gears_speed_only(oil, pressure, cool, warm):
+    """#409: one temperature term for all speeds had cooler oil lose less, where NASA's gearbox lost more."""
+    def at(temp, speed):
+        per_width = (pressure / 1.902e-4) ** 2 * 0.02
+        return ester_friction(per_width, 5.0, 0.15 * speed, 2 * speed, 0.02, temp)
+
+    assert at(warm[0], 10) < at(cool[0], 10) and at(warm[0], 30) > at(cool[0], 30)
+    assert at(warm[0], 10) / at(cool[0], 10) == pytest.approx(warm[1] / cool[1], rel=0.2)
+    assert at(warm[0], 2) == pytest.approx(at(warm[0], 10), rel=0.03)  # no test is slower: held
+    for temp, slow, fast in (cool, warm):  # polished discs: over 0.7 for ground teeth, and none is under the least
+        assert ester_least(20) * 0.95 < slow / (0.7 * at(temp, 10)) < 1.0
+        assert ester_least(60) * 0.95 < fast / (0.7 * at(temp, 30)) < 1.0
+
+
+def test_cooler_oil_loses_more_in_a_helicopters_stage():
+    sun_planet, planet_ring = _oh58()
+    cool, warm = (mech.PlanetaryLoss(sun_planet, planet_ring, torque=1405 * N * m, speed=1620 * rpm, oil=OIL_K,
+                                     oil_temp=temp, **OH58).power for temp in (60, 99))
+    assert cool > warm
 
 
 def test_an_esters_range_is_smooth_discs_to_a_mineral_oils_most():

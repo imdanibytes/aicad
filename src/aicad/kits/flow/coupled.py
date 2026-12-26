@@ -1,5 +1,5 @@
-"""The flow kit's three solves, each a plugin of its own (`aicad.kits.flow`): the air past the parts it wets
-(`FlowPast`), the heat inside a part (`HeatInside`), and how a part bends (`Bends`). None knows of the others: each reads
+"""The flow kit's solves, each a plugin of its own (`aicad.kits.flow`): the air past the parts it wets
+(`FlowPast`, and `Wind` in open air), the heat inside a part (`HeatInside`), and how a part bends (`Bends`). None knows of the others: each reads
 and writes facets by name, and the core settles whatever loop they make.
 
 What passes between them passes on the part's own points, as totals: `load` (N) and `heat_in` (W) at each point.
@@ -7,18 +7,19 @@ A pressure or a film value would have to be read at points that the air's mesh d
 temperatures `heat_at`, falling by `film` as the part warms: once the loop agrees, `film` plays no part in the answer.
 
 Pure Python and numpy: never imports OCP or `aicad.kernel`."""
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
 from aicad.analysis.entity_keys import PartKey
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.field_mesh import Field, FieldMesh
-from aicad.kits.flow.mesh_geometry import face_vectors, moved
+from aicad.kits.flow.mesh_geometry import face_vectors, moved, pushes, rubbed
 from aicad.analysis.plugin import Coupled, FacetValue
-from aicad.kits.flow.case import FlowCase, FlowResult, Fluid, Inlet, Outlet, WallSide
+from aicad.kits.flow.case import FlowCase, FlowResult, Fluid, Inlet, Mirror, Outlet, WallSide
 from aicad.kits.flow.conduct import Solid
 from aicad.kits.flow.foam_run import OPENFOAM, solve
+from aicad.kits.flow.layers import GROW
 from aicad.kits.flow.transfer import Attachment, MeshFollower
 from aicad.analysis import elements as el
 from aicad.kits.solid import solid_statics
@@ -26,6 +27,15 @@ from aicad.kits.solid import solid_statics
 STEADY = 0.01  # the share a trembling flow's mean may still drift by
 STEPS = 6000
 GUIDE = 2.0  # times the air's own mean film: a guide that is too stiff only slows the loop, one too soft shakes it
+RATIO = 1.5  # how much coarser the second mesh is
+SAFE, ORDER = 3.0, 2  # Roache's grid convergence index for two meshes and second-order schemes: an answer's band is this
+# many times what the finer mesh is reckoned to be off by yet
+DEEP = 0.7
+RUB = 0.04  # a wall's own speed (the root of its rub over the fluid's density) on a flat plate, as a share of the stream's
+WALL = 30.0  # of the wall's own lengths (kinematic viscosity / its own speed): the first cell's most
+THICK = 2.0  # times that is still let by: a part's rub is not a flat plate's
+GROUND, SKIN = "ground", "skin"
+PUSHES = ("load", "push", "rub", "pressure_on", "rub_on")  # what the air does to a part: at its points, in all, on its faces
 AIR = ("air_velocity", "air_pressure", "air_temperature", "air_eddies")  # the air's own facets, on the assembly
 
 
@@ -39,9 +49,20 @@ class Grid:
     first: float
     layers: int = 6
 
+    @classmethod
+    def fitted(cls, size: float, at_parts: float, speed: float, fluid: Fluid) -> "Grid":
+        """The grid whose layers are together `DEEP` of the cells they stand under, and whose first is thin enough for
+        `fluid` at `speed` m/s: at most `WALL` of the wall's own lengths, by a flat plate's rub. The slow air over a
+        rounded front is a few millimetres deep: under thicker cells it reads several times deeper than it is, comes off the
+        part sooner, and a car's drag reads a fifth high however much its surface is refined."""
+        deep = DEEP * at_parts
+        first = min((GROW - 1) * deep / (GROW ** 6 - 1), WALL * fluid.kinematic / (RUB * speed) * 1000)
+        return cls(size, at_parts, first, int(np.ceil(np.log1p((GROW - 1) * deep / first) / np.log(GROW) - 1e-6)))
+
     def finer(self, by: float) -> "Grid":
-        """The same grid with every length divided by `by`, its layers as thick together."""
-        return Grid(self.size / by, self.at_parts / by, self.first / by, round(self.layers * by ** 0.7))
+        """The same grid with every length divided by `by`: as many layers, thinner together, as the cells they stand
+        on are smaller."""
+        return replace(self, size=self.size / by, at_parts=self.at_parts / by, first=self.first / by)
 
 
 @dataclass(frozen=True, eq=False)
@@ -68,17 +89,24 @@ class Wet:
 
 @dataclass(frozen=True, eq=False)
 class FluidSpace:
-    """The air's `mesh` as drawn, and how it meets each part (`wet`: `PartKey` -> `Wet`), whose patch bears its name."""
+    """The air's `mesh` as drawn, the cells on its walls `first` mm thick, and how it meets each part (`wet`: `PartKey` -> `Wet`), whose patch bears its name;
+    `rough`: the same on a mesh `RATIO` times coarser, whose answer says how far this one's may be off (None: `why`
+    there is none)."""
 
     mesh: FieldMesh
     wet: dict
     names: dict
+    first: float
+    rough: "FluidSpace | None" = None
+    why: str = "it was solved on one mesh"
 
 
 @dataclass(frozen=True)
 class FlowPast:
     """Air (or any `fluid`) in at `speed` m/s along `way` and `warm` °C at the patch `inlet`, out at `outlet`, past the
-    parts of the view `space`; every other wall at `walls` °C (None: insulated)."""
+    parts of the view `space`; every other wall at `walls` °C (None: insulated). It comes in with `turbulence` (a share of
+    its speed) in eddies of `eddies` mm. It slides along the patches `slides`, and `ground`, where there is one, moves
+    with it at `ground` m/s."""
 
     space: str
     scope: PartKey
@@ -87,17 +115,21 @@ class FlowPast:
     outlet: str
     speed: float
     way: tuple
-    warm: float
+    warm: float | None
     walls: float | None
     turbulent: bool
+    turbulence: float = 0.05
+    eddies: float = 1.0
+    slides: tuple = ()
+    ground: float | None = None
     cores: int = field(default=1, compare=False)
     source: str | None = field(default=None, compare=False)
     name = "flow.past"
     program = OPENFOAM
-    version = 1
+    version = 2
     reads = (Coupled("movement", why="a part that bends turns the flow round it"),
              Coupled("temperature_inside", why="a part that warms takes less heat from the flow"))
-    writes = ("load", "heat_in", "heat_at", "film", *AIR)
+    writes = (*PUSHES, "heat_in", "heat_at", "film", *AIR)
 
     @property
     def views(self) -> tuple:
@@ -106,44 +138,90 @@ class FlowPast:
     def _before(self, last) -> FlowResult | None:
         if last is None:
             return None
-        v, p, t, e = (last[f].values.get(self.scope) for f in AIR)
+        v, p, e = (last[f].values.get(self.scope) for f in AIR if f != "air_temperature")
+        t = last["air_temperature"].values.get(self.scope) if self.warm is not None else None
         k, omega, nut = e.values.T
         return FlowResult(v, p, t, {}, {}, {}, {}, {"k": k, "omega": omega, "nut": nut,
                                               "alphat": nut * self.fluid.density / 0.85}, "", 0, 0.0)
 
-    def solve(self, view):
-        space = view.attribute(self.space)[self.scope][0]
-        mesh, move, skins = space.mesh, view["movement"].values, view["temperature_inside"].values
+    def _flow(self, view, space, start) -> tuple:
+        """The flow in `space`: `(its mesh as the parts have moved it, the flow, each part's temperatures, each one's skin)`."""
+        mesh, move = space.mesh, view["movement"].values
         moves = np.zeros_like(mesh.points)
         for k, wet in space.wet.items():
             if k in move:
                 moves[wet.nodes] = wet.points.out(move[k].values) @ wet.turn.T
-        now = moved(mesh, MeshFollower(mesh, flat=(self.inlet, self.outlet)).follow(moves))
+        if moves.any():
+            mesh = moved(mesh, MeshFollower(mesh, flat=(self.inlet, self.outlet, *self.slides)).follow(moves))
+        at, skin = self._skins(view, space)
+        bounds = {n: WallSide(temperature=self.walls) for n in mesh.patches}
+        bounds |= {space.names[k]: WallSide(temperature=t) for k, t in skin.items()}
+        bounds |= {n: Mirror() for n in self.slides}
+        if self.ground is not None:
+            bounds[GROUND] = WallSide(velocity=tuple(self.ground * x for x in self.way))
+        bounds[self.inlet] = Inlet(velocity=tuple(self.speed * x for x in self.way), temperature=self.warm,
+                                   intensity=self.turbulence, scale=self.eddies)
+        case = FlowCase(mesh, self.fluid, {**bounds, self.outlet: Outlet()}, turbulent=self.turbulent, tolerance=1e-5,
+                        steady=STEADY, heeds=self.way, start=start)
+        return mesh, solve(case, steps=STEPS, cores=self.cores), at, skin
+
+    def _skins(self, view, space) -> tuple:
+        skins = view["temperature_inside"].values
         first = self.warm if self.walls is None else self.walls + 0.9 * (self.warm - self.walls)
         at = {k: skins[k] if k in skins else Field(wet.body, np.full(len(wet.body.points), first), "°C")
               for k, wet in space.wet.items()}
-        skin = {k: wet.faces.out(at[k].values) for k, wet in space.wet.items()}
-        walls = {n: WallSide(temperature=self.walls) for n in now.patches}
-        case = FlowCase(now, self.fluid, {
-            **walls, **{space.names[k]: WallSide(temperature=t) for k, t in skin.items()},
-            self.inlet: Inlet(velocity=tuple(self.speed * x for x in self.way), temperature=self.warm),
-            self.outlet: Outlet()}, turbulent=self.turbulent, tolerance=1e-5, steady=STEADY,
-            start=self._before(view.last))
-        flow = solve(case, steps=STEPS, cores=self.cores)
-        out = {f: {} for f in ("load", "heat_in")}
-        out |= {"heat_at": at, "film": {}}
+        return at, {k: wet.faces.out(at[k].values) for k, wet in space.wet.items()}
+
+    def solve(self, view):
+        space, start, near = view.attribute(self.space)[self.scope][0], self._before(view.last), None
+        if space.rough is not None:
+            now, rough, *_ = self._flow(view, space.rough, start and start.onto(space.rough.mesh))
+            near = {k: pushes(now, space.rough.names[k], rough) for k in space.wet}
+            start = start or rough.onto(space.mesh)
+        now, flow, at, skin = self._flow(view, space, start)
+        out = {f: {} for f in PUSHES}
+        bands = {f: {} for f in ("push", "rub")}
+        for k, wet in space.wet.items():
+            name = space.names[k]
+            area = np.linalg.norm(face_vectors(now, name), axis=1)
+            whole, rub = flow.traction[name].values, rubbed(now, name, flow)
+            out["load"][k] = Field(wet.body, wet.faces.back(whole * area[:, None]) @ wet.turn, "N")
+            size = np.linalg.norm(face_vectors(wet.body, SKIN), axis=1)[:, None]
+            for facet, on in (("pressure_on", whole - rub), ("rub_on", rub)):
+                out[facet][k] = Field(wet.body, wet.faces.by_face(on * area[:, None]) @ wet.turn / size, "N/mm²", SKIN)
+            for i, (facet, got) in enumerate(zip(("push", "rub"), pushes(now, name, flow))):
+                out[facet][k] = tuple(map(float, got))
+                if near is not None:
+                    off = SAFE * np.abs(got - near[k][i]) / (RATIO ** ORDER - 1) + flow.wobbles.get(name, np.zeros(3))
+                    bands[facet][k] = tuple(map(float, got - off)), tuple(map(float, got + off))
+        out |= self._heats(view, space, now, flow, at, skin)
+        eddies = np.column_stack([flow.extra.get(n, np.zeros(now.size("cells"))) for n in ("k", "omega", "nut")])
+        air = {"air_velocity": flow.velocity, "air_pressure": flow.pressure, "air_temperature": flow.temperature,
+               "air_eddies": Field(now, eddies, "SI", "cells")}
+        doubts = {k: why for k in space.wet if (why := space.why if space.rough is None else
+                                                self._too_thick(rubbed(now, space.names[k], flow), space.first))}
+        return {**{f: FacetValue(v, self.name, bands={k: b for k, b in bands.get(f, {}).items() if k not in doubts}, doubts=doubts if f in bands else {}) for f, v in out.items()},
+                **{f: FacetValue({self.scope: v}, self.name) for f, v in air.items() if f in self.writes}}
+
+    def _too_thick(self, rub, first: float) -> str:
+        """Why cells `first` mm thick cannot say what an eddying fluid does to a wall it rubs so (N/mm²), or nothing."""
+        own = np.sqrt(np.linalg.norm(rub, axis=1).mean() * 1e6 / self.fluid.density)  # m/s
+        lengths = own * first / 1000 / self.fluid.kinematic
+        if not self.turbulent or lengths <= THICK * WALL:
+            return ""
+        return (f"the first cells on it, {first:.2g}mm thick, are {lengths:.0f} of the wall's own lengths (at most "
+                f"{THICK * WALL:.0f}): the slow layer they stand for may be thinner than they are; take "
+                f"first={first * WALL / lengths:.2g} and more layers")
+
+    def _heats(self, view, space, now, flow, at, skin) -> dict:
+        out = {"heat_in": {}, "heat_at": at, "film": {}}
         for k, wet in space.wet.items():
             name = space.names[k]
             area = np.linalg.norm(face_vectors(now, name), axis=1)
             warmed = -flow.flux[name].values * area * 1e-6
-            out["load"][k] = Field(wet.body, wet.faces.back(flow.traction[name].values * area[:, None]) @ wet.turn, "N")
             out["heat_in"][k] = Field(wet.body, wet.faces.back(warmed), "W")
             out["film"][k] = self._film(view, k, warmed, area, skin[k])
-        eddies = np.column_stack([flow.extra.get(n, np.zeros(now.size("cells"))) for n in ("k", "omega", "nut")])
-        air = {"air_velocity": flow.velocity, "air_pressure": flow.pressure, "air_temperature": flow.temperature,
-               "air_eddies": Field(now, eddies, "SI", "cells")}
-        return {**{f: FacetValue(v, self.name) for f, v in out.items()},
-                **{f: FacetValue({self.scope: v}, self.name) for f, v in air.items()}}
+        return out
 
     def _film(self, view, k, warmed, area, skin) -> float:
         """The guide's film, W/(m²K), one for the part and kept through a loop: a map that changes as it is learnt
@@ -152,6 +230,21 @@ class FlowPast:
             return view.last["film"].values[k]
         cooler = np.maximum(np.abs(self.warm - skin), 1.0)
         return float(GUIDE * np.abs(warmed).sum() / (cooler * area * 1e-6).sum())
+
+
+@dataclass(frozen=True)
+class Wind(FlowPast):
+    """`FlowPast` in open air, all of it as warm as the parts: it carries no heat."""
+
+    name = "flow.wind"
+    reads = FlowPast.reads[:1]
+    writes = (*PUSHES, *(f for f in AIR if f != "air_temperature"))
+
+    def _skins(self, view, space) -> tuple:
+        return {}, {}
+
+    def _heats(self, view, space, now, flow, at, skin) -> dict:
+        return {}
 
 
 @dataclass(frozen=True)

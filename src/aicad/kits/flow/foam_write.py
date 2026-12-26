@@ -258,12 +258,17 @@ def control(case: FlowCase, steps: int) -> str:
 
 
 def _schemes(case: FlowCase) -> str:
-    """Second order in space (and in time): a first-order scheme's own smearing reads as viscosity."""
+    """Second order in space (and in time): a first-order scheme's own smearing reads as viscosity. A slope is fitted to the
+    cells round (least squares): summed over a cell's faces (Gauss) it is off by a share of itself on tetrahedra, however
+    fine they are, and a body's pressure drag with it (a sphere's read 7% high). The velocity's own slope only corrects
+    what is carried, and stays Gauss's: fitted, it is not bounded and the solve runs away. A settled flow is carried from upstream (`leans`), as an unsteady
+    laminar one, whose steps are short, need not be: midway between cells, it rings where they are large and never settles."""
     ahead = "bounded " if case.clock is None else ""
     time = "steadyState" if case.clock is None else "backward"
-    warm = "Gauss linearUpwind grad(h)" if case.turbulent else "Gauss linear"
-    flow = "Gauss linearUpwind grad(U)" if case.turbulent else "Gauss linear"
-    return (f"ddtSchemes {{ default {time}; }}\ngradSchemes {{ default Gauss linear; }}\n"
+    leans = case.turbulent or case.clock is None
+    warm = "Gauss linearUpwind grad(h)" if leans else "Gauss linear"
+    flow = "Gauss linearUpwind grad(U)" if leans else "Gauss linear"
+    return (f"ddtSchemes {{ default {time}; }}\ngradSchemes {{ default leastSquares; grad(U) Gauss linear; }}\n"
             f"divSchemes {{ default none; div(phi,U) {ahead}{flow}; div(phi,T) {ahead}Gauss linear; "
             f"div(phi,k) {ahead}Gauss upwind; div(phi,omega) {ahead}Gauss upwind; "
             f"div((nuEff*dev2(T(grad(U))))) Gauss linear; div(phi,h) {ahead}{warm}; div(phi,K) {ahead}Gauss linear; "

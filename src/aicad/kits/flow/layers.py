@@ -36,12 +36,13 @@ def _normals(points, triangles) -> np.ndarray:
     return out * np.minimum(1.0, 1.8 / np.maximum(length, 1e-12))[:, None]
 
 
-TIGHT = 0.1  # a tet left with less than this share of its volume had no room beside it
+GROW = 1.25  # each layer is this many times as thick as the one under it
+TIGHT = 0.1  # a tet left with less than this share of its volume, or a wedge made with less of its, had no room beside it
 THINNER = 0.7  # what the layers near such a tet keep of their thickness, a round
 ROUNDS = 25
 
 
-def layered(mesh: FieldMesh, walls: tuple, *, first: float, count: int, grow: float = 1.25) -> FieldMesh:
+def layered(mesh: FieldMesh, walls: tuple, *, first: float, count: int, grow: float = GROW) -> FieldMesh:
     """`mesh` (tets) with `count` layers of wedges on the patches `walls`, the first `first` mm thick. The other patches
     are flat, and take the layers' edges."""
     heights = first * np.concatenate([[0.0], np.cumsum(grow ** np.arange(count))])
@@ -66,6 +67,7 @@ def layered(mesh: FieldMesh, walls: tuple, *, first: float, count: int, grow: fl
     net = MeshFollower(mesh, flat=tuple(others))
     nodes = np.flatnonzero(on_wall)
     tets, whole = mesh.cells["tet4"], cell_shapes(mesh)[0]
+    area = np.linalg.norm(np.cross(*(mesh.points[skin[:, i]] - mesh.points[skin[:, 0]] for i in (1, 2))), axis=1) / 2
     share, beside = np.ones(len(mesh.points)), cKDTree(mesh.points[nodes])
     for _ in range(ROUNDS):
         move = net.follow(heights[-1] * share[:, None] * way)
@@ -73,11 +75,17 @@ def layered(mesh: FieldMesh, walls: tuple, *, first: float, count: int, grow: fl
             inner = its[~on_wall[its]]
             move[inner] -= np.outer(move[inner] @ up, up)
         pulled = mesh.points + move
-        tight = cell_shapes(FieldMesh(pulled, {"tet4": tets}, {}))[0] < TIGHT * whole
-        if not tight.any():
+        # the last layer: a wedge between two walls that lean together closes there first
+        under = mesh.points + heights[-2] * share[:, None] * way
+        last = FieldMesh(np.concatenate([pulled, under]), {"wedge6": np.hstack([skin, skin + len(pulled)])}, {})
+        room = area * (heights[-1] - heights[-2]) * share[skin].mean(axis=1)
+        tight = np.unique(np.concatenate([tets[cell_shapes(FieldMesh(pulled, {"tet4": tets}, {}))[0] < TIGHT * whole].ravel(),
+                                          skin[cell_shapes(last)[0] < TIGHT * room].ravel()]))
+        if not len(tight):
             break
-        near = beside.query_ball_point(mesh.points[tets[tight]].mean(axis=1), 1.5 * heights[-1])
-        near = np.unique(np.concatenate([*near, beside.query(mesh.points[tets[tight]].mean(axis=1))[1]]).astype(int))
+        tight = mesh.points[tight]
+        near = beside.query_ball_point(tight, 1.5 * heights[-1])
+        near = np.unique(np.concatenate([*near, beside.query(tight)[1]]).astype(int))
         share[nodes[near]] *= THINNER
     way = share[:, None] * way
     ids = np.full(len(mesh.points), -1)
@@ -93,7 +101,7 @@ def layered(mesh: FieldMesh, walls: tuple, *, first: float, count: int, grow: fl
         sides = np.concatenate([faces[:, [i, (i + 1) % 3]] for i in range(3)])
         sides = sides[on_wall[sides].all(axis=1)]
         rim = {tuple(sorted(e)) for i in range(3) for e in skin[:, [i, (i + 1) % 3]].tolist()}
-        sides = np.array([e for e in sides.tolist() if tuple(sorted(e)) in rim]).reshape(-1, 2)
+        sides = np.array([e for e in sides.tolist() if tuple(sorted(e)) in rim], int).reshape(-1, 2)
         quads = [np.column_stack([rows[k + 1][sides[:, 1]], rows[k + 1][sides[:, 0]], rows[k][sides[:, 0]],
                                   rows[k][sides[:, 1]]]) for k in range(count)]
         patches[n] = np.concatenate([faces[:, [0, 1, 2, 2]], *quads])

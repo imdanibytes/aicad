@@ -1,27 +1,35 @@
 """The space a fluid fills in a placed assembly, meshed (`fluid_mesh`), and a part it wets, meshed in the same place
-(`wetted`). The space is a chamber (`aicad.kits.fluid.kernel.fluid_checks.Chambers`): everything inside the parts that
-the openings lead to. Nobody draws it, so it cannot disagree with the parts.
+(`wetted`). Between openings the space is a chamber (`aicad.kits.fluid.kernel.fluid_checks.Chambers`): everything inside the parts that
+the openings lead to; in open air (`open_mesh`) it is a box round them. Nobody draws it, so it cannot disagree with the parts.
 
 Its patches are named by what they touch: an opening's name, a part's path (relative to the assembly) where that part
 is asked for by itself, and `walls` for every other part."""
+from dataclasses import dataclass
+
 import numpy as np
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
-from OCP.gp import gp_Pnt
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+from OCP.gp import gp_Ax3, gp_Pnt
+from OCP.TopLoc import TopLoc_Location
 
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.field_mesh import FieldMesh
-from aicad.analysis.kernel.part_mesh import PartMesh
+from aicad.analysis.kernel.part_mesh import PartMesh, stands
 from aicad.kits.flow.mesh_geometry import moved
 from aicad.kernel.evaluate import port_frame
-from aicad.kits.flow.coupled import MeshedPart, Grid, Wet
+from aicad.kernel.faces import bounds_in, solids_of, volume
+from aicad.kernel.nondestructive import nd_cut
+from aicad.kits.flow.coupled import GROUND, Grid, MeshedPart, Wet
 from aicad.kits.flow.layers import layered
-from aicad.kits.flow.transfer import attach, attach_faces
-from aicad.kits.fluid.kernel.fluid_checks import Chambers
+from aicad.kits.flow.transfer import attach, attach_faces, bulges, longest
+from aicad.kits.fluid.kernel.fluid_checks import Chambers, placed
 from aicad.kits.fluid.passages import INSET
 from aicad.analysis.kernel.mesher import Sizing, mesh_bodies
 
 WALLS = "walls"
+UPWIND, DOWNWIND = "upwind", "downwind"
+SUNK = 1e-2  # mm
 NEAR = 1e-3  # mm: a face this near a body lies on it
 
 
@@ -42,10 +50,72 @@ def fluid_mesh(node, openings, parts, grid: Grid) -> FieldMesh:
         raise AnalysisError(f"the openings {', '.join(room.probes)} do not lead into one closed space: "
                             f"fluid.passages_ok says where it leaks or is shut", path=node.part.path,
                             code="missing-input")
-    space = room.solids[inside.pop()]
-    bodies = [(s, b) for b, s in room.bodies if any(_named(node, b) == p for p in parts)]
-    # finer near the parts asked for: points on them, each asking for its size
-    spots = [tuple(map(float, x)) + (grid.at_parts,) for s, _ in bodies
+    bodies = {_named(node, b): s for b, s in room.bodies if any(_named(node, b) == p for p in parts)}
+    return _meshed(room.solids[inside.pop()], bodies, tuple(parts), lambda spot: _opening(node, openings, room, spot),
+                   tuple(o.name for o in openings), grid)
+
+
+@dataclass(frozen=True)
+class OpenAir:
+    """How a box of open air stands round parts, in the assembly's own axes: the wind blows `along` (a unit vector), the ground
+    is on the side `ground` (one square to it, or None). It reaches `before`, `behind` and `beside` mm from them."""
+
+    along: tuple
+    ground: tuple | None
+    before: float
+    behind: float
+    beside: float
+
+    @property
+    def sides(self) -> dict:
+        """The box's faces: name -> the way it looks out."""
+        along = np.array(self.along, float)
+        across = [w * e for e in np.eye(3) if abs(e @ along) < 0.5 for w in (1.0, -1.0)]
+        slides = [a for a in across if self.ground is None or a @ np.array(self.ground) < 0.5]
+        ground = {} if self.ground is None else {GROUND: np.array(self.ground, float)}
+        return {UPWIND: -along, DOWNWIND: along, **ground, **{f"open{i}": a for i, a in enumerate(slides)}}
+
+    def corners(self, low, high) -> tuple:
+        """The box round parts that reach from `low` to `high`. Its ground is `SUNK` over their lowest point, so a foot that
+        stands on it leaves no gap the height of a rounding error."""
+        low, high = np.array(low, float), np.array(high, float)
+        for name, way in self.sides.items():
+            far = {UPWIND: self.before, DOWNWIND: self.behind, GROUND: -SUNK}.get(name, self.beside)
+            low, high = low + far * np.minimum(way, 0), high + far * np.maximum(way, 0)
+        return low, high
+
+
+def _own(node) -> dict:
+    """The bodies below `node`, each by its path there, in the node's own axes."""
+    back = TopLoc_Location() if node.placement is None else TopLoc_Location(node.placement)
+    return {_named(node, b): s.Moved(back.Inverted()) for b, s in placed(node, ())}
+
+
+def reach(node) -> tuple:
+    """`(low, high)` corners of the box round every body below `node`, in the node's own axes."""
+    ends = np.array([bounds_in(s, gp_Ax3()) for s in _own(node).values()])
+    return ends[:, :3].min(axis=0), ends[:, 3:].max(axis=0)
+
+
+def open_mesh(node, room: OpenAir, parts, grid: Grid) -> FieldMesh:
+    """The open air round everything of `node`, in the box `room`: patches `UPWIND`, `DOWNWIND`, `GROUND` where there is one,
+    `open0`..., each of `parts` its own, and `walls` for the others."""
+    bodies, (low, high) = _own(node), room.corners(*reach(node))
+    box = BRepPrimAPI_MakeBox(gp_Pnt(*map(float, low)), gp_Pnt(*map(float, high))).Shape()
+    air = max(solids_of(nd_cut(box, *bodies.values(), parallel=True).Shape()), key=volume)
+    planes = {name: (way, (high if way.sum() > 0 else low) @ np.abs(way) * way.sum()) for name, way in room.sides.items()}
+
+    def side(spot) -> str | None:
+        return next((n for n, (way, at) in planes.items() if abs(spot @ way - at) < NEAR / 10), None)
+    got = _meshed(air, bodies, tuple(parts), side, tuple(n for n in planes if n != GROUND), grid)
+    turn, shift = stands(node.placement)
+    return FieldMesh(got.points @ turn.T + shift, got.cells, got.patches)
+
+
+def _meshed(space, bodies: dict, parts: tuple, end, ends: tuple, grid: Grid) -> FieldMesh:
+    """The solid `space` meshed as `grid` says, finer on `bodies` (name -> shape), its patches: what `end(a place)` calls the
+    face there, else the one of `parts` it lies on, else `walls`; layers along all of them but the flat `ends`."""
+    spots = [tuple(map(float, x)) + (grid.at_parts,) for s in bodies.values()
              for x in mesh_bodies([s], [Sizing(size=2 * grid.at_parts)]).points]
     got = mesh_bodies([space], [Sizing(size=grid.size, points=tuple(spots))])
     corners, tris = got.tets[:, :4], got.tris[:, :3]
@@ -55,21 +125,19 @@ def fluid_mesh(node, openings, parts, grid: Grid) -> FieldMesh:
     patches: dict = {}
     for face in np.unique(got.tri_face):
         mine = tris[got.tri_face == face]
-        spot = got.points[mine[0]].mean(axis=0)
+        name = end(got.points[mine[0]].mean(axis=0))
         on = got.points[got.tris[got.tri_face == face][0][3]]  # an edge's middle, on the true surface
-        name = _opening(node, openings, room, spot)
         if name is None:
-            name = next((_named(node, b) for s, b in bodies if _gap(on, s) < NEAR), WALLS)
+            name = next((p for p in parts if _gap(on, bodies[p]) < NEAR), WALLS)
         patches.setdefault(name, []).append(back[mine])
     mesh = FieldMesh(got.points[used], {"tet4": tets.reshape(corners.shape)},
-                {n: np.concatenate(f) for n, f in patches.items()})
-    missing = {o.name for o in openings} - set(mesh.patches)
+                     {n: np.concatenate(f) for n, f in patches.items()})
+    missing = set(ends) - set(mesh.patches)
     if missing:
         raise AnalysisError(f"no face of the fluid lies on the opening {', '.join(sorted(missing))}")
     if not grid.layers:
         return mesh
-    return layered(mesh, tuple(n for n in mesh.patches if n not in {o.name for o in openings}), first=grid.first,
-                   count=grid.layers)
+    return layered(mesh, tuple(n for n in mesh.patches if n not in ends), first=grid.first, count=grid.layers)
 
 
 def _opening(node, openings, room, spot) -> str | None:
@@ -90,6 +158,9 @@ def wetted(name: str, fluid: FieldMesh, made: PartMesh) -> tuple:
     nodes = np.unique(faces)
     # held: the part's faces no fluid face covers (a fluid patch's triangles are the part's own surface), their edges too
     middles = solid.points[solid.tris[:, :3]].mean(axis=1)
-    dry = np.unique(solid.tris[attach(middles, fluid.points, faces[:, :3], within=np.inf).away > NEAR])
+    met = attach(middles, fluid.points, faces[:, :3], within=np.inf)
+    off, bend = bulges(solid.points, solid.tris)  # on a round face neither mesh's flat triangles lie on the other's
+    allowed = NEAR + off + bend * longest(fluid.points, faces[:, :3])[met.shares.indices] ** 2 / 8
+    dry = np.unique(solid.tris[met.away > allowed])
     return MeshedPart(solid, mesh, dry), Wet(mesh, nodes, attach(fluid.points[nodes], solid.points, solid.tris, within=0.05),
                                              attach_faces(fluid, name, solid.points, solid.tris, within=0.05), turn)

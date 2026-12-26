@@ -81,3 +81,10 @@ def test_a_place_is_put_on_the_triangle_that_covers_it_however_long_that_is():
     places = np.array([[x, y, 0.0] for x in np.linspace(0.1, 19, 60) for y in (0.05, 0.2) if y < 6 * (1 - x / 20)])
     got = attach(places, points, triangles, within=1e-9)
     assert np.allclose(got.out(points), places)
+
+
+def test_layers_thin_where_cells_far_wider_than_they_are_high_leave_no_room():
+    """The ground under a car: the points to give way are a wide cell's own corners, however far from its middle."""
+    low = block((2, 2, 1), (200, 200, 12))
+    got = layered(low, ("floor",), first=1.0, count=7)
+    assert cell_shapes(got)[0].min() > 0 and cell_shapes(got)[0].sum() == pytest.approx(200 * 200 * 12)

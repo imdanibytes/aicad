@@ -162,11 +162,11 @@ def _worst(log: str) -> float:
     return max(last.values(), default=0.0)
 
 
-def _agreed(looks: list) -> tuple:
+def _agreed(looks: list, heeds: tuple | None = None) -> tuple:
     """The last of `looks` with what it does to each wall their mean, and how far the mean of their first half is from
-    that of their second: in the net force on a wall or the net heat from it, as a share of all that wall's force or
-    heat counted without its direction."""
-    worst, means = 0.0, {}
+    that of their second: in the net force on a wall (along `heeds`, where given) or the net heat from it, as a share of all
+    that wall's force or heat counted without its direction."""
+    worst, means, wobbles = 0.0, {}, {}
     for kind in ("traction", "flux"):
         means[kind] = {}
         for name, field in getattr(looks[0], kind).items():
@@ -174,10 +174,14 @@ def _agreed(looks: list) -> tuple:
             mean = means[kind][name] = dataclasses.replace(field, values=values.mean(axis=0))
             size = np.abs(mean.values) if mean.values.ndim == 1 else np.linalg.norm(mean.values, axis=1)
             half = len(looks) // 2
-            drift = dataclasses.replace(field, values=values[:half].mean(axis=0) - values[half:].mean(axis=0))
+            drift = np.abs(total(dataclasses.replace(field, values=values[:half].mean(axis=0) - values[half:].mean(axis=0))))
+            if kind == "traction":
+                wobbles[name] = drift
+                drift = drift if heeds is None else abs(total(dataclasses.replace(
+                    field, values=(values[:half].mean(axis=0) - values[half:].mean(axis=0)) @ np.asarray(heeds))))
             whole = max(total(dataclasses.replace(field, values=size)), 1e-300)
-            worst = max(worst, float(np.abs(total(drift)).max()) / whole)
-    return dataclasses.replace(looks[-1], **means), worst
+            worst = max(worst, float(np.max(drift)) / whole)
+    return dataclasses.replace(looks[-1], **means, wobbles=wobbles), worst
 
 
 def _settled(run: ProgramRun, case: FlowCase, top: Topology, steps: int, cores: int) -> Answer:
@@ -193,7 +197,7 @@ def _settled(run: ProgramRun, case: FlowCase, top: Topology, steps: int, cores: 
             return Answer(flow, (Settled("its largest residual", flow.residual, case.tolerance),))
         looks = [*looks, flow][-LOOKS:]
         if len(looks) == LOOKS:
-            mean, moved = _agreed(looks)
+            mean, moved = _agreed(looks, case.heeds)
             if moved <= case.steady:
                 return Answer(dataclasses.replace(mean, trembles=moved),
                               (Settled("what it does to its walls moves by a share of", moved, case.steady),))

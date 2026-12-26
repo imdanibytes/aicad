@@ -89,6 +89,20 @@ def total(field: Field) -> np.ndarray:
     return np.tensordot(size, field.values, axes=1)
 
 
+def rubbed(mesh: FieldMesh, name: str, flow) -> np.ndarray:
+    """What of `flow`'s traction on the wall `name` lies along it (N/mm²): the fluid's rub. The rest is its pressure."""
+    normal = face_vectors(mesh, name)
+    normal /= np.linalg.norm(normal, axis=1)[:, None]
+    push = flow.traction[name].values
+    return push - np.einsum("ij,ij->i", push, normal)[:, None] * normal
+
+
+def pushes(mesh: FieldMesh, name: str, flow) -> tuple:
+    """`(all of it, the rub's part)`: the force of `flow` on the wall `name`, N."""
+    area = np.linalg.norm(face_vectors(mesh, name), axis=1)
+    return area @ flow.traction[name].values, area @ rubbed(mesh, name, flow)
+
+
 def most(field: Field) -> Reading:
     """Its largest value (a vector's by its length) and where it is."""
     size = field.values if field.values.ndim == 1 else np.linalg.norm(field.values, axis=1)

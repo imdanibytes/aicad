@@ -22,6 +22,7 @@ from aicad.analysis.field_mesh import FieldMesh
 from aicad.kits.flow.mesh_geometry import SIDES, corners
 
 NEAR = 12  # the faces looked at for each place: those whose centres are nearest
+SURE = 1.5  # times the bend read off a triangle's own middles: the next one's may be a little more
 DIRECT = 60000  # the free points up to which the fluid mesh's movement is solved by factoring
 
 
@@ -103,17 +104,37 @@ def _nearest(places: np.ndarray, a, b, c) -> tuple:
     return best, share, at
 
 
-def attach(places: np.ndarray, points: np.ndarray, triangles: np.ndarray, *, within: float) -> Attachment:
+def bulges(points: np.ndarray, triangles: np.ndarray) -> tuple:
+    """`(off, bend)` of each triangle of second order: how far the true surface stands off it where it is drawn flat (mm),
+    and the most that surface bends, 1/mm (an edge L long stands L²·bend/8 off), each the most of it and those it shares
+    a corner with: by a round face's rim, the nearest triangle may be the flat face's beside it. None on flat ones."""
+    off, bend = np.zeros(len(triangles)), np.zeros(len(triangles))
+    for i, j, m in ((0, 1, 3), (1, 2, 4), (2, 0, 5)) if triangles.shape[1] == 6 else ():
+        a, b = points[triangles[:, i]], points[triangles[:, j]]
+        out = np.linalg.norm(points[triangles[:, m]] - (a + b) / 2, axis=1)
+        off, bend = np.maximum(off, out), np.maximum(bend, 8 * out / np.linalg.norm(b - a, axis=1) ** 2)
+    most = np.zeros((2, len(points)))
+    for i in range(3):
+        np.maximum.at(most[0], triangles[:, i], off)
+        np.maximum.at(most[1], triangles[:, i], bend)
+    return tuple(SURE * most[:, triangles[:, :3]].max(axis=2))
+
+
+def attach(places: np.ndarray, points: np.ndarray, triangles: np.ndarray, *, within: float, spans=0.0) -> Attachment:
     """`places` (n, 3) on the surface `triangles` ((m, 3), or (m, 6) of second order) over `points`; refused where a
-    place is further than `within` mm from it: the two are not one surface."""
+    place is further than `within` mm from it: the two are not one surface. Both are compared as flat triangles, so on a
+    round face each may stand off the true one, and off the other, by as much as it bends over an edge: over the
+    triangle's own, and over `spans` (mm), the longest edge of the flat face each place is on (0: it is on the true surface)."""
     flat = triangles[:, :3]
     a, b, c = (points[flat[:, i]] for i in range(3))
     best, share, at = _nearest(places, a, b, c)
-    gap = float(best.max(initial=0.0))
-    if gap > within:
-        i = int(np.argmax(best))
+    off, bend = bulges(points, triangles)
+    over = best - (within + off[at] + bend[at] * np.square(spans) / 8)
+    if over.max(initial=0.0) > 0:
+        i = int(np.argmax(over))
         raise AnalysisError(f"the two meshes are not of one surface: the place at "
-                            f"{', '.join(f'{x:.3g}' for x in places[i])} is {gap:.3g}mm from it (at most {within:g}mm)")
+                            f"{', '.join(f'{x:.3g}' for x in places[i])} is {best[i]:.3g}mm from it (at most "
+                            f"{best[i] - over[i]:.2g}mm)")
     if triangles.shape[1] == 6:
         x, y, z = share.T
         share = np.column_stack([x * (2 * x - 1), y * (2 * y - 1), z * (2 * z - 1), 4 * x * y, 4 * y * z, 4 * z * x])
@@ -121,6 +142,11 @@ def attach(places: np.ndarray, points: np.ndarray, triangles: np.ndarray, *, wit
     rows = np.repeat(np.arange(len(places)), nodes.shape[1])
     on = csr_matrix((np.ones(len(places)), (np.arange(len(places)), at)), shape=(len(places), len(triangles)))
     return Attachment(csr_matrix((share.ravel(), (rows, nodes.ravel())), shape=(len(places), len(points))), on, best)
+
+
+def longest(points: np.ndarray, triangles: np.ndarray) -> np.ndarray:
+    """Each triangle's longest edge, mm."""
+    return np.max([np.linalg.norm(points[triangles[:, i]] - points[triangles[:, (i + 1) % 3]], axis=1) for i in range(3)], axis=0)
 
 
 SPLIT = 4  # each side of a fluid's face, cut into this many: 16 places a triangle
@@ -142,7 +168,8 @@ def attach_faces(mesh: FieldMesh, patch: str, points: np.ndarray, triangles: np.
         owner.append(np.repeat(np.arange(len(h)), len(spots)))
         size.append(np.repeat(np.linalg.norm(np.cross(u, v), axis=1), len(spots)))
     owner, size = np.concatenate(owner), np.concatenate(size)
-    fine = attach(np.concatenate(places), points, triangles, within=within)
+    fine = attach(np.concatenate(places), points, triangles, within=within,
+                  spans=np.concatenate([np.repeat(longest(p, h), len(spots)) for h in halves]))
     mean = csr_matrix((size / np.bincount(owner, size)[owner], (owner, np.arange(len(owner)))))
     away = np.zeros(len(faces))
     np.maximum.at(away, owner, fine.away)

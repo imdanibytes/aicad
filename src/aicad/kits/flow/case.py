@@ -114,7 +114,8 @@ class FlowCase:
     `clock`ed case starts from it, so there it is. `steady` (a share) also takes a settled flow once the force on each
     wall and the heat from it have a mean, over many looks, that no longer drifts by more than that share, and gives
     that mean: a turbulent flow round a blunt part goes on trembling in its wake long after what it does to the part is decided.
-    None: only `tolerance` counts."""
+    None: only `tolerance` counts. `heeds`: the direction whose push must have stood still (None: all three): the lift of a
+    blunt body wanders several times as far as its drag, and is given with how far (`FlowResult.wobbles`)."""
 
     mesh: FieldMesh
     fluid: Fluid
@@ -124,6 +125,7 @@ class FlowCase:
     clock: Clock | None = None
     tolerance: float = 1e-6
     steady: float | None = None
+    heeds: tuple | None = None
     start: "FlowResult | None" = None
 
     def __post_init__(self):
@@ -149,7 +151,7 @@ class FlowCase:
     @property
     def digest(self) -> str:
         h = hashlib.sha256(self.mesh.digest.encode())
-        for x in (self.fluid, self.turbulent, tuple(self.gravity), self.clock, self.tolerance, self.steady,
+        for x in (self.fluid, self.turbulent, tuple(self.gravity), self.clock, self.tolerance, self.steady, self.heeds,
                   None if self.clock is None or self.start is None else self.start.digest):
             h.update(f"\0{x!r}".encode())
         for name in sorted(self.boundaries):
@@ -182,6 +184,7 @@ class FlowResult:
     residual: float
     time: float | None = None
     trembles: float = 0.0  # the share its forces and heats still moved by when it was taken as settled
+    wobbles: Mapping = dataclasses.field(default_factory=dict)  # wall -> how far each way its mean force still moved then, N
 
     @property
     def digest(self) -> str:

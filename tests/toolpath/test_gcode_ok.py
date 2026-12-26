@@ -5,7 +5,7 @@ import shutil
 
 import pytest
 
-from aicad import M5, Box, Chamfer, Datum, Fillet, Holes, N, Part, Revolve, Sketch, build, deg, hole, kN, mm, rpm
+from aicad import M5, Box, Chamfer, Datum, Extrude, Fillet, Holes, N, Part, Revolve, Sketch, build, deg, hole, kN, mm, rpm
 from aicad.analysis.program import Answer, Settled
 from aicad.core.units import minute
 from aicad.kernel.export import export
@@ -467,6 +467,19 @@ class Over(Rounded):
 def test_a_curve_on_the_other_side():
     got = checked(Over)
     assert not failed(got), [c.message for c in got.values()]
+
+
+@needs_freecad
+def test_a_round_hole_cut_as_a_circle_is_drilled():
+    class Plain(Tray):
+        def build(self):
+            Tray.build(self)
+            self.pin = Extrude(Sketch.circle(2.1 * mm).on(self.body.top, offset=(20 * mm, 12 * mm)), 20 * mm, cut=True)
+
+    got = checked(Plain)
+    assert not failed(got), [c.message for c in got.values()]
+    made = build(type("Asked", (Plain,), {"checks": lambda self: making.route_ok(self, self.route())})(), level="medium")
+    assert any("3 holes in 1 setups" in c.message for c in made.checks if c.passed), [c.message for c in made.checks]
 
 
 @needs_freecad

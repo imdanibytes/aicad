@@ -35,9 +35,9 @@ MADE, UNREAD, LEFT = "made", "unread", "left"
 
 @dataclass
 class Bore:
-    """One hole of the part's `Holes`: the numbers of its `faces`, its axis in the part's axes, mouth to `depth`, its drill's diameter `d`, the
-    `thread` tapped in it (its diameter, None: none), whether it goes `through`; `drilled` and `tapped` name the setup
-    that did it, `why` what stopped each drill and each tap that tried."""
+    """One hole of the part (`Workpiece.holes`): the numbers of its `faces`, its axis in the part's axes, mouth to `depth`, its
+    drill's diameter `d`, the `thread` tapped in it (its diameter, None: none), whether it goes `through`; `drilled` and
+    `tapped` name the setup that did it, `why` what stopped each drill and each tap that tried."""
 
     name: str
     faces: set
@@ -107,7 +107,7 @@ class Run:
             self.blocks.full = self.raw
         self.skin = max([self.slack + 2 * self.h, *self.stock.proud.values()])  # mm: left on the faces a setup isn't there to make
         self.needed = self.stock.faces if self.stock.faces is not None else self._all_but_bare_sides()
-        self.bores = self._bores(self.stock.features, profile)
+        self.bores = self._bores(profile)
         # a lattice of the faces to judge them by, one point a cube of `fine`
         mine = np.flatnonzero(np.isin(self.on, list(self.needed)))
         at = np.rint((self.points[mine] - self.box[0]) / self.h).astype(np.int64) + 1
@@ -139,9 +139,9 @@ class Run:
                 out.add(i)
         return out
 
-    def _bores(self, drilled, profile) -> list:
+    def _bores(self, profile) -> list:
         out = []
-        for name, at, way, faces, d, spec in self.piece.holes(drilled, profile):
+        for name, at, way, faces, d, spec in self.piece.holes(self.stock, profile):
             rel = self.points[np.isin(self.on, faces)] - at
             t = rel @ way
             wall = t[np.linalg.norm(rel - t[:, None] * way, axis=1) <= d / 2 + SAME]

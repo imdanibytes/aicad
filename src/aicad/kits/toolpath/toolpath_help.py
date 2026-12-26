@@ -37,7 +37,8 @@ What is checked, on the text of the files alone
   their tools' force             states, which is what route_ok held the clamps to. kc= for a metal aicad has no figure for
 
 What it can cut, from any number of setups
-- flat floors, upright walls, drilled and tapped holes
+- flat floors, upright walls, drilled and tapped holes. A plain round hole through the part is drilled however it was
+  modelled, where a setup has a drill of its size; one with a flat floor is drilled only if Holes made it
 - chamfers and countersinks, by a making.chamfer_mill with the chamfer's own slope
 - fillets, domes and other slopes, by a ball mill (making.mill with corner= half its d=): the flat mills before it leave steps
   its down= high, and it runs over them along X and then along Y, over= apart (left out: as close as leaves 0.02mm ridges).
@@ -50,7 +51,8 @@ How far to trust it
 - The simulated cutter is round, at its nominal size. Its bend is read at about 1,500 spots or more on the walls, under the
   most its teeth push, either way off its path unless the cut is too thin to pull it in. An earlier pass is held
   to the metal it leaves: it may not bend through that into the wall. Not read: the give of the part (route_ok's gives=
-  reads it), the holder or the machine, and chatter, heat, wear and packed chips. Drills' and taps' forces aren't read, nor is a thread's own shape.
+  reads it), the holder or the machine, and chatter, heat, wear and packed chips. Drills' and taps' forces aren't read,
+  nor is a thread's own shape.
 - After the first setup the stock is read on a lattice of a quarter of a millimetre or so, and a holder that would touch
   it by less than that isn't seen.
 - A point nearer than twice within= to a face's own edge isn't read; a face with no other is said to be unread.

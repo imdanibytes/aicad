@@ -34,7 +34,8 @@ What is checked
   <step> can be welded     the torch gets to each seam past the parts there by then; every part ends up joined
   every face is made       each face is cut by some setup's tool, with shank and holder clear of the part, the stock
                            still standing and the clamps; inside corners against the cutter's radius; each hole by a
-                           drill of its size (then its tap) or a mill
+                           drill of its size (then its tap) or a mill. From a block, a plain round hole through the part
+                           counts however it was modelled; on a formed blank only Holes are drilled
   <setup> holds the part   the clamps balance `safety` (2) x the cut's force, any way it points, by friction; warns
                            (rough-datum) of a later setup placed by a face never cut
   <setup> is stiff enough  (heavy) with gives=: the part as it stands then and the tool move apart by no more

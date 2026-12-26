@@ -11,6 +11,7 @@ from aicad.hole.kernel.hole_checks import hole_axes
 from aicad.kernel.faces import FaceKey
 from aicad.kernel.lint_common import face_names
 from aicad.kernel.made import Made
+from aicad.kits.making.kernel.round_bores import round_bores
 from aicad.kits.making.kernel.shapes import box_of, cast_blank, triangles
 from aicad.kits.making.route import SawnBlock
 from aicad.process import process_of
@@ -152,11 +153,12 @@ class Workpiece:
 
     # --- its holes --------------------------------------------------------------------------------------------------
 
-    def holes(self, features, profile):
-        """Each hole of `features`: `(name, mouth, way, the numbers of its faces, drill, thread, its spec)`."""
+    def holes(self, stock: Stock, profile):
+        """Each hole to make: `(name, mouth, way, the numbers of its faces, drill, its spec)`. Those of the `stock`'s `Holes`, and in
+        a sawn block every plain round one cut some other way (`round_bores`); on a formed blank such a one has a stock of its own."""
         for k, b in enumerate(self.bodies):
             for h in b.node.part.features:
-                if not isinstance(h, Holes) or h not in features:
+                if not isinstance(h, Holes) or h not in stock.features:
                     continue
                 table = b.node.local_body.table.faces
                 mine = [i for key, i in self.keys[k].items() if any(t.feature is h for t in table.get(key, ()))]
@@ -165,3 +167,8 @@ class Workpiece:
                 for a in hole_axes(b.node, h):
                     yield (self.said(a.name(h)), b.moved(a.point), b.turn @ np.asarray(a.direction, float), mine,
                            float(d), h.spec)
+            if stock.faces is None:
+                other = [i for i in range(len(b.faces)) if b.first + i not in stock.holes]
+                for r in round_bores(b.node.local_body.shape, b.faces, other):
+                    mine = [b.first + i for i in r.faces]
+                    yield self.name(mine[0]), b.moved(r.at), b.turn @ r.way, mine, r.d, None

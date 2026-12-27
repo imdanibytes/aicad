@@ -302,9 +302,10 @@ class Gauge(Part):
 
 
 class Mount(Part):
-    """What bolts to the post: the bolt's line is x = z = 0 and the post's face y = 0. Printed front down, its lugs up."""
+    """What bolts to the post: the bolt's line is x = z = 0 and the post's face y = 0. Printed standing on its shelf: front down,
+    its plate would start as two 8mm ledges over nothing."""
 
-    print_direction = (0, 1, 0)
+    print_direction = (0, 0, 1)
 
     def build(self):
         low, front = -20 * mm, -PLATE - TAIL_DEEP
@@ -315,10 +316,13 @@ class Mount(Part):
         self.plate = Extrude(Sketch.rect(PAD_WIDE, PLATE).on(self.foot_plane, offset=(0 * mm, -PLATE / 2)), SHELF + TALL)
         self.shelf = Extrude(Sketch.rect(PAD_WIDE, PLATE + TAIL_DEEP).on(self.foot_plane, offset=(0 * mm, front / 2)), SHELF)
         self.tail = Extrude(dovetail(0 * mm).on(self.rest, offset=(0 * mm, -PLATE)), TALL)
-        self.allow("sla-first-layers", reason="the dovetail's corners are bevelled, and nothing else at the front fits anything")
+        self.foot = Chamfer(BEVEL, edges_of=self.shelf.start)
         self.lead = Chamfer(1 * mm, edges_between=(self.tail.end, self.tail.side[4]))  # finds its way into the groove
         self.bolt = Holes(hole.clearance(M5), at=[(0 * mm, 0 * mm)]).through(self.plate.side["+v"])
         self.head = Extrude(Sketch.circle(5.4 * mm).on(self.nose), TAIL_DEEP + 0.2 * mm, cut=True)
+        side = 5.4 * mm / sqrt(2)  # its roof at 45deg, to hold itself up as it prints
+        self.roof = Extrude(Sketch.path((-side, side)).line_to((side, side)).line_to((0 * mm, 2 * side)).close().on(self.nose),
+                            TAIL_DEEP + 0.2 * mm, cut=True)
         self.lugs = lugs(self.face)
 
     def checks(self):

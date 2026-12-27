@@ -20,7 +20,7 @@ FORM_2 = Source("Formlabs, Design specifications for 3D models (Form 2)", "Clear
                 "wall 0.4mm, unsupported overhang 3mm and 19deg from level, span held at both ends 21mm (a beam 5mm wide "
                 "and 3mm thick), drain hole 3.5mm", "maker",
                 url="https://formlabs.com/global/support/Design-Specs/")
-PROVISIONAL = ("max_cup_area", "max_layer_area", "first_layer_bevel", "tilt", "max_stuck_area", "pry_gap")
+PROVISIONAL = ("max_cup_area", "max_layer_area", "first_layer_bevel", "tilt", "max_hand_hold", "max_stuck_area", "pry_gap")
 DRAIN = 3.5 * mm  # a drain hole's least diameter (`FORM_2`)
 
 
@@ -39,7 +39,7 @@ def _bad_overhang(value) -> str | None:
 def _bad_layers(value) -> str | None:
     if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
         return None
-    return f"bottom_layers is how many layers get the long exposure, a whole number like 5, got {value!r}"
+    return f"expected how many layers, a whole number like 5, got {value!r}"
 
 
 def _read_three(raw: object, filename: str, key: str) -> tuple:
@@ -61,6 +61,8 @@ class SlaSettings(Settings):
     layer_height: Quantity = setting(0.05 * mm, '"0.05mm"', "resin.md's layer count", unit="length", check=bad_length)
     bottom_layers: int = setting(5, "5", "how many first layers get the long exposure, which swells them: sla-first-layers",
                                  check=_bad_layers)
+    transition_layers: int = setting(
+        8, "8", "how many layers after those fade to the normal exposure, still swelled: sla-first-layers", check=_bad_layers)
     print_direction: tuple = setting(
         (0, 0, 1), "[0, 0, 1]",
         "the way the layers stack, in each part's own axes, away from the build plate (a part's\n"
@@ -83,17 +85,26 @@ class SlaSettings(Settings):
     max_layer_area: Quantity = setting(
         5000 * mm2, '"5000mm2"', "sla-large-layer: one layer's cured area (provisional)", unit="area", check=_bad_area)
     first_layer_bevel: Quantity = setting(
-        0.4 * mm, '"0.4mm"', "sla-first-layers: the bevel an edge on the build plate needs, up at least the bottom\n"
-        "layers; 0mm: not read (provisional)", unit="length", check=bad_length_or_zero)
+        0.4 * mm, '"0.4mm"', "sla-first-layers: the bevel an edge on the build plate needs, up past the bottom and\n"
+        "transition layers; 0mm: not read (provisional)", unit="length", check=bad_length_or_zero)
+    max_hand_hold: Quantity = setting(
+        35 * mm2, '"35mm2"', "sla-way-under: the hold a hand levers off the build plate: the area on it, times half its\n"
+        "narrow side over the part's height (provisional: 33mm2 came off a Saturn 2 by hand, 45mm2 did not)", unit="area",
+        check=_bad_area)
     max_stuck_area: Quantity = setting(
-        1000 * mm2, '"1000mm2"', "sla-way-under: how much may lie on the build plate with nowhere to get a scraper under it\n"
-        "(provisional)", unit="area", check=_bad_area)
+        7100 * mm2, '"7100mm2"', "sla-way-under: the area on the build plate for each notch, where a hand can't lever the part\n"
+        "off (provisional: a screwdriver twisted in one notch freed 7070mm2)", unit="area", check=_bad_area)
     pry_gap: tuple = setting(
-        (12 * mm, 2 * mm, 1 * mm), '["12mm", "2mm", "1mm"]', "sla-way-under and resin.PryNotch: the gap a scraper needs, how "
+        (12 * mm, 3 * mm, 1 * mm), '["12mm", "3mm", "1mm"]', "sla-way-under and resin.PryNotch: the gap a flat screwdriver needs, how "
         "wide,\nhow far under the part, how high (provisional)", read=_read_three)
     tilt: Quantity = setting(
         30 * deg, '"30deg"', "sla-orientation: how far it tries tilting a part off each of its axes (provisional)",
         unit="angle", check=_bad_overhang)
+
+
+def long_lit(sla: SlaSettings) -> float:
+    """How far up (mm) the layers get more than the normal exposure, and swell: the bottom layers and those that fade."""
+    return (sla.bottom_layers + sla.transition_layers) * sla.layer_height.value
 
 
 def notch_size(sla: SlaSettings) -> tuple:

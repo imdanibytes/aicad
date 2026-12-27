@@ -21,13 +21,14 @@ layer_height = "0.05mm"
 extends = "resin_tough"      # its density: 1.15g/cm³
 min_wall = "1.5mm"
 bottom_layers = 5
+transition_layers = 8         # as your slicer has it
 first_layer_bevel = "0.4mm"
 max_layer_area = "6000mm2"
 ```
 
-A resin may give `min_wall`, `max_overhang`, `max_ledge`, `max_bridge`, `max_cup_area`, `max_layer_area`, `bottom_layers` and `first_layer_bevel`. A resin that `extends` another takes the limits it does not give. Each part is held to its own resin's, so one assembly may mix resins, and a finding names the line its limit came from: `[materials.blu] max_layer_area`, or `[sla] max_cup_area, aicad's provisional default`.
+A resin may give `min_wall`, `max_overhang`, `max_ledge`, `max_bridge`, `max_cup_area`, `max_layer_area`, `bottom_layers`, `transition_layers` and `first_layer_bevel`. A resin that `extends` another takes the limits it does not give. Each part is held to its own resin's, so one assembly may mix resins, and a finding names the line its limit came from: `[materials.blu] max_layer_area`, or `[sla] max_cup_area, aicad's provisional default`.
 
-**Where the defaults come from.** `max_overhang` (71deg from vertical, 19deg from level), `max_ledge` (3mm) and `max_bridge` (21mm) are [Formlabs' figures for the Form 2](https://formlabs.com/global/support/Design-Specs/), printing Clear resin in 0.1mm layers. The 21mm span was a beam 5mm wide, so a wide ceiling may want less. `max_cup_area`, `max_layer_area`, `first_layer_bevel`, `max_stuck_area`, `pry_gap` and `tilt` are provisional: aicad's own choices, not yet held against test prints. Print a small part first, then set yours from what it shows. `uv run aicad help project` lists every key with its default.
+**Where the defaults come from.** `max_overhang` (71deg from vertical, 19deg from level), `max_ledge` (3mm) and `max_bridge` (21mm) are [Formlabs' figures for the Form 2](https://formlabs.com/global/support/Design-Specs/), printing Clear resin in 0.1mm layers. The 21mm span was a beam 5mm wide, so a wide ceiling may want less. `max_cup_area`, `max_layer_area`, `first_layer_bevel`, `max_hand_hold`, `max_stuck_area`, `pry_gap` and `tilt` are provisional: aicad's own choices, not yet held against test prints. Print a small part first, then set yours from what it shows. `uv run aicad help project` lists every key with its default.
 
 ## What it checks
 
@@ -36,8 +37,8 @@ A resin may give `min_wall`, `max_overhang`, `max_ledge`, `max_bridge`, `max_cup
 | `sla-supports-inside` | a ceiling in a hole, slot or hollow that needs supports standing inside the part | a pointed or 45deg top, a slot no wider than `max_bridge`, or another way up |
 | `sla-suction-cup` | a hollow sealed behind while its mouth is on the film, or closed for good | a slot or a 3.5mm drain hole where the hollow starts |
 | `sla-large-layer` | one layer that cures more than `max_layer_area` | a tilt, slots that break the area up, or a slow lift and an `allow` |
-| `sla-first-layers` | an edge on the build plate with no bevel, which the long first exposures swell | `Chamfer(0.5 * mm, edges_of=...)`, and a tapered lead on each hole there |
-| `sla-way-under` | a part flat on the plate over more than `max_stuck_area`, with nowhere to get a scraper under it | `resin.PryNotch(...)`, or a bevel of 3mm or more |
+| `sla-first-layers` | an edge on the build plate with no bevel, or one lower than the layers that get extra exposure, which swells them | `Chamfer(0.7 * mm, edges_of=...)`, and a tapered lead on each hole there |
+| `sla-way-under` | a part flat on the plate, too low to lever off by hand and with no notch for a screwdriver | `resin.PryNotch(...)`, a bevel 4mm high, less of it on the plate, or a taller way up |
 | `sla-build-volume` | a part too large for the printer this way up | turn it or split it |
 | `sla-orientation` | (info) a way up with fewer of these warnings | the `print_direction` it names |
 
@@ -50,7 +51,7 @@ A resin may give `min_wall`, `max_overhang`, `max_ledge`, `max_bridge`, `max_cup
 - **Flat on the plate**, a part needs no supports under it, but its layers are large and its first ones swell. A hole through it is sealed by the plate until something opens into it.
 - **Tilted**, its layers are small, but it stands on supports, and every level ceiling, slot and pocket now slopes, so a slicer may fill it with them.
 
-A small solid part usually goes tilted. A plate or a box full of holes often goes flat, shaped for it, as here: the edge on the plate is bevelled, a notch lets a scraper under it, and the screw holes have a lead.
+A small solid part usually goes tilted. A plate or a box full of holes often goes flat, shaped for it, as here: the edge on the plate is bevelled, notches let a screwdriver under it, and the screw holes have a lead.
 
 ```python
 """A 60 x 40mm cover plate, printed flat with no supports."""
@@ -63,21 +64,29 @@ class Cover(Part):
 
     def build(self):
         self.plate = Box(60 * mm, 40 * mm, 4 * mm)
-        self.notch = resin.PryNotch(self.plate.bottom, self.plate.front)
-        self.edge = Chamfer(0.5 * mm, edges_of=self.plate.bottom)
+        self.notches = resin.PryNotch(self.plate.bottom, self.plate.front)
+        self.edge = Chamfer(0.7 * mm, edges_of=self.plate.bottom)
         self.screws = Holes(hole.clearance(M3), at=[(x * mm, 0 * mm) for x in (-24, 24)]).through(self.plate.top)
-        self.leads = Extrude(Sketch.circle(2.3 * mm).on(self.plate.bottom).at_each([(-24 * mm, 0 * mm), (24 * mm, 0 * mm)]),
-                             0.5 * mm, taper=45 * deg, cut=True)
+        self.leads = Extrude(Sketch.circle(2.5 * mm).on(self.plate.bottom).at_each([(-24 * mm, 0 * mm), (24 * mm, 0 * mm)]),
+                             0.7 * mm, taper=45 * deg, cut=True)
 ```
+
+## Fits near the plate
+
+The bottom layers get a long exposure, and the transition layers after them fade to the normal one. All of them swell: 5 and 8 layers of 0.05mm are the first 0.65mm of the part. On the first real plate, a groove with a 0.5mm bevel jammed on the rail it had 0.2mm of play on, because three of those layers had no bevel left. So `sla-first-layers` wants the bevel to go past them all, 0.7mm here. Set `bottom_layers` and `transition_layers` to what your slicer uses. Where a part has to slide, let its lead go deeper still, or print it another way up, with the fit off the plate.
 
 ## Getting it off the plate
 
-A large flat print holds hard to the build plate. `resin.PryNotch(face_on_the_plate, flat_side)` cuts a notch into the edge between the two: slide a scraper in, twist, and the print comes off. It sits at the side's middle, and `shift=` moves it along. Its size comes from `[sla] pry_gap`, 12mm wide, 2mm deep and 1mm high, which is what must be left after the first layers swell. So it is drawn 13.8mm wide and 2.9mm deep with the defaults.
+A low, flat print holds hard to the build plate, a small one too. A hand levers a tall part over the edge of its base, but has nothing to push on a low one. On the first real plate, a mount 38mm tall with 281mm² on the plate came off by hand, while a slice 8mm tall with only 101mm² and no notch stuck. A card 3mm tall with 7070mm² on the plate stuck too, and broke two blades. A large flat screwdriver, twisted in its one notch, got it off.
 
-`sla-way-under` warns where a part lies on the plate over more than `[sla] max_stuck_area` with no such place. It reads the shape alone. How hard a print holds depends on the resin, the plate and the exposure, and aicad does not work that out. No resin or printer maker was found to publish a notch's size, so these are aicad's own: change them once a print has shown what your scraper needs.
+`sla-way-under` reads it from the shape. The hold a hand levers against is the area on the plate, times half its narrow side over the part's height: 33mm² for that mount, 45mm² for the slice. Over `[sla] max_hand_hold` (35mm²), the part needs a notch for each `[sla] max_stuck_area` (7100mm²) on the plate. Both limits stand on that one plate, so change them as your own prints show.
+
+`resin.PryNotch(face_on_the_plate, flat_side)` cuts a notch by each end of that side, near the corners, or one in its middle where it is too short for two. Twist a large flat screwdriver in one, then slide a plastic scraper in where the part lifts. `count=` cuts more, and `shift=` moves them. Its size comes from `[sla] pry_gap`, 12mm wide, 3mm deep and 1mm high, which is what must be left after the first layers swell. So it is drawn 13.8mm wide and 3.9mm deep with the defaults.
+
+The shape is half of it. The first layers' long exposure sets the grip: hold it to what the resin's maker gives for a printer like yours, and [shorten it a few seconds at a time](https://doc.mango3d.io/doc/j3d-tech-s-guide-to-resin-printing/printer-calibration/burn-in-layers-bottom-layers-calibration/) until prints come off and still hold. Never use a razor blade: it snaps.
 
 ## Files
 
-[Slicing](slicing.md) adds the supports and writes the printer's own file. `uv run aicad export <file> --each` writes each part under `print/`, already turned the way it prints. `--format fab` adds `resin.md`: each part's way up, what stands on supports, its layer count and its largest layer ([The fab pack](fab.md)).
+[Slicing](slicing.md) adds the supports and writes the printer's own file. `uv run aicad export <file> --each` writes each part under `print/`, already turned the way it prints. `--format fab` adds `resin.md`: each part's way up, what stands on supports, its layer count, its largest layer and how it comes off the plate ([The fab pack](fab.md)).
 
 aicad does not read the supports themselves, the exposure, the resin's temperature or its shrinkage, and it can miss a gap narrower than 1/320 of the part's longest side. Slice the file and look through its layers before printing.

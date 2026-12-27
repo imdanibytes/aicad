@@ -35,7 +35,7 @@ Every feature, boolean, wood-kit call, datum and sketch with its roles, aliases 
 | `Combine(tool, how="add", *, into=None)` |  |  |
 | `grown.Grow(plane, *, thickness, space, keep=(), avoid=(), loads, supports, form=None, margin=3, objective="mass", min_member=None, round=None, section=None)` | `start`, `end`, `side`, `keep`, `pocket` |  |
 | `mould.Rib(sketch, depth=None, taper=0*deg, *, until=None, offset=0*mm)` | `start`, `end`, `side[key]` |  |
-| `resin.PryNotch(plate, side, *, shift=0*mm, size=None)` | `roof`, `back`, `end` |  |
+| `resin.PryNotch(plate, side, *, count=None, shift=0*mm, size=None)` | `roof`, `back`, `end` |  |
 | `sheet.Flange(edge, length=None, *, toward, height=None, angle=90*deg, radius=None, ends=(0*mm, 0*mm), relief=None, outline=None)` | `inner`, `outer`, `end`, `bend`, `side` |  |
 | `sheet.Louvres(face, length, width, height, at=None, *, opening="+v")` | `hood`, `slot` |  |
 | `sheet.Corner(a, b, *, kind="overlap", gap=0.2*mm, relief=None)` | `faces`, `relief` |  |

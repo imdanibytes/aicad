@@ -31,18 +31,20 @@ RESIN_LINTS = (
     LintInfo(
         "sla-first-layers", "warning", ("sla",),
         "an edge of a face lying on the build plate with no bevel, or one lower than [sla] first_layer_bevel or than "
-        "the bottom layers: their long exposure swells the edge outward and a hole inward. A part with no flat face on "
+        "the bottom and transition layers: their longer exposure swells the edge outward and a hole inward. A part with no flat face on "
         "the plate stands on supports and is not read",
-        "Chamfer(0.5*mm, edges_of=<the face on the plate>), a tapered lead on each hole there, or "
+        "Chamfer(0.7*mm, edges_of=<the face on the plate>), a tapered lead on each hole there, or "
         "allow('sla-first-layers', on=..., reason=...) where the fit does not matter",
     ),
     LintInfo(
         "sla-way-under", "warning", ("sla",),
-        "a part flat on the build plate over more than [sla] max_stuck_area, with no place at its edge where a scraper gets "
-        "under it: a gap [sla] pry_gap wide, deep and high, open to the outside, the first layers swelled by "
-        "first_layer_bevel. A bevel 3mm high all round is one, a 0.5mm one is not. It reads the shape alone: how hard the "
-        "part holds depends on the resin, the plate and the exposure, and is not worked out",
-        "resin.PryNotch(<the face on the plate>, <a flat side>) cuts one, or allow('sla-way-under', reason=...) for a "
+        "a part flat on the build plate, too low to lever off by hand and with too few notches for a flat screwdriver. By hand: the area "
+        "on the plate times half its narrow side over the part's height, against [sla] max_hand_hold, so a low part is hard "
+        "to get off however small. For a screwdriver: a gap [sla] pry_gap wide, deep and high, open to the outside, the first "
+        "layers swelled by first_layer_bevel, one for each [sla] max_stuck_area on the plate. It reads the shape alone: the "
+        "resin, the plate and the first layers' exposure make it hold harder or less",
+        "resin.PryNotch(<the face on the plate>, <a flat side>), a bevel 4mm high, less of the part on the plate, a "
+        "taller way up, or allow('sla-way-under', reason=...) for a "
         "plate that flexes",
     ),
     LintInfo(

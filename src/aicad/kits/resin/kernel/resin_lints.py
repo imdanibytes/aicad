@@ -20,8 +20,8 @@ from aicad.kernel.faces import FaceKey, area, centroid, edges_of, faces_of, is_p
 from aicad.kernel.lint_common import face_names, face_sources, diag, face_diag, mm_text, tight_bounds, into_axis
 from aicad.kernel.cnc_brep import normal_at
 from aicad.kits.resin.kernel.resin_layers import FLAT, LayerReading, face_near, read
-from aicad.kits.resin.kernel.way_under import way_under
-from aicad.kits.resin.resin_settings import DRAIN, for_part
+from aicad.kits.resin.kernel.way_under import Removal, off_the_plate
+from aicad.kits.resin.resin_settings import DRAIN, for_part, long_lit
 from aicad.process import print_direction_of
 
 CODES = ("sla-supports-inside", "sla-suction-cup", "sla-large-layer", "sla-first-layers", "sla-way-under",
@@ -40,6 +40,18 @@ def way_up(node, profile) -> tuple:
         up = print_direction_of(node.part, profile).value
         memo = node.__dict__["_resin_reading"] = (profile, up, _read(node.local_body.shape, up, for_part(node.part, profile)[0]))
     return memo[1:]
+
+
+def removal(node, profile) -> Removal | None:
+    """How `node`'s body comes off the build plate; None where it stands on supports."""
+    memo = node.__dict__.get("_resin_removal")
+    if memo is None or memo[0] is not profile:
+        up, r = way_up(node, profile)
+        shape = node.local_body.shape
+        found = off_the_plate(shape, up, sum(area(key.face) for key in plate_faces(shape, up)[0]),
+                              for_part(node.part, profile)[0]) if r.on_plate else None
+        memo = node.__dict__["_resin_removal"] = (profile, found)
+    return memo[1]
 
 
 def _read(shape, up, sla, **cells) -> LayerReading:
@@ -159,19 +171,24 @@ def _made(node, profile) -> list:
         named = sorted({min(made) for f, _ in bare if (made := {str(t.feature) for t in source.table.get(FaceKey(f), ())})})
         more = f" and {len(named) - NAMED} more features" if len(named) > NAMED else ""
         out.append(face_diag("warning", "sla-first-layers", part,
-                             f"{len(bare)} faces rise from the build plate with no bevel ({', '.join(named[:NAMED])}"
-                             f"{more}): the {sla.bottom_layers} long-exposed bottom layers swell their edges outward and "
-                             f"holes inward; fix: bevel those that must fit by {sla.first_layer_bevel} or more "
+                             f"{len(bare)} faces rise from the build plate with no bevel past the first layers ({', '.join(named[:NAMED])}"
+                             f"{more}): the first {mm_text(long_lit(sla))} gets extra exposure ({sla.bottom_layers} bottom layers and "
+                             f"{sla.transition_layers} that fade), which swells edges outward and holes inward, so a fit jams "
+                             f"there; fix: bevel those that must fit by {mm_text(math.ceil(10 * _bevel(sla) - 1e-6) / 10)} or more "
                              f"(limit: {said['first_layer_bevel']})", source, [f for f, _ in bare],
-                             location=bare[0][1], expected=Bound(">=", sla.first_layer_bevel)))
-    stuck = sum(area(key.face) for key in plate_faces(shape, up)[0]) if r.on_plate else 0.0
-    if stuck > sla.max_stuck_area.value and not way_under(shape, up, sla):
+                             location=bare[0][1], expected=Bound(">=", _bevel(sla) * mm)))
+    off = removal(node, profile)
+    if off is not None and off.places < off.needed:
         wide, deep, high = sla.pry_gap
+        tall = math.ceil(off.stuck * off.lever / sla.max_hand_hold.value)
+        taller = f", or make it {tall}mm tall, to lever off by hand" if tall <= sla.build_volume[2].value else ""
         out.append(diag(WARNING, "sla-way-under", part,
-                        f"{_area(stuck)} of it lies flat on the build plate, and nowhere round its edge can a scraper get "
-                        f"under it (a gap {wide} wide, {deep} deep and {high} high: {said['pry_gap']}); fix: cut one with "
-                        f"resin.PryNotch(<the face on the plate>, <a flat side>) (limit: {said['max_stuck_area']})",
-                        measured=Quantity(stuck, "area"), expected=Bound("<=", sla.max_stuck_area)))
+                        f"it will be hard to get off the build plate: {_area(off.stuck)} of it lies flat there, it is too low "
+                        f"to lever off by hand, and a flat screwdriver gets under it in {off.places} of the "
+                        f"{off.needed} places it wants (a notch {wide} wide, {deep} deep and {high} high); fix: resin.PryNotch(<the face on the "
+                        f"plate>, <a flat side>), put less of it on the plate{taller} (limits: "
+                        f"{said['max_hand_hold']}; {said['max_stuck_area']})",
+                        measured=Quantity(off.hold, "area"), expected=Bound("<=", sla.max_hand_hold)))
     over = over_volume(r, sla.build_volume)
     if over:
         out.append(diag(WARNING, "sla-build-volume", part, f"printed this way up, {' and '.join(over)} ([sla] "
@@ -190,13 +207,18 @@ def plate_faces(shape, up) -> tuple:
              and dot(centroid(f), d) < floor + 1e-4}, d, frame, floor)
 
 
+def _bevel(sla) -> float:
+    """How high (mm) the bevel of an edge on the plate must be: past every layer that swells."""
+    return max(sla.first_layer_bevel.value, long_lit(sla))
+
+
 def _unbevelled(shape, up, sla) -> list:
     """`(face, point)` of each face that leaves the build plate upright (or leaning in) at an edge of a face
-    lying on it, or whose bevel is lower than `[sla] first_layer_bevel` or the bottom layers."""
+    lying on it, or whose bevel is lower than `_bevel`."""
     if sla.first_layer_bevel.value <= 0:
         return []
     plate, d, frame, floor = plate_faces(shape, up)
-    least = max(sla.first_layer_bevel.value, sla.bottom_layers * sla.layer_height.value)
+    least = _bevel(sla)
     beside, out, seen = edge_faces(shape), [], set()
     for edge in (e for key in plate for e in edges_of(key.face)):
         for face in map(TopoDS.Face, beside.FindFromKey(edge)):

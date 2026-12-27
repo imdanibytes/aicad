@@ -23,6 +23,7 @@ LIMITS = {
     "max_cup_area": "the largest sealed hollow this resin lifts off the film",
     "max_layer_area": "the largest layer this resin lifts off the film",
     "bottom_layers": "how many first layers this resin gets at the long exposure",
+    "transition_layers": "how many layers fade this resin from the long exposure to the normal one",
     "first_layer_bevel": "the bevel that takes up this resin's first-layer swelling",
 }  # the setting -> what it means of a resin
 

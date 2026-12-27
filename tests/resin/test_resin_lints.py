@@ -7,7 +7,7 @@ import pytest
 from aicad import M3, Assembly, Box, Chamfer, Extrude, Holes, Part, Sketch, build, deg, hole, max_overhang, min_wall, mm
 from aicad.core.units import Quantity, mm2
 from aicad.kernel.fab_export import export_fab
-from aicad.kernel.faces import volume, volume_props
+from aicad.kernel.faces import centroid, faces_of, is_planar, volume
 from aicad.kits import resin
 from aicad.kits.resin.kernel.resin_layers import read
 from aicad.kits.resin.resin_settings import SlaSettings, for_part
@@ -54,7 +54,7 @@ def test_a_level_ceiling_in_a_hole_wants_supports_inside_it_and_a_narrow_one_doe
     assert "tunnel" in d.message and "[sla] max_bridge" in d.message
     assert d.measured.value == pytest.approx(24, abs=0.3)  # the ceiling's span
     narrow = type("Narrow", (Tunnel,), {"wide": 16 * mm})
-    assert _codes(build(narrow(), PRINTER)) == set()
+    assert _codes(build(narrow(), PRINTER)) == {"sla-way-under"}  # 784mm² on the plate and no notch
 
 
 def test_supports_inside_is_allowed_on_the_hole_that_wants_them():
@@ -112,7 +112,7 @@ def test_a_hollow_closed_all_round_traps_resin_at_any_size():
     assert "closed all round" in d.message
 
 
-def test_first_layers_wants_a_bevel_at_least_as_high_as_the_limit_and_the_bottom_layers():
+def test_first_layers_wants_a_bevel_past_every_layer_that_gets_extra_exposure():
     class Block(Part):
         bevel = None
 
@@ -126,9 +126,11 @@ def test_first_layers_wants_a_bevel_at_least_as_high_as_the_limit_and_the_bottom
 
     (d,) = read(None)
     assert "4 faces" in d.message
-    assert read(0.2 * mm) and not read(0.5 * mm)
+    (low,) = read(0.5 * mm)  # 5 bottom layers and 8 that fade, 0.65mm: a real groove bevelled 0.5mm jammed
+    assert "0.65mm" in low.message and "0.7mm or more" in low.message and not read(0.7 * mm)
+    assert not read(0.5 * mm, Profile(process="sla", sections={"sla": SlaSettings(transition_layers=0)}))
     assert not read(None, print_direction=(0, 0.5, 0.866))  # no flat face on the plate
-    assert read(0.5 * mm, Profile(process="sla", sections={"sla": SlaSettings(bottom_layers=12)}))  # 0.6mm of them
+    assert read(0.5 * mm, Profile(process="sla", sections={"sla": SlaSettings(bottom_layers=12, transition_layers=0)}))  # 0.6mm of them
 
 
 def test_build_volume_takes_the_footprint_either_way_round():
@@ -228,6 +230,7 @@ def test_the_fab_packs_page_says_how_each_part_stands(tmp_path):
     (page,) = tmp_path.rglob("resin.md")
     row = next(line for line in page.read_text().splitlines() if "tunnel" in line)
     assert "flat on the plate" in row and "| 600 |" in row  # 30mm in 0.05mm layers
+    assert row.endswith("| screwdriver, 0 notches (wants 1) |")
     assert "resin.md" in (page.parent / "README.md").read_text()
 
 
@@ -373,7 +376,7 @@ def test_a_ring_gears_rim_is_held_to_the_printers_wall(tmp_path):
     assert not rim('[materials.resin_tough]\nmin_wall = "3mm"\n').passed
 
 
-# --- a way under for a scraper ---------------------------------------------------------------------------------------
+# --- a way under for a screwdriver ---------------------------------------------------------------------------------------
 
 
 class Stuck(Part):
@@ -394,21 +397,40 @@ def _stuck(profile=PRINTER, **attrs) -> list:
     return _of(build(type("S", (Stuck,), attrs)(), profile), "sla-way-under")
 
 
-def test_a_large_flat_print_wants_somewhere_to_get_a_scraper_under_it():
+def test_a_low_flat_print_wants_a_notch_for_each_share_of_what_lies_on_the_plate():
     (d,) = _stuck()
-    assert d.measured.value == pytest.approx(2400) and "PryNotch" in d.message and "provisional" in d.message
-    assert not _stuck(Profile(process="sla", sections={"sla": SlaSettings(max_stuck_area=2500 * mm2)}))
+    assert "0 of the 1 places" in d.message and "PryNotch" in d.message and "provisional" in d.message
+    assert d.measured.value == pytest.approx(2400 * 20 / 8)
+    small = Profile(process="sla", sections={"sla": SlaSettings(max_stuck_area=1000 * mm2)})
+    assert "1 of the 3" in _stuck(small, notch={"count": 1})[0].message and "2 of the 3" in _stuck(small, notch={})[0].message
+    assert not _stuck(small, notch={"count": 3})
     assert not _stuck(print_direction=(0, 0.5, 0.866))  # on supports
 
 
+@pytest.mark.parametrize(("base", "tall", "notched", "came_off"), [
+    ((31.4, 8.95), 38, False, True), ((31, 7), 8, False, False), ((132, 53.6), 3, True, True)])
+def test_the_rule_says_of_the_first_real_prints_what_happened_to_them(base, tall, notched, came_off):
+    """Tech Blu on a Saturn 2, 35s first layers, 2026-12-27: a mount 38mm tall came off by hand; an 8mm slice of a groove with
+    only 101mm² on the plate stuck; a 3mm card came off with a screwdriver twisted in its one notch."""
+    class Print(Part):
+        def build(self):
+            self.block = Box(base[0] * mm, base[1] * mm, tall * mm)
+            if tall == 8:  # two legs, 101mm² in all
+                self.gap = Extrude(Sketch.rect(16.6 * mm, 20 * mm).on(self.block.bottom), 6 * mm, cut=True)
+            if notched:
+                self.pry = resin.PryNotch(self.block.bottom, self.block.left, count=1)
+
+    assert bool(_of(build(Print(), PRINTER), "sla-way-under")) is not came_off
+
+
 def test_a_notch_or_a_high_bevel_is_a_way_under_and_a_small_bevel_is_not():
-    assert not _stuck(notch={}) and not _stuck(notch={}, bevel=0.5 * mm)
+    assert not _stuck(notch={}) and not _stuck(notch={}, bevel=0.7 * mm)
     assert not _stuck(notch={}, down="top", print_direction=(0, 0, -1))
     assert _stuck(notch={}, print_direction=(0, 0, -1))  # the notch is on top
-    assert _stuck(bevel=0.5 * mm) and not _stuck(bevel=3.5 * mm)
+    assert _stuck(bevel=0.7 * mm) and not _stuck(bevel=4.5 * mm)
 
 
-@pytest.mark.parametrize("size", [(12, 2.9, 1), (13.8, 2, 1), (13.8, 2.9, 0.7)])
+@pytest.mark.parametrize("size", [(12, 3.9, 1), (13.8, 3, 1), (13.8, 3.9, 0.7)])
 def test_a_notch_too_small_once_the_first_layers_swell_is_no_way_under(size):
     assert _stuck(notch={"size": tuple(s * mm for s in size)})
 
@@ -422,16 +444,26 @@ def test_a_way_under_opens_to_the_outside():
     assert _of(build(Pocketed(), PRINTER), "sla-way-under")
 
 
-def test_the_notch_is_cut_at_the_sides_middle_or_shifted_in_the_size_said():
-    def block(**notch):
-        body = build(type("S", (Stuck,), {"notch": notch})(), PRINTER).built.local_body.shape
-        return volume(body), volume_props(body).CentreOfMass().X()
+def _notched(**notch):
+    result = build(type("S", (Stuck,), {"notch": {"size": (10 * mm, 3 * mm, 2 * mm), **notch}})(), PRINTER)
+    errors = [d for d in result.diagnostics if d.level == "error"]
+    if errors:
+        return errors[0]
+    faces = [f for f in faces_of(result.built.local_body.shape) if is_planar(f) and abs(centroid(f)[2] - 2) < 1e-6]
+    return volume(result.built.local_body.shape), sorted(round(centroid(f)[0], 6) for f in faces)
 
-    size = (10 * mm, 3 * mm, 2 * mm)
-    left, middle = block(size=size)
-    assert left == pytest.approx(60 * 40 * 8 - 10 * 3 * 2) and middle == pytest.approx(0, abs=1e-6)
-    _, moved = block(size=size, shift=15 * mm)
-    assert abs(moved) == pytest.approx(15 * 60 / left)  # what 60mm³ gone from 15mm off the middle moves it
+
+def test_the_notches_sit_by_the_sides_corners_in_the_size_said():
+    left, roofs = _notched()
+    assert left == pytest.approx(60 * 40 * 8 - 2 * 10 * 3 * 2) and roofs == [-21, 21]  # 4mm of edge left by each corner
+    assert _notched(count=3)[1] == [-21, 0, 21]
+    assert _notched(count=1)[1] == [0] and [abs(x) for x in _notched(count=1, shift=15 * mm)[1]] == [15]
+    assert _notched(size=(30 * mm, 3 * mm, 2 * mm))[1] == [0]  # no room for two
+
+
+def test_notches_that_run_together_are_refused():
+    assert _notched(count=6).code == "bad-feature-args" and "run into each other" in _notched(count=6).message
+    assert _notched(count=0).code == "bad-feature-args"
 
 
 def test_a_notch_whose_side_leans_or_whose_size_is_short_is_refused():

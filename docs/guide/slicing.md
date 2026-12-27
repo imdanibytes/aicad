@@ -99,7 +99,7 @@ initial_exposure_time =
 faded_layers = 5
 ```
 
-Fill in the two exposures (s) for your resin from a print that came out right on that printer; `faded_layers` is how many first layers get the longer one. aicad refuses a resin with no exposure, and does not judge the one you give. The print time it tells is PrusaSlicer's, for a printer that tilts its vat; one that lifts takes longer.
+Fill in the two exposures (s) for your resin from a print that came out right on that printer; `faded_layers` is how many first layers get the longer one. Give the same counts in `[sla]`, as `bottom_layers` and `transition_layers`: the bevel a fit needs at the plate is read from them. aicad refuses a resin with no exposure, and does not judge the one you give. The print time it tells is PrusaSlicer's, for a printer that tilts its vat; one that lifts takes longer.
 
 ## The files
 

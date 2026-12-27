@@ -28,7 +28,7 @@ max_layer_area = "6000mm2"
 
 A resin may give `min_wall`, `max_overhang`, `max_ledge`, `max_bridge`, `max_cup_area`, `max_layer_area`, `bottom_layers`, `transition_layers` and `first_layer_bevel`. A resin that `extends` another takes the limits it does not give. Each part is held to its own resin's, so one assembly may mix resins, and a finding names the line its limit came from: `[materials.blu] max_layer_area`, or `[sla] max_cup_area, aicad's provisional default`.
 
-**Where the defaults come from.** `max_overhang` (71deg from vertical, 19deg from level), `max_ledge` (3mm) and `max_bridge` (21mm) are [Formlabs' figures for the Form 2](https://formlabs.com/global/support/Design-Specs/), printing Clear resin in 0.1mm layers. The 21mm span was a beam 5mm wide, so a wide ceiling may want less. `max_cup_area`, `max_layer_area`, `first_layer_bevel`, `max_hand_hold`, `max_stuck_area`, `pry_gap` and `tilt` are provisional: aicad's own choices, not yet held against test prints. Print a small part first, then set yours from what it shows. `uv run aicad help project` lists every key with its default.
+**Where the defaults come from.** `max_overhang` (71deg from vertical, 19deg from level), `max_ledge` (3mm) and `max_bridge` (21mm) are [Formlabs' figures for the Form 2](https://formlabs.com/global/support/Design-Specs/), printing Clear resin in 0.1mm layers. The 21mm span was a beam 5mm wide, so a wide ceiling may want less. `max_cup_area`, `max_layer_area`, `first_layer_bevel`, `max_hand_hold`, `max_stuck_area`, `pry_gap`, `roof_fill` and `tilt` are provisional: aicad's own choices, not yet held against test prints. Print a small part first, then set yours from what it shows. `uv run aicad help project` lists every key with its default.
 
 ## What it checks
 
@@ -38,7 +38,7 @@ A resin may give `min_wall`, `max_overhang`, `max_ledge`, `max_bridge`, `max_cup
 | `sla-suction-cup` | a hollow sealed behind while its mouth is on the film, or closed for good | a slot or a 3.5mm drain hole where the hollow starts |
 | `sla-large-layer` | one layer that cures more than `max_layer_area` | a tilt, slots that break the area up, or a slow lift and an `allow` |
 | `sla-first-layers` | an edge on the build plate with no bevel, or one lower than the layers that get extra exposure, which swells them | `Chamfer(0.7 * mm, edges_of=...)`, and a tapered lead on each hole there |
-| `sla-way-under` | a part flat on the plate, too low to lever off by hand and with no notch for a screwdriver | `resin.PryNotch(...)`, a bevel 4mm high, less of it on the plate, or a taller way up |
+| `sla-way-under` | a part flat on the plate, too low to lever off by hand and with no notch for a screwdriver | `resin.PryNotch(...)`, a bevel 6mm high, less of it on the plate, or a taller way up |
 | `sla-build-volume` | a part too large for the printer this way up | turn it or split it |
 | `sla-orientation` | (info) a way up with fewer of these warnings | the `print_direction` it names |
 
@@ -81,7 +81,9 @@ A low, flat print holds hard to the build plate, a small one too. A hand levers 
 
 `sla-way-under` reads it from the shape. The hold a hand levers against is the area on the plate, times half its narrow side over the part's height: 33mm² for that mount, 45mm² for the slice. Over `[sla] max_hand_hold` (35mm²), the part needs a notch for each `[sla] max_stuck_area` (7100mm²) on the plate. Both limits stand on that one plate, so change them as your own prints show.
 
-`resin.PryNotch(face_on_the_plate, flat_side)` cuts a notch by each end of that side, near the corners, or one in its middle where it is too short for two. Twist a large flat screwdriver in one, then slide a plastic scraper in where the part lifts. `count=` cuts more, and `shift=` moves them. Its size comes from `[sla] pry_gap`, 12mm wide, 3mm deep and 1mm high, which is what must be left after the first layers swell. So it is drawn 13.8mm wide and 3.9mm deep with the defaults.
+`resin.PryNotch(face_on_the_plate, flat_side)` cuts a notch by each end of that side, near the corners, or one in its middle where it is too short for two. Twist a large flat screwdriver in one, then slide a plastic scraper in where the part lifts. `count=` cuts more, and `shift=` moves them. Its size comes from `[sla] pry_gap`, 12mm wide, 3mm deep and 1mm high, which is what must stay open once printed. The first layers swell its sides, so it is drawn 13.8mm wide and 3.9mm deep.
+
+**A low notch closes.** Its roof fills in as the layers above it are printed. On two real prints, a notch drawn 1mm high took a screwdriver under 2mm of part, and filled in to about 0.05mm under 9mm of it. Why is not proven: light going on through the part, half-set resin that washing doesn't reach, or both. So aicad allows for a quarter of what is above the roof, up to `[sla] roof_fill` (2mm), a rule that rests on those two prints. The notch comes out 1.8mm high in a card 3mm thick, 2.8mm in a part 8mm tall and 3.5mm in one over 11mm. `sla-way-under` holds a notch of your own to the same rule. Where a hollow lies over the notch, make the floor between them thick enough for a screwdriver to lift by, 1.5mm or more.
 
 The shape is half of it. The first layers' long exposure sets the grip: hold it to what the resin's maker gives for a printer like yours, and [shorten it a few seconds at a time](https://doc.mango3d.io/doc/j3d-tech-s-guide-to-resin-printing/printer-calibration/burn-in-layers-bottom-layers-calibration/) until prints come off and still hold. Never use a razor blade: it snaps.
 

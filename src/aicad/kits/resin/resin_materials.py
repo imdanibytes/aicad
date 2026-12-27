@@ -25,6 +25,7 @@ LIMITS = {
     "bottom_layers": "how many first layers this resin gets at the long exposure",
     "transition_layers": "how many layers fade this resin from the long exposure to the normal one",
     "first_layer_bevel": "the bevel that takes up this resin's first-layer swelling",
+    "roof_fill": "how far at most a roof over the plate fills in downward in this resin",
 }  # the setting -> what it means of a resin
 
 

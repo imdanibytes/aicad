@@ -427,12 +427,54 @@ def test_a_notch_or_a_high_bevel_is_a_way_under_and_a_small_bevel_is_not():
     assert not _stuck(notch={}) and not _stuck(notch={}, bevel=0.7 * mm)
     assert not _stuck(notch={}, down="top", print_direction=(0, 0, -1))
     assert _stuck(notch={}, print_direction=(0, 0, -1))  # the notch is on top
-    assert _stuck(bevel=0.7 * mm) and not _stuck(bevel=4.5 * mm)
+    assert _stuck(bevel=0.7 * mm) and not _stuck(bevel=6 * mm)
 
 
-@pytest.mark.parametrize("size", [(12, 3.9, 1), (13.8, 3, 1), (13.8, 3.9, 0.7)])
-def test_a_notch_too_small_once_the_first_layers_swell_is_no_way_under(size):
-    assert _stuck(notch={"size": tuple(s * mm for s in size)})
+@pytest.mark.parametrize("size", [(12, 3.9, 2.8), (13.8, 3, 2.8), (13.8, 3.9, 2)])
+def test_a_notch_too_small_once_the_first_layers_swell_and_its_roof_fills_in_is_no_way_under(size):
+    assert _stuck(notch={"size": tuple(s * mm for s in size)}) and not _stuck(notch={"size": (13.8 * mm, 3.9 * mm, 2.8 * mm)})
+
+
+def test_a_low_notch_under_a_tall_part_closes_as_the_printed_coupon_s_did():
+    """Tech Blu on a Saturn 2, 2026-12-27: 1mm high under 9mm of part, it filled in to about 0.05mm."""
+    class Coupon(Part):
+        size = None
+
+        def build(self):
+            self.block = Box(50 * mm, 22 * mm, 10 * mm)
+            self.pry = resin.PryNotch(self.block.bottom, self.block.left, size=self.size)
+
+    low = type("Low", (Coupon,), {"size": (13.8 * mm, 3.9 * mm, 1 * mm)})
+    (d,) = _of(build(low(), PRINTER), "sla-way-under")
+    assert "0 of the 1 places" in d.message and "fills in" in d.message
+    assert not _of(build(Coupon(), PRINTER), "sla-way-under")
+    clean = Profile(process="sla", sections={"sla": SlaSettings(roof_fill=0 * mm)})
+    assert not _of(build(low(), clean), "sla-way-under")
+
+
+@pytest.mark.parametrize(("tall", "high"), [(3, 1.8), (8, 2.8), (30, 3.5)])
+def test_a_notch_is_drawn_higher_under_a_taller_part(tall, high):
+    class Card(Part):
+        def build(self):
+            self.block = Box(60 * mm, 40 * mm, tall * mm)
+            self.pry = resin.PryNotch(self.block.bottom, self.block.front, count=1)
+
+    built = build(Card(), PRINTER)
+    assert volume(built.built.local_body.shape) == pytest.approx(60 * 40 * tall - 13.8 * 3.9 * high)
+    assert not _of(built, "sla-way-under")
+
+
+def test_only_what_is_over_the_notch_fills_it_in():
+    """A tower elsewhere on a 3mm card changes nothing at the card's edge."""
+    class Towered(Part):
+        def build(self):
+            self.card = Box(60 * mm, 60 * mm, 3 * mm)
+            self.tower = Box(10 * mm, 10 * mm, 12 * mm).on(self.card.top)
+            self.pry = resin.PryNotch(self.card.bottom, self.card.front, count=1)
+
+    built = build(Towered(), PRINTER)
+    assert volume(built.built.local_body.shape) == pytest.approx(60 * 60 * 3 + 1200 - 13.8 * 3.9 * 1.8)
+    assert not _of(built, "sla-way-under")
 
 
 def test_a_way_under_opens_to_the_outside():

@@ -22,7 +22,8 @@ from aicad.kits import overload, resin, slicing
 
 LONG, WIDE, DEEP = 60 * mm, 40 * mm, 25 * mm  # inside
 WALL = 2.6 * mm
-LID = 3 * mm
+FLOOR = 5.5 * mm  # the notches under it are 3.5mm high, and a screwdriver lifts by what is over them
+LID = 4 * mm  # its own notches are 2mm
 EDGE = 1.2 * mm  # how far the lid stands past the box all round, for a fingernail
 GAP = 0.15 * mm  # between the lid's clips and lips, and the walls beside them
 CLIP = 12 * mm  # how wide a clip is
@@ -61,15 +62,15 @@ class Case(Part):
     """The box, its floor on the plate."""
 
     def build(self):
-        rim = WALL + DEEP
+        rim = FLOOR + DEEP
         self.block = Extrude(rounded(LONG + 2 * WALL, WIDE + 2 * WALL, 4 * mm), rim)
         self.hollow = Extrude(rounded(LONG, WIDE, 4 * mm - WALL).on(self.block.end), DEEP, cut=True)
         self.pry = resin.PryNotch(self.block.start, self.block.side[0])  # for a screwdriver
         self.foot = Chamfer(BEVEL, edges_of=self.block.start)
         self.lead = Chamfer(1 * mm, edges_between=(self.block.end, self.hollow.side))  # lets the lid find its way in
         self.beside = ahead(-CLIP / 2 - LOOSE)  # a cut runs in, toward +y
-        self.right_mid = Datum.frame(at=(END - 1 * mm, 0 * mm, WALL), normal="-x")
-        self.left_mid = Datum.frame(at=(1 * mm - END, 0 * mm, WALL), normal="+x")
+        self.right_mid = Datum.frame(at=(END - 1 * mm, 0 * mm, FLOOR), normal="-x")
+        self.left_mid = Datum.frame(at=(1 * mm - END, 0 * mm, FLOOR), normal="+x")
         self.groove_right, self.groove_left = (self.groove(side, rim) for side in (1, -1))
         self.vent_right, self.vent_left = (Extrude(vent().on(at), WALL + 2 * mm, cut=True) for at in (self.right_mid, self.left_mid))
         # what the hooks ride over
@@ -140,7 +141,7 @@ class SnapBox(Assembly):
 
     def build(self):
         self.case = Case()
-        self.lid = Lid().at(0 * mm, 0 * mm, WALL + DEEP + self.lifted)
+        self.lid = Lid().at(0 * mm, 0 * mm, FLOOR + DEEP + self.lifted)
 
     def checks(self):
         yield no_interference(self.case, self.lid)
@@ -152,7 +153,7 @@ class CaseEnd(Case):
 
     def build(self):
         super().build()
-        piece(self, WALL + 6 * mm, WALL + DEEP + 1 * mm, SLICE)
+        piece(self, FLOOR + 6 * mm, FLOOR + DEEP + 1 * mm, SLICE)
         self.port("outside", self.block.side[1])
 
     def checks(self):
@@ -192,7 +193,7 @@ class Opened(Assembly):
 
     def build(self):
         self.case = CaseEnd()
-        self.lid = LidEnd().at(0 * mm, 0 * mm, WALL + DEEP + self.lifted)
+        self.lid = LidEnd().at(0 * mm, 0 * mm, FLOOR + DEEP + self.lifted)
         self.limits()
 
     def limits(self):  # 5N for the whole lid, which keeps it on with half a kilogram inside, to 24N

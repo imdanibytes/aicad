@@ -41,9 +41,9 @@ RESIN_LINTS = (
         "a part flat on the build plate, too low to lever off by hand and with too few notches for a flat screwdriver. By hand: the area "
         "on the plate times half its narrow side over the part's height, against [sla] max_hand_hold, so a low part is hard "
         "to get off however small. For a screwdriver: a gap [sla] pry_gap wide, deep and high, open to the outside, the first "
-        "layers swelled by first_layer_bevel, one for each [sla] max_stuck_area on the plate. It reads the shape alone: the "
+        "layers swelled by first_layer_bevel and the roof filled in by a quarter of what is over it, up to roof_fill, one for each [sla] max_stuck_area on the plate. It reads the shape alone: the "
         "resin, the plate and the first layers' exposure make it hold harder or less",
-        "resin.PryNotch(<the face on the plate>, <a flat side>), a bevel 4mm high, less of the part on the plate, a "
+        "resin.PryNotch(<the face on the plate>, <a flat side>), a bevel 6mm high, less of the part on the plate, a "
         "taller way up, or allow('sla-way-under', reason=...) for a "
         "plate that flexes",
     ),

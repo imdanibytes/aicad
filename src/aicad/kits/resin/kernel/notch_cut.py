@@ -11,6 +11,8 @@ from aicad.kernel.feature_apply import face_set, local_frame
 from aicad.kernel.op_guards import cut
 from aicad.kernel.ops import compound
 from aicad.kernel.tagged import TaggedShape
+from aicad.kits.resin.kernel.way_under import OnPlate
+from aicad.kits.resin.resin_settings import FILLS, opening
 from aicad.refs.tags import Tag, TagTable
 
 PAST = 1.0  # mm: how far the box starts outside the part
@@ -39,8 +41,13 @@ def apply(feature, body: TaggedShape | None, datums: dict, roles: dict, drilled:
     if count > 1 and reach / (count - 1) <= wide:
         raise ModelError(f"PryNotch count={count} notches {wide:g}mm wide run into each other along {feature.side}, "
                          f"{far - near:.3g}mm long", path=feature.path, code="bad-feature-args", source=feature._source)
-    boxes = []
-    for at in np.linspace(-reach / 2, reach / 2, count) if count > 1 else (0.0,):
+    boxes, places = [], np.linspace(-reach / 2, reach / 2, count) if count > 1 else (0.0,)
+    if feature.fill:
+        laid = OnPlate(body.shape, -down)
+        over = [laid.outline([edge + (at + x) * along - y * out for x, y in
+                              ((-wide / 2, 0), (wide / 2, 0), (wide / 2, deep), (-wide / 2, deep))]) for at in places]
+        high = opening(high, feature.fill, laid.tall(over, 0.0, high + feature.fill * (1 + 1 / FILLS)).max())
+    for at in places:
         base = BRepBuilderAPI_MakePolygon()
         start = edge + (at - wide / 2) * along
         for x, z in ((-deep, -high), (PAST, -high), (PAST, PAST), (-deep, PAST)):

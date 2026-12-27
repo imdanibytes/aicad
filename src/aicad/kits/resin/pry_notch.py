@@ -14,13 +14,14 @@ class PryNotch(Feature):
     - They sit by the ends of `side`, near its corners, where a twist lifts most: `count` of them spread from one end to the
       other; by default two, or one in the middle where the side is too short for two. `shift` moves them along the edge
       (positive along `plate`'s normal crossed with `side`'s).
-    - `size=(wide, deep, high)`; by default `[sla] pry_gap` and what the first layers' swelling takes off its sides and back.
+    - `size=(wide, deep, high)`; by default `[sla] pry_gap`, what the first layers' swelling takes off its sides and back, and what
+      its roof fills in by (`[sla] roof_fill`), more under a taller part.
 
     Faces: `roof`, `back` and `end` (its two ends)."""
     REFERENCE = ("resin printing (process = \"sla\"): a notch in the edge a part prints on, for a flat screwdriver to get under it "
                  "(lint sla-way-under): resin.PryNotch(self.block.bottom, self.block.front); plate the face on the build "
                  "plate, side a flat side of the part; one by each end of the side (one alone where it is too short for two), or count= of them, shift= moves them along it; size=(wide, "
-                 "deep, high), by default from [sla] pry_gap; cut it before a Chamfer of the plate's edges, which then "
+                 "deep, high), by default from [sla] pry_gap and roof_fill, higher under a taller part; cut it before a Chamfer of the plate's edges, which then "
                  "bevels its mouth too")
 
     applied_by = "aicad.kits.resin.kernel.notch_cut:apply"
@@ -41,9 +42,10 @@ class PryNotch(Feature):
         if size is None:
             from aicad.profile import active_profile  # read while the part records: its cache key holds it
 
-            self.size = notch_size(active_profile().settings("sla"))
+            sla = active_profile().settings("sla")
+            self.size, self.fill = notch_size(sla), sla.roof_fill.value
         elif isinstance(size, (tuple, list)) and len(size) == 3:
-            self.size = tuple(positive(s, "PryNotch size", src) for s in size)
+            self.size, self.fill = tuple(positive(s, "PryNotch size", src) for s in size), 0.0
         else:
             raise ModelError(f"PryNotch size= takes (wide, deep, high), got {value_text(size)}", code="bad-feature-args",
                              source=src)

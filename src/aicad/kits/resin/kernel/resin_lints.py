@@ -185,9 +185,10 @@ def _made(node, profile) -> list:
         out.append(diag(WARNING, "sla-way-under", part,
                         f"it will be hard to get off the build plate: {_area(off.stuck)} of it lies flat there, it is too low "
                         f"to lever off by hand, and a flat screwdriver gets under it in {off.places} of the "
-                        f"{off.needed} places it wants (a notch {wide} wide, {deep} deep and {high} high); fix: resin.PryNotch(<the face on the "
+                        f"{off.needed} places it wants (a notch with {wide} x {deep} x {high} high left open: its roof fills in as the "
+                        f"layers over it are lit, by up to {sla.roof_fill}); fix: resin.PryNotch(<the face on the "
                         f"plate>, <a flat side>), put less of it on the plate{taller} (limits: "
-                        f"{said['max_hand_hold']}; {said['max_stuck_area']})",
+                        f"{said['max_hand_hold']}; {said['max_stuck_area']}; {said['roof_fill']})",
                         measured=Quantity(off.hold, "area"), expected=Bound("<=", sla.max_hand_hold)))
     over = over_volume(r, sla.build_volume)
     if over:

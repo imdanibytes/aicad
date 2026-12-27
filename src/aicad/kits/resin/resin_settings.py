@@ -20,7 +20,10 @@ FORM_2 = Source("Formlabs, Design specifications for 3D models (Form 2)", "Clear
                 "wall 0.4mm, unsupported overhang 3mm and 19deg from level, span held at both ends 21mm (a beam 5mm wide "
                 "and 3mm thick), drain hole 3.5mm", "maker",
                 url="https://formlabs.com/global/support/Design-Specs/")
-PROVISIONAL = ("max_cup_area", "max_layer_area", "first_layer_bevel", "tilt", "max_hand_hold", "max_stuck_area", "pry_gap")
+PROVISIONAL = ("max_cup_area", "max_layer_area", "first_layer_bevel", "tilt", "max_hand_hold", "max_stuck_area", "pry_gap",
+               "roof_fill")
+FILLS = 0.25  # of the part above a roof, how much of it fills in below (`roof_fill`): 2mm of part left a 1mm notch open, 9mm did not
+SPARE = 0.5  # mm: what a pry notch is drawn over what the blade needs
 DRAIN = 3.5 * mm  # a drain hole's least diameter (`FORM_2`)
 
 
@@ -97,6 +100,10 @@ class SlaSettings(Settings):
     pry_gap: tuple = setting(
         (12 * mm, 3 * mm, 1 * mm), '["12mm", "3mm", "1mm"]', "sla-way-under and resin.PryNotch: the gap a flat screwdriver needs, how "
         "wide,\nhow far under the part, how high (provisional)", read=_read_three)
+    roof_fill: Quantity = setting(
+        2 * mm, '"2mm"', "sla-way-under and resin.PryNotch: how far a roof over the build plate can fill in downward as the layers\n"
+        "above it are lit, at most: a quarter of what is above it, up to this; 0mm: not read (provisional: a notch 1mm high under\n"
+        "9mm of part closed)", unit="length", check=bad_length_or_zero)
     tilt: Quantity = setting(
         30 * deg, '"30deg"', "sla-orientation: how far it tries tilting a part off each of its axes (provisional)",
         unit="angle", check=_bad_overhang)
@@ -107,12 +114,18 @@ def long_lit(sla: SlaSettings) -> float:
     return (sla.bottom_layers + sla.transition_layers) * sla.layer_height.value
 
 
+def opening(high: float, fill: float, tall: float) -> float:
+    """How high (mm) to leave the space under a part whose top there is `tall` above the plate, for `high` of it to stay open:
+    its roof fills in by `FILLS` of the part above it, up to `fill`."""
+    return max(high, min(high + fill, (high + FILLS * tall) / (1 + FILLS)))
+
+
 def notch_size(sla: SlaSettings) -> tuple:
-    """`(wide, deep, high)` (mm) to draw a pry notch: `pry_gap`, and what the first layers' swelling takes off its sides
-    and back, with 0.5mm to spare."""
+    """`(wide, deep, high)` (mm) of a pry notch, `pry_gap` with `SPARE`, and what the first layers' swelling takes off its sides
+    and back: its height is what must stay open, the notch is drawn as high as `opening` says."""
     wide, deep, high = (q.value for q in sla.pry_gap)
-    lost = sla.first_layer_bevel.value + 0.5
-    return wide + 2 * lost, deep + lost, high
+    lost = sla.first_layer_bevel.value + SPARE
+    return wide + 2 * lost, deep + lost, high + SPARE
 
 
 def for_part(part, profile) -> tuple[SlaSettings, dict]:

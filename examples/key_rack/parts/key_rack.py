@@ -43,6 +43,7 @@ CORNERS = 1.155  # a hexagon's width across its corners, by that across its flat
 RIDE = 1.3  # how far over its step a hanging key's short arm runs, by its size: the bend rests on the hole's edge
 WALL = 5 * mm  # a rack's back
 TIP = (90 - LEAN) / 2  # degrees from upright that a rack's every wall climbs, as it prints
+RIM_OUT = 4 * mm  # how far a rack's top edge stands forward of its back: the wider foot it prints on, or its steps could pull it off
 NOTCH = (13.8 * mm, 2.9 * mm, 1 * mm)  # under a part's edge, wide, deep and high: 2mm of a scraper once the first layers swell
 SUNK = 0.7 * mm
 BEVEL = 0.5 * mm  # round what lies on the plate: the first layers swell, and a scraper needs a way in
@@ -159,8 +160,8 @@ class Rack(Part):
         self.groove = Extrude(dovetail(SLACK).on(self.top), BACK + 10 * mm, cut=True)
         self.mouth = Extrude(dovetail(SLACK + 0.4 * mm).on(self.top), 11 * mm, cut=True)  # its end on the plate, which swells
         down = tuple(-c for c in self.print_direction)
-        self.under = Datum.frame(at=(-36 * mm, -PAD, brow(PAD)), normal=down, up="+y")
-        self.notch = pry(self.under)
+        for i, x in enumerate((-36 * mm, 36 * mm)):
+            self.add(f"notch_{i}", pry(self.add(f"under_{i}", Datum.frame(at=(x, -PAD, brow(PAD)), normal=down, up="+y"))))
         lean = radians(LEAN)
         for i, (step, (middle, front, high, _)) in enumerate(zip(places(self.sizes), terrace(self.sizes))):
             self.add(f"face_{i}", Datum.frame(at=(0 * mm, -PAD - front, high - LOW / 2), normal="-y"))
@@ -194,7 +195,9 @@ def pry(on) -> Extrude:
 def zigzag(terrace: list) -> Sketch:
     """A rack from its end: the back, then the steps down and out to -y."""
     slope, thick = tan(radians(LEAN)), TREAD / cos(radians(LEAN))
-    over, under = [(WALL, brow(PAD + WALL))], []
+    tip, up = WALL + RIM_OUT, 1.5 * mm
+    over = [(tip, brow(PAD + tip)), (tip + up * sin(radians(TIP)), brow(PAD + tip) - up * cos(radians(TIP))), (WALL, brow(PAD + WALL) - 7 * mm)]
+    under = []
     out = WALL
     for _, front, high, drop in terrace:
         behind = high + (front - out) * slope

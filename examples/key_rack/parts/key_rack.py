@@ -7,13 +7,14 @@ says what size a key is. All printed in resin, with no supports.
 - The large keys are at the front. Steps lean by `LEAN` and each stands far enough out that a key of `long(size)` ends
   before the post's face; each drops far enough that its keys pass under the short arms of the step behind.
 - The gauge is the one that must be right. A key's size is the narrowest slot it goes into, flat to flat. Sizes nearer
-  than `APART` share a slot: a printed slot can't tell 5/32in (3.97mm) from 4mm. Calipers can, mostly.
+  than `APART` share a slot: a printed slot can't tell 5/32in (3.97mm) from 4mm. Calipers can, mostly. Only
+  a slot's upper front part measures: the rest stands back, as the first one printed closed up there.
 - The marks are sunk, to be filled with paint: one colour for metric, another for inch.
 - A `Mount` bolts to a post of steel shelving with one M5x16, its washer and nut. Two lugs plug in beside the tongue in the
   post's opening, so it can't turn. A rack slides down onto the mount's dovetail and rests on its shelf. Any holder with
   `dovetail(SLACK)` cut down its back goes on the same mount.
 - A rack prints tipped forward on its back's top edge, cut to stand flat: tipped halfway between them, its steps and the
-  drops between them all climb at `TIP` from upright, so nothing needs a support. A notch lets a scraper under it.
+  drops between them all climb at `TIP` from upright, so nothing needs a support. A notch lets a flat screwdriver under it, to twist.
 
     uv run aicad build examples/key_rack/parts/key_rack.py
 """
@@ -21,7 +22,7 @@ from math import cos, radians, sin, sqrt, tan
 
 from aicad import (M5, Assembly, Chamfer, Datum, Extrude, Holes, Length, Part, Sketch, Spine, Sweep, check, hole,
                    mm, no_interference, polar)
-from aicad.kits import slicing
+from aicad.kits import resin, slicing
 
 INCH = 25.4 * mm
 METRIC = {"1.5": 1.5 * mm, "2": 2 * mm, "2.5": 2.5 * mm, "3": 3 * mm, "4": 4 * mm, "5": 5 * mm, "6": 6 * mm, "7": 7 * mm,
@@ -37,16 +38,17 @@ TREAD = 5 * mm  # a step's thickness, square to it
 RISER = 3 * mm  # between two steps
 RIM = 3.2 * mm  # before and behind a hole
 LOW = 9 * mm  # the least drop between steps: its face carries the marks
-LEAST = 3 * mm  # the smallest hole: narrower could cure shut
-EASY = 0.6 * mm  # how much wider a hole is than its key, corner to corner: it need not be a close fit
+LEAST = 3.5 * mm  # the smallest hole: narrower holds on to its resin, which sets in it
+EASY = 1 * mm  # how much wider a hole is than its key, corner to corner: it need not be a close fit, and resin left in it narrows it
 CORNERS = 1.155  # a hexagon's width across its corners, by that across its flats
 RIDE = 1.3  # how far over its step a hanging key's short arm runs, by its size: the bend rests on the hole's edge
 WALL = 5 * mm  # a rack's back
 TIP = (90 - LEAN) / 2  # degrees from upright that a rack's every wall climbs, as it prints
-RIM_OUT = 4 * mm  # how far a rack's top edge stands forward of its back: the wider foot it prints on, or its steps could pull it off
-NOTCH = (13.8 * mm, 2.9 * mm, 1 * mm)  # under a part's edge, wide, deep and high: 2mm of a scraper once the first layers swell
+RIM_OUT = 4.5 * mm  # how far a rack's top edge stands forward of its back: the wider foot it prints on, or its steps could pull it off
+NOTCH = (13.8 * mm, 3.9 * mm, 1 * mm)  # under a rack's edge, wide, deep and high: a big flat screwdriver, twisted, frees it
 SUNK = 0.7 * mm
-BEVEL = 0.5 * mm  # round what lies on the plate: the first layers swell, and a scraper needs a way in
+BEVEL = 0.8 * mm  # round what lies on the plate: the long light of the first layers, and the 8 that fade from it, swells 0.65mm of them
+MOUTH, MOUTH_DEEP = 0.6 * mm, 1.5 * mm  # how much wider a groove is where it met the plate, and for how far: the first one jammed there
 
 # the shelving's post, as measured: a round opening, and set back in it a tongue with the bolt's hole
 OPENING = 17 * mm
@@ -59,7 +61,7 @@ LUG = 2.5 * mm
 NECK, NECK_DEEP = 16 * mm, 2.2 * mm
 FLARE = 3 * mm  # how far it widens, each side
 TAIL_DEEP = 6 * mm
-SLACK = 0.2 * mm  # all round it
+SLACK = 0.25 * mm  # all round it: 0.2 printed with no wobble, and a little too tight
 PLATE = 4 * mm  # the mount's, which also holds a rack's ends clear of the bolt heads beside the post
 SHELF = 4 * mm
 TALL = 34 * mm  # the dovetail
@@ -72,6 +74,8 @@ EASE = 0.08 * mm  # how much wider a slot is than its key
 CARD = 3 * mm  # the gauge's thickness
 LAND = 5.5 * mm  # between its slots
 REACH = 13 * mm  # how deep they are
+WIDER = 0.6 * mm  # how far a slot stands back, each side, where the first printed one closed up into a V:
+BLIND, UNDER = 4 * mm, 1.2 * mm  # in its closed end, which holds resin, and along the plate, where the long first light swells it
 
 
 def bore(size: Length) -> Length:
@@ -158,10 +162,13 @@ class Rack(Part):
         self.foot = Chamfer(BEVEL, edges_of=self.steps.side[1])
         self.top = Datum.frame(at=(0 * mm, 0 * mm, BACK + 10 * mm), normal="+z")
         self.groove = Extrude(dovetail(SLACK).on(self.top), BACK + 10 * mm, cut=True)
-        self.mouth = Extrude(dovetail(SLACK + 0.4 * mm).on(self.top), 11 * mm, cut=True)  # its end on the plate, which swells
-        down = tuple(-c for c in self.print_direction)
-        for i, x in enumerate((-36 * mm, 36 * mm)):
-            self.add(f"notch_{i}", pry(self.add(f"under_{i}", Datum.frame(at=(x, -PAD, brow(PAD)), normal=down, up="+y"))))
+        self.mouth = Extrude(dovetail(SLACK + MOUTH).on(self.top), 10 * mm + MOUTH_DEEP, cut=True)
+        # by the corners, which lift first; not a `resin.PryNotch`, which needs a side square to the plate
+        wide, deep, high_up = NOTCH
+        down, near = tuple(-c for c in self.print_direction), across / 2 - BEVEL - 4 * mm - wide / 2
+        for i, x in enumerate((-near, near)):
+            on = self.add(f"under_{i}", Datum.frame(at=(x, -PAD, brow(PAD)), normal=down, up="+y"))
+            self.add(f"notch_{i}", Extrude(Sketch.rect(wide, 2 * deep).on(on), high_up, cut=True))
         lean = radians(LEAN)
         for i, (step, (middle, front, high, _)) in enumerate(zip(places(self.sizes), terrace(self.sizes))):
             self.add(f"face_{i}", Datum.frame(at=(0 * mm, -PAD - front, high - LOW / 2), normal="-y"))
@@ -184,12 +191,6 @@ class Rack(Part):
 def brow(out: Length) -> Length:
     """How high a rack's top edge is, `out` from the mount: the slope it stands on while it prints."""
     return BACK + out * tan(radians(TIP))
-
-
-def pry(on) -> Extrude:
-    """A scraper's way in under an edge on the plate, which lies along u at `on`'s origin with the part to its -v."""
-    wide, deep, high = NOTCH
-    return Extrude(Sketch.rect(wide, 2 * deep).on(on), high, cut=True)
 
 
 def zigzag(terrace: list) -> Sketch:
@@ -277,6 +278,7 @@ class Gauge(Part):
         self.long = max(sum(p, 24 * mm) for p in pitches)
         self.deep = 64 * mm
         self.card = Extrude(rounded(self.long, self.deep, 3 * mm), CARD)
+        self.low = Datum.frame(at=(0 * mm, 0 * mm, UNDER), normal="+z")
         for r, (row, pitch) in enumerate(zip(rows, pitches)):
             side = 1 if r == 0 else -1  # the small sizes along the back edge
             x = -sum(pitch, 0 * mm) / 2
@@ -287,12 +289,14 @@ class Gauge(Part):
                 mid, x = x + p / 2, x + p
                 y = side * (self.deep / 2 - REACH / 2 + 1 * mm)
                 self.add(f"slot_{r}_{i}", Extrude(Sketch.rect(size + EASE, REACH + 2 * mm).on(self.card.end, offset=(mid, y)), CARD, cut=True))
+                back = side * (self.deep / 2 - REACH + BLIND / 2)
+                self.add(f"blind_{r}_{i}", Extrude(Sketch.rect(size + 2 * WIDER, BLIND).on(self.card.end, offset=(mid, back)), CARD, cut=True))
+                self.add(f"under_{r}_{i}", Extrude(Sketch.rect(size + 2 * WIDER, REACH + 2 * mm).on(self.low, offset=(mid, y)), UNDER, cut=True))
                 for what, name, at in (("mm", metric, 16.5 * mm), ("in", inch, 24.5 * mm)):
                     if name:
                         sunk(self, f"{what}_{r}_{i}", [mark.on(self.card.end, offset=(mid, side * (self.deep / 2 - at) + up))
                                                        for mark, up in marks(name, 4.8 * mm)])
-        self.under = Datum.frame(at=(-self.long / 2, 0 * mm, 0 * mm), normal="-z", up="-x")
-        self.notch = pry(self.under)
+        self.notches = resin.PryNotch(self.card.start, self.card.side[3])
         self.foot = Chamfer(BEVEL, edges_of=self.card.start)
         self.allow("thin-wall", reason=MARKED)
         self.allow("sla-large-layer", reason="60 layers, over a quarter of the Saturn 2's plate")
@@ -319,7 +323,8 @@ class Mount(Part):
         self.plate = Extrude(Sketch.rect(PAD_WIDE, PLATE).on(self.foot_plane, offset=(0 * mm, -PLATE / 2)), SHELF + TALL)
         self.shelf = Extrude(Sketch.rect(PAD_WIDE, PLATE + TAIL_DEEP).on(self.foot_plane, offset=(0 * mm, front / 2)), SHELF)
         self.tail = Extrude(dovetail(0 * mm).on(self.rest, offset=(0 * mm, -PLATE)), TALL)
-        self.foot = Chamfer(BEVEL, edges_of=self.shelf.start)
+        self.foot = Chamfer(0.5 * mm, edges_of=self.shelf.start)
+        self.allow("sla-first-layers", reason="printed so, it fits the post: nothing at its foot mates")
         self.lead = Chamfer(1 * mm, edges_between=(self.tail.end, self.tail.side[4]))  # finds its way into the groove
         self.bolt = Holes(hole.clearance(M5), at=[(0 * mm, 0 * mm)]).through(self.plate.side["+v"])
         self.head = Extrude(Sketch.circle(5.4 * mm).on(self.nose), TAIL_DEEP + 0.2 * mm, cut=True)
@@ -333,15 +338,20 @@ class Mount(Part):
 
 
 class GrooveTest(Part):
-    """A slice of a rack's groove, to try on the mount before a rack is printed."""
+    """A slice of a rack's groove, to try on the mount before a rack is printed. Its groove widens where it met the plate, as a rack's does."""
 
     print_direction = (0, 0, 1)
 
     def build(self):
-        self.pad = Extrude(Sketch.rect(PAD_WIDE, PAD + 1.8 * mm).at(0 * mm, -(PAD + 1.8 * mm) / 2), 8 * mm)
+        deep = PAD + 6 * mm
+        self.pad = Extrude(Sketch.rect(PAD_WIDE, deep).at(0 * mm, -deep / 2), 8 * mm)
+        self.notch = resin.PryNotch(self.pad.start, self.pad.side["-v"])
+        self.foot = Chamfer(BEVEL, edges_of=self.pad.start)
         self.top = Datum.frame(at=(0 * mm, 0 * mm, 8 * mm), normal="+z")
         self.groove = Extrude(dovetail(SLACK).on(self.top), 8 * mm, cut=True)
-        self.foot = Chamfer(BEVEL, edges_of=self.pad.start)
+        self.bottom = Datum.frame(at=(0 * mm, 0 * mm, MOUTH_DEEP), normal="+z")
+        self.mouth = Extrude(dovetail(SLACK + MOUTH).on(self.bottom), MOUTH_DEEP, cut=True)
+        self.allow("sla-first-layers", reason="`mouth` widens the groove where it meets the plate, and nothing else there fits anything")
 
     def checks(self):
         yield slicing.prints_ok(self, supports="none")

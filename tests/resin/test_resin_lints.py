@@ -520,3 +520,74 @@ def test_a_notch_whose_side_leans_or_whose_size_is_short_is_refused():
 
     (d,) = [d for d in build(Same(), PRINTER).diagnostics if d.level == "error"]
     assert d.code == "bad-feature-args" and "square" in d.message
+
+
+class Marked(Part):
+    """A block with one mark in or on its top."""
+
+    def build(self):
+        self.block = Box(30 * mm, 30 * mm, 12 * mm)
+        self.mark(self.block.top)
+
+
+def _hard_to_wash(mark, profile=PRINTER) -> list:
+    built = build(type("M", (Marked,), {"mark": mark})(), profile)
+    assert not [d for d in built.diagnostics if d.level == "error"]
+    return _of(built, "sla-hard-to-wash")
+
+
+def _cut(sketch, deep: float, at=(0 * mm, 0 * mm)):
+    def mark(self, top):
+        self.pocket = Extrude(sketch.on(top, offset=at), deep * mm, cut=True)
+    return mark
+
+
+def _ring(across: float):
+    def mark(self, top):
+        self.ring = Extrude(Sketch.circle((across / 2 + 1) * mm).on(top), 0.6 * mm)
+        self.middle = Extrude(Sketch.circle(across / 2 * mm).on(self.ring.end), 0.6 * mm, cut=True)
+    return mark
+
+
+@pytest.mark.parametrize("raised", [True, False])
+def test_a_letter_holds_resin_sunk_or_in_the_loop_of_a_raised_one(raised):
+    def mark(self, top):
+        self.letter = Extrude(Sketch.text("D", 5 * mm).on(top), 0.6 * mm, cut=not raised)
+    (d,) = _hard_to_wash(mark)
+    assert "letter" in d.message and "[sla] brush_gap, aicad's provisional default" in d.message
+    assert 0.5 < d.measured.value < 2
+
+
+@pytest.mark.parametrize("mark, held", [
+    (_ring(1.5), True), (_ring(2.5), False),  # the space inside a raised ring
+    (_cut(Sketch.rect(1.5 * mm, 8 * mm), 3), True), (_cut(Sketch.rect(2.5 * mm, 8 * mm), 3), False),
+    (_cut(Sketch.rect(1.5 * mm, 8 * mm), 0.3), False),  # shallow
+    (_cut(Sketch.rect(1.5 * mm, 8 * mm), 3, (0 * mm, 13 * mm)), True),  # closed at one end
+    (_cut(Sketch.rect(1.5 * mm, 40 * mm), 3), True), (_cut(Sketch.rect(1.5 * mm, 40 * mm), 1), False),  # a groove, deep and not
+    (_cut(Sketch.circle(0.75 * mm), 12), True), (_cut(Sketch.circle(1.25 * mm), 12), False),  # right through
+    (_cut(Sketch.rect(20 * mm, 40 * mm), 3), False),  # an open step's inside corners
+    (_cut(Sketch.rect(20 * mm, 20 * mm), 3), False),  # a wide pocket's
+])
+def test_a_place_walled_in_and_narrower_than_a_brush_is_hard_to_wash(mark, held):
+    assert bool(_hard_to_wash(mark)) is held
+
+
+def test_a_wide_pocket_is_hard_to_wash_only_where_it_narrows():
+    def mark(self, top):
+        self.pocket = Extrude(Sketch.rect(12 * mm, 12 * mm).on(top), 3 * mm, cut=True)
+        self.arm = Extrude(Sketch.rect(8 * mm, 1 * mm).on(top, offset=(8 * mm, 0 * mm)), 3 * mm, cut=True)
+    (d,) = _hard_to_wash(mark)
+    assert d.measured.value == pytest.approx(1, abs=0.05) and "arm" in d.message
+
+
+def test_the_space_a_brush_needs_is_the_projects_and_zero_reads_none(tmp_path):
+    slot = _cut(Sketch.rect(2.5 * mm, 8 * mm), 3)
+    assert _hard_to_wash(slot, _profile(tmp_path, '[sla]\nbrush_gap = "3mm"\n'))
+    assert not _hard_to_wash(_cut(Sketch.rect(1 * mm, 8 * mm), 3), _profile(tmp_path, '[sla]\nbrush_gap = "0mm"\n'))
+
+
+def test_hard_to_wash_is_allowed_on_the_mark_that_keeps_its_resin():
+    def mark(self, top):
+        self.pocket = Extrude(Sketch.rect(1 * mm, 8 * mm).on(top), 3 * mm, cut=True)
+        self.allow("sla-hard-to-wash", on=self.pocket, reason="nothing goes in it")
+    assert all(d.suppressed_reason for d in _hard_to_wash(mark))

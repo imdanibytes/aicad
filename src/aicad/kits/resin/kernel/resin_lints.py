@@ -5,7 +5,7 @@ part's resin's own, else `[sla]`'s.
 
 A finding of `sla-supports-inside` or `sla-suction-cup` flags the faces it is read off, one finding per feature, its
 worst place and the count, so `allow(code, on=self.<feature>, reason=...)` covers it. `sla-first-layers` is one finding
-over the whole plate, flagging every face of it. A layer's area is no one feature's: `sla-large-layer` is allowed for
+over the whole plate, flagging every face of it, and `sla-hard-to-wash` one over the whole part. A layer's area is no one feature's: `sla-large-layer` is allowed for
 the part."""
 import math
 
@@ -20,12 +20,13 @@ from aicad.kernel.faces import FaceKey, area, centroid, edges_of, faces_of, is_p
 from aicad.kernel.lint_common import face_names, face_sources, diag, face_diag, mm_text, tight_bounds, into_axis
 from aicad.kernel.cnc_brep import normal_at
 from aicad.kits.resin.kernel.resin_layers import FLAT, LayerReading, face_near, read
+from aicad.kits.resin.kernel.unwashed import unwashed
 from aicad.kits.resin.kernel.way_under import Removal, off_the_plate
 from aicad.kits.resin.resin_settings import DRAIN, for_part, long_lit
 from aicad.process import print_direction_of
 
 CODES = ("sla-supports-inside", "sla-suction-cup", "sla-large-layer", "sla-first-layers", "sla-way-under",
-         "sla-orientation", "sla-build-volume")
+         "sla-hard-to-wash", "sla-orientation", "sla-build-volume")
 COARSE = 128  # cubes along the longest side when the ways up are compared: about 30 readings of one part
 BEVEL = math.sin(math.radians(15.0))  # an edge's face leaning out over the plate by less than this is upright
 NAMED = 6  # the most features a finding over the whole plate names
@@ -168,11 +169,9 @@ def _made(node, profile) -> list:
                         measured=Quantity(r.largest, "area"), expected=Bound("<=", sla.max_layer_area)))
     bare = _unbevelled(shape, up, sla) if r.on_plate else []
     if bare:
-        named = sorted({min(made) for f, _ in bare if (made := {str(t.feature) for t in source.table.get(FaceKey(f), ())})})
-        more = f" and {len(named) - NAMED} more features" if len(named) > NAMED else ""
         out.append(face_diag("warning", "sla-first-layers", part,
-                             f"{len(bare)} faces rise from the build plate with no bevel past the first layers ({', '.join(named[:NAMED])}"
-                             f"{more}): the first {mm_text(long_lit(sla))} gets extra exposure ({sla.bottom_layers} bottom layers and "
+                             f"{len(bare)} faces rise from the build plate with no bevel past the first layers ({_made_by(source, [f for f, _ in bare])}"
+                             f"): the first {mm_text(long_lit(sla))} gets extra exposure ({sla.bottom_layers} bottom layers and "
                              f"{sla.transition_layers} that fade), which swells edges outward and holes inward, so a fit jams "
                              f"there; fix: bevel those that must fit by {mm_text(math.ceil(10 * _bevel(sla) - 1e-6) / 10)} or more "
                              f"(limit: {said['first_layer_bevel']})", source, [f for f, _ in bare],
@@ -190,11 +189,22 @@ def _made(node, profile) -> list:
                         f"plate>, <a flat side>), put less of it on the plate{taller} (limits: "
                         f"{said['max_hand_hold']}; {said['max_stuck_area']}; {said['roof_fill']})",
                         measured=Quantity(off.hold, "area"), expected=Bound("<=", sla.max_hand_hold)))
+    shut = unwashed(shape, sla.brush_gap.value)
+    if shut:
+        least = shut[0]
+        walls = [f for p in shut for f in (*p.walls, *([p.floor] if p.floor else []))]
+        many = f"{len(shut)} narrow places" if len(shut) > 1 else "a narrow place"
+        out.append(face_diag("warning", "sla-hard-to-wash", part,
+                             f"a brush can't get into {many} walled in at the sides ({_made_by(source, walls)}), the "
+                             f"narrowest {mm_text(least.wide)} across and {mm_text(least.deep)} deep: resin can stay there through the wash and "
+                             f"cure; fix: make them {sla.brush_gap} or more across, curves included, or shallower, or open one side "
+                             f"(limit: {said['brush_gap']})", source, walls, location=least.point,
+                             measured=Quantity(least.wide, "length"), expected=Bound(">=", sla.brush_gap)))
     over = over_volume(r, sla.build_volume)
     if over:
         out.append(diag(WARNING, "sla-build-volume", part, f"printed this way up, {' and '.join(over)} ([sla] "
                         f"build_volume); fix: split the part, turn it, or print it on a larger printer"))
-    if any(d.code not in ("sla-first-layers", "sla-way-under") for d in out):
+    if any(d.code not in ("sla-first-layers", "sla-way-under", "sla-hard-to-wash") for d in out):
         out += _orientation(part, shape, r, sla)
     return out
 
@@ -206,6 +216,12 @@ def plate_faces(shape, up) -> tuple:
     floor = tight_bounds(shape, frame)[2]
     return ({FaceKey(f) for f in faces_of(shape) if is_planar(f) and dot(plane_normal(f), d) < FLAT - 1
              and dot(centroid(f), d) < floor + 1e-4}, d, frame, floor)
+
+
+def _made_by(source, faces) -> str:
+    """The features that made `faces`, `NAMED` of them by name."""
+    named = sorted({min(made) for f in faces if (made := {str(t.feature) for t in source.table.get(FaceKey(f), ())})})
+    return ", ".join(named[:NAMED]) + (f" and {len(named) - NAMED} more features" if len(named) > NAMED else "")
 
 
 def _bevel(sla) -> float:

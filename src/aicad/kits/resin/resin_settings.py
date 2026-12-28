@@ -21,7 +21,7 @@ FORM_2 = Source("Formlabs, Design specifications for 3D models (Form 2)", "Clear
                 "and 3mm thick), drain hole 3.5mm", "maker",
                 url="https://formlabs.com/global/support/Design-Specs/")
 PROVISIONAL = ("max_cup_area", "max_layer_area", "first_layer_bevel", "tilt", "max_hand_hold", "max_stuck_area", "pry_gap",
-               "roof_fill")
+               "roof_fill", "brush_gap")
 FILLS = 0.25  # of the part above a roof, how much of it fills in below (`roof_fill`): 2mm of part left a 1mm notch open, 9mm did not
 SPARE = 0.5  # mm: what a pry notch is drawn over what the blade needs
 DRAIN = 3.5 * mm  # a drain hole's least diameter (`FORM_2`)
@@ -104,6 +104,9 @@ class SlaSettings(Settings):
         2 * mm, '"2mm"', "sla-way-under and resin.PryNotch: how far a roof over the build plate can fill in downward as the layers\n"
         "above it are lit, at most: a quarter of what is above it, up to this; 0mm: not read (provisional: a notch 1mm high under\n"
         "9mm of part closed)", unit="length", check=bad_length_or_zero)
+    brush_gap: Quantity = setting(
+        2 * mm, '"2mm"', "sla-hard-to-wash: the space a brush needs between walls to clean what is there; 0mm: not read\n"
+        "(provisional: on a printed coupon, pockets up to 1.5mm across kept their resin)", unit="length", check=bad_length_or_zero)
     tilt: Quantity = setting(
         30 * deg, '"30deg"', "sla-orientation: how far it tries tilting a part off each of its axes (provisional)",
         unit="angle", check=_bad_overhang)

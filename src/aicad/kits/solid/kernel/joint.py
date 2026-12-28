@@ -24,7 +24,7 @@ from aicad.analysis.kits import material_property
 from aicad.core.graph import ModelError
 from aicad.kernel.connections import graph
 from aicad.kernel.faces import FaceKey, edges_of, faces_of, smooth_edges, solids_of, volume
-from aicad.kernel.fillet_heal import concave
+from aicad.kernel.surfaces import concave
 from aicad.kernel.history import shapes_of
 from aicad.kernel.mass import grams_per_cm3
 from aicad.kernel.nondestructive import nd_cut

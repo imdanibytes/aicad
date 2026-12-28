@@ -16,17 +16,20 @@ from dataclasses import dataclass
 import numpy as np
 from OCP.BRep import BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Curve2d, BRepAdaptor_Surface
+from OCP.BRepClass import BRepClass_FaceClassifier
 from OCP.BRepGProp import BRepGProp_Face
 from OCP.BRepLProp import BRepLProp_SLProps
 from OCP.BRepTools import BRepTools
 from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap
 from OCP.GeomAbs import GeomAbs_CN
+from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
 from OCP.gp import gp_Dir, gp_Pnt, gp_Pnt2d, gp_Vec
 from OCP.IntTools import IntTools_FClass2d
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_IN, TopAbs_REVERSED
 from OCP.TopExp import TopExp
 from OCP.TopoDS import TopoDS
 
+from aicad.core.vec import Vec, add, cross, dot, norm, scale
 from aicad.kernel.faces import InSolid, edges_of
 from aicad.kernel.history import shapes_of
 from aicad.kernel.common import xyz_array as _v
@@ -292,6 +295,71 @@ def edge_faces(shape) -> list[tuple]:
         if len(unique) == 2:
             out.append((TopoDS.Edge(ancestors.FindKey(i)), unique[0], unique[1]))
     return out
+
+
+def _xyz(p) -> Vec:
+    return (p.X(), p.Y(), p.Z())
+
+
+def unit_or_none(a: Vec) -> Vec | None:
+    """`a` one long; None where it has no length."""
+    n = norm(a)
+    return None if n < 1e-12 else scale(a, 1 / n)
+
+
+def normal_near(face, point: Vec) -> tuple[Vec, Vec] | None:
+    """`face`'s outward normal at the point of its surface nearest `point`, and that point."""
+    proj = GeomAPI_ProjectPointOnSurf(gp_Pnt(*point), BRep_Tool.Surface_s(face))
+    if proj.NbPoints() == 0:
+        return None
+    u, v = proj.LowerDistanceParameters()
+    props = BRepLProp_SLProps(BRepAdaptor_Surface(face, False), u, v, 1, 1e-6)
+    if not props.IsNormalDefined():
+        return None
+    n = _xyz(props.Normal())
+    return (scale(n, -1) if face.Orientation() == TopAbs_REVERSED else n), _xyz(proj.NearestPoint())
+
+
+def edge_frame(edge, t: float = 0.5) -> tuple[Vec, Vec | None]:
+    """The point at fraction `t` of `edge`'s parameter and its unit tangent there."""
+    curve = BRepAdaptor_Curve(edge)
+    a, b = curve.FirstParameter(), curve.LastParameter()
+    p, d = gp_Pnt(), gp_Vec()
+    curve.D1(a + (b - a) * t, p, d)
+    return _xyz(p), unit_or_none(_xyz(d))
+
+
+def into_face(face, p: Vec, t: Vec) -> Vec | None:
+    """The unit direction in `face` at `p` (on one of its edges, tangent `t`), across the edge, into the face."""
+    found = normal_near(face, p)
+    if found is None:
+        return None
+    d = unit_or_none(cross(found[0], t))
+    if d is None:
+        return None
+    surface = BRep_Tool.Surface_s(face)
+    for step in (1e-3, 1e-2):
+        for sign in (1, -1):
+            proj = GeomAPI_ProjectPointOnSurf(gp_Pnt(*add(p, scale(d, sign * step))), surface)
+            if proj.NbPoints() == 0:
+                continue
+            u, v = proj.LowerDistanceParameters()
+            if BRepClass_FaceClassifier(face, gp_Pnt2d(u, v), 1e-7).State() == TopAbs_IN:
+                return scale(d, sign)
+    return None
+
+
+def concave(face_a, face_b, edge) -> bool | None:
+    """Whether `edge` between `face_a` and `face_b` is an inside corner (the free space between the faces is less
+    than a half space); None where it cannot be read (a tangent or degenerate edge)."""
+    p, t = edge_frame(edge)
+    if t is None:
+        return None
+    found, d_b = normal_near(face_a, p), into_face(face_b, p, t)
+    if found is None or d_b is None:
+        return None
+    s = dot(found[0], d_b)
+    return None if abs(s) < 1e-6 else s > 0
 
 
 def sharpest_edge(shape, keep=lambda face: True, samples: int = 7) -> tuple[float, object, object, tuple] | None:

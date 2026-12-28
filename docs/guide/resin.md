@@ -39,6 +39,7 @@ A resin may give `min_wall`, `max_overhang`, `max_ledge`, `max_bridge`, `max_cup
 | `sla-large-layer` | one layer that cures more than `max_layer_area` | a tilt, slots that break the area up, or a slow lift and an `allow` |
 | `sla-first-layers` | an edge on the build plate with no bevel, or one lower than the layers that get extra exposure, which swells them | `Chamfer(0.7 * mm, edges_of=...)`, and a tapered lead on each hole there |
 | `sla-way-under` | a part flat on the plate, too low to lever off by hand and with no notch for a screwdriver | `resin.PryNotch(...)`, a bevel 6mm high, less of it on the plate, or a taller way up |
+| `sla-hard-to-wash` | a place walled in at the sides and too narrow for a brush, where resin stays through the wash | larger lettering, a wider slot or one open at its end, a larger curve, or a shallower mark |
 | `sla-build-volume` | a part too large for the printer this way up | turn it or split it |
 | `sla-orientation` | (info) a way up with fewer of these warnings | the `print_direction` it names |
 
@@ -86,6 +87,14 @@ A low, flat print holds hard to the build plate, a small one too. A hand levers 
 **A low notch closes.** Its roof fills in as the layers above it are printed. On two real prints, a notch drawn 1mm high took a screwdriver under 2mm of part, and filled in to about 0.05mm under 9mm of it. Why is not proven: light going on through the part, half-set resin that washing doesn't reach, or both. So aicad allows for a quarter of what is above the roof, up to `[sla] roof_fill` (2mm), a rule that rests on those two prints. The notch comes out 1.8mm high in a card 3mm thick, 2.8mm in a part 8mm tall and 3.5mm in one over 11mm. `sla-way-under` holds a notch of your own to the same rule. Where a hollow lies over the notch, make the floor between them thick enough for a screwdriver to lift by, 1.5mm or more.
 
 The shape is half of it. The first layers' long exposure sets the grip: hold it to what the resin's maker gives for a printer like yours, and [shorten it a few seconds at a time](https://doc.mango3d.io/doc/j3d-tech-s-guide-to-resin-printing/printer-calibration/burn-in-layers-bottom-layers-calibration/) until prints come off and still hold. Never use a razor blade: it snaps.
+
+## Shapes a brush can clean
+
+Resin that the wash leaves behind cures onto the part. A test coupon had 5mm letters and 0.8mm ridges, 0.6mm deep or high, facing five ways. After washing and brushing, the resin was left in small walled-in places: in the sunk D, and just as much in the closed middle of the raised D. Raising the lettering doesn't help by itself.
+
+`sla-hard-to-wash` finds such places: narrower than `[sla] brush_gap` (2mm) and walled in at the sides, like a letter's stroke or loop, a slot's closed end, a tight inward curve or a small hole. Rounding a corner helps only where the curve is large enough for the brush. The 2mm is a guess: the coupon's pockets were up to 1.5mm across. Set your own as your prints show.
+
+It passes an open corner, which a brush reaches if you take care over it, and a groove no deeper than it is wide. It reads flat faces, so look yourself at lettering on a round one. The coupon's flat top came out cleanest and its face sloping up at 45deg worst. That is one print and the reason isn't known, but where you can choose, put fine detail on the flat top.
 
 ## Files
 

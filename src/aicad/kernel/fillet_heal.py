@@ -37,10 +37,8 @@ from OCP.BRepBuilderAPI import (
     BRepBuilderAPI_MakeFace,
     BRepBuilderAPI_MakeVertex,
 )
-from OCP.BRepClass import BRepClass_FaceClassifier
 from OCP.BRepClass3d import BRepClass3d_SolidClassifier
 from OCP.BRepFilletAPI import BRepFilletAPI_MakeFillet
-from OCP.BRepLProp import BRepLProp_SLProps
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
 from OCP.BRepTools import BRepTools
 from OCP.collections import (
@@ -56,12 +54,12 @@ from OCP.GeomAbs import (
     GeomAbs_Torus,
 )
 from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
-from OCP.gp import gp_Dir, gp_Pln, gp_Pnt, gp_Pnt2d, gp_Vec
-from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_IN, TopAbs_REVERSED
+from OCP.gp import gp_Dir, gp_Pln, gp_Pnt, gp_Vec
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_IN
 from OCP.TopExp import TopExp
 from OCP.TopoDS import TopoDS
 
-from aicad.core.vec import Vec, add, cross, dot, norm, scale, sub
+from aicad.core.vec import Vec, add, dot, scale, sub
 from aicad.kernel.common import distance
 from aicad.kernel.faces import (
     FaceKey,
@@ -78,6 +76,7 @@ from aicad.kernel.marched import marched
 from aicad.kernel.nondestructive import BooleanFailed, nd_cut, nd_fuse, nd_split
 from aicad.kernel import ops  # the module, read at call time: ops imports blend_ops, which imports this
 from aicad.kernel.paste import pasted
+from aicad.kernel.surfaces import concave, edge_frame, into_face, normal_near, unit_or_none
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag, TagTable, between
 
@@ -94,67 +93,7 @@ def _v(p) -> Vec:
     return (p.X(), p.Y(), p.Z())
 
 
-def _unit(a: Vec) -> Vec | None:
-    n = norm(a)
-    return None if n < 1e-12 else scale(a, 1 / n)
-
-
 # --- geometry ------------------------------------------------------------------------------------------------------
-
-
-def _normal(face, point: Vec) -> tuple[Vec, Vec] | None:
-    """`face`'s outward normal at the point of its surface nearest `point`, and that point."""
-    proj = GeomAPI_ProjectPointOnSurf(gp_Pnt(*point), BRep_Tool.Surface_s(face))
-    if proj.NbPoints() == 0:
-        return None
-    u, v = proj.LowerDistanceParameters()
-    props = BRepLProp_SLProps(BRepAdaptor_Surface(face, False), u, v, 1, 1e-6)
-    if not props.IsNormalDefined():
-        return None
-    n = _v(props.Normal())
-    return (scale(n, -1) if face.Orientation() == TopAbs_REVERSED else n), _v(proj.NearestPoint())
-
-
-def _frame(edge, t: float = 0.5) -> tuple[Vec, Vec | None]:
-    """The point at fraction `t` of `edge`'s parameter and its unit tangent there."""
-    curve = BRepAdaptor_Curve(edge)
-    a, b = curve.FirstParameter(), curve.LastParameter()
-    p, d = gp_Pnt(), gp_Vec()
-    curve.D1(a + (b - a) * t, p, d)
-    return _v(p), _unit(_v(d))
-
-
-def _into(face, p: Vec, t: Vec) -> Vec | None:
-    """The unit direction in `face` at `p` (on one of its edges, tangent `t`), across the edge, into the face."""
-    found = _normal(face, p)
-    if found is None:
-        return None
-    d = _unit(cross(found[0], t))
-    if d is None:
-        return None
-    surface = BRep_Tool.Surface_s(face)
-    for step in (1e-3, 1e-2):
-        for sign in (1, -1):
-            proj = GeomAPI_ProjectPointOnSurf(gp_Pnt(*add(p, scale(d, sign * step))), surface)
-            if proj.NbPoints() == 0:
-                continue
-            u, v = proj.LowerDistanceParameters()
-            if BRepClass_FaceClassifier(face, gp_Pnt2d(u, v), 1e-7).State() == TopAbs_IN:
-                return scale(d, sign)
-    return None
-
-
-def concave(face_a, face_b, edge) -> bool | None:
-    """Whether `edge` between `face_a` and `face_b` is an inside corner (the free space between the faces is less
-    than a half space); None where it cannot be read (a tangent or degenerate edge)."""
-    p, t = _frame(edge)
-    if t is None:
-        return None
-    found, d_b = _normal(face_a, p), _into(face_b, p, t)
-    if found is None or d_b is None:
-        return None
-    s = dot(found[0], d_b)
-    return None if abs(s) < 1e-6 else s > 0
 
 
 def _box(shape, margin: float):
@@ -223,7 +162,7 @@ def _cut_off(solid, tool, outward) -> list | None:
     kept, pieces = [], _split(solid, [tool])
     for piece in pieces:
         points = [(f, q) for f in faces_of(piece) if (q := inner_point_of_face(f)) is not None]
-        looks = [(_normal(f, q), outward(q)) for f, q in points
+        looks = [(normal_near(f, q), outward(q)) for f, q in points
                  if distance(BRepBuilderAPI_MakeVertex(gp_Pnt(*q)).Vertex(), tool) < 1e-5]
         if all(mine is None or out is None or dot(mine[0], out) > 0 for mine, out in looks):
             kept.append(piece)
@@ -265,7 +204,7 @@ def _end_dir(edge, vertex) -> Vec | None:
     start = math.dist(at, _v(curve.Value(a))) <= math.dist(at, _v(curve.Value(b)))
     p, d = gp_Pnt(), gp_Vec()
     curve.D1(a if start else b, p, d)
-    t = _unit(_v(d))
+    t = unit_or_none(_v(d))
     return None if t is None else (scale(t, -1) if start else t)
 
 
@@ -291,10 +230,10 @@ def roll(shape, edge, r: float, rolled_with: list) -> tuple[Rolled | None, str]:
     if len(faces) != 2:
         return None, "the edge does not join two faces"
     a, b = faces
-    p, t = _frame(edge)
+    p, t = edge_frame(edge)
     if t is None:
         return None, "the edge has no direction"
-    d_a, d_b = _into(a, p, t), _into(b, p, t)
+    d_a, d_b = into_face(a, p, t), into_face(b, p, t)
     if d_a is None or d_b is None:
         return None, "its faces' directions across it cannot be read"
     if not concave(a, b, edge):
@@ -306,7 +245,7 @@ def roll(shape, edge, r: float, rolled_with: list) -> tuple[Rolled | None, str]:
         if made is None:
             return None, why
         return _ended(shape, ancestors, edge, (a, b), r, rolled_with, made.solid, made.blend, freeform=True)
-    probe = add(p, scale(_unit(add(d_a, d_b)), 0.2 * r))
+    probe = add(p, scale(unit_or_none(add(d_a, d_b)), 0.2 * r))
     wedges = [w for w in _split(box, [ext_a, ext_b]) if _inside(w, probe)]
     if len(wedges) != 1:
         return None, "its faces' surfaces do not close a wedge round it"
@@ -350,7 +289,7 @@ def _ended(shape, ancestors, edge, pair, r: float, rolled_with: list, solid, ble
         trims.append(c)
 
         def outward(q: Vec, c=c, way=1 if outside else -1) -> Vec | None:
-            found = _normal(c, q)
+            found = normal_near(c, q)
             return None if found is None else scale(found[0], way)
         kept = _cut_off(solid, ext, outward)
         if not kept:
@@ -400,7 +339,7 @@ def _mitre(solid, edge, other, r: float):
         out, back = _end_dir(edge, vertex), _end_dir(other, vertex)
         if out is None or back is None:
             continue
-        n = _unit(sub(out, back))
+        n = unit_or_none(sub(out, back))
         if n is None:
             continue
         at = _v(BRep_Tool.Pnt_s(vertex))
@@ -513,7 +452,7 @@ def images(edge, shape) -> list:
     """The edges of `shape` lying along `edge` (it, or what is left of it after other edges were rounded)."""
     samples = []
     for t in (0.1, 0.3, 0.5, 0.7, 0.9):
-        p, _ = _frame(edge, t)
+        p, _ = edge_frame(edge, t)
         samples.append(BRepBuilderAPI_MakeVertex(gp_Pnt(*p)).Vertex())
     x0, y0, z0, x1, y1, z1 = bounds(edge)
     found = []
@@ -524,7 +463,7 @@ def images(edge, shape) -> list:
         hits = [s for s in samples if distance(s, e) < 1e-5]
         if not hits:
             continue
-        mid = BRepBuilderAPI_MakeVertex(gp_Pnt(*_frame(e)[0])).Vertex()
+        mid = BRepBuilderAPI_MakeVertex(gp_Pnt(*edge_frame(e)[0])).Vertex()
         if distance(mid, edge) < 1e-5:
             found.append(e)
     return found

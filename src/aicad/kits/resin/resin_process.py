@@ -48,6 +48,15 @@ RESIN_LINTS = (
         "plate that flexes",
     ),
     LintInfo(
+        "sla-hard-to-wash", "warning", ("sla",),
+        "places walled in at the sides and narrower than [sla] brush_gap, where the resin stays through the wash: a sunk letter or "
+        "ridge, the loop of a raised letter, the closed end of a slot, a small hole. It reads flat faces. An open corner, a groove "
+        "no deeper than it is wide and a pocket no deeper than a quarter of its width pass. It says nothing of a slope or of how "
+        "hard the part is brushed",
+        "larger lettering, a wider slot or one open at its end, a larger curve, a shallower mark, or allow('sla-hard-to-wash', "
+        "on=..., reason=...) where what stays there does no harm",
+    ),
+    LintInfo(
         "sla-orientation", "info", ("sla",),
         "read only where supports inside, a suction cup, a large layer or the build volume "
         "warns: each of the part's six axes up, and each tilted by [sla] tilt four ways, ranked on a coarser grid "
@@ -67,7 +76,7 @@ SLA = Process(
     "sla", "resin printing (SLA, MSLA, DLP)", "sla",
     ("thin-wall", *(i.code for i in RESIN_LINTS), "hole-edge"),
     lints_module="aicad.kits.resin.kernel.resin_lints", lint_infos=RESIN_LINTS,
-    scopable=("thin-wall", "sla-supports-inside", "sla-suction-cup", "sla-first-layers", "hole-edge"),
+    scopable=("thin-wall", "sla-supports-inside", "sla-suction-cup", "sla-first-layers", "sla-hard-to-wash", "hole-edge"),
     printed=True, material_limits=tuple(LIMITS), plate=True, part_file="stl", colour="#E8892B",  # decision 15: printed orange
     pack="aicad.kits.resin.kernel.fab_resin",
     # a printed hole gains [fits] hole; a resin's layers are fine enough that a round hole needs no teardrop

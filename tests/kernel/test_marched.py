@@ -8,7 +8,8 @@ from aicad import Box, Datum, Extrude, Fillet, Part, Sketch, Skin, mm
 from aicad.core.graph import ModelError
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import area, edge_length, edges_of, faces_of, shared_edges, sound_solid, volume
-from aicad.kernel.fillet_heal import _normal, roll
+from aicad.kernel.fillet_heal import roll
+from aicad.kernel.surfaces import normal_near
 from aicad.kernel.marched import marched
 from aicad.kernel.nondestructive import nd_common
 
@@ -123,7 +124,7 @@ def test_two_runs_of_one_skin_meet_without_a_crease():
             for edge in shared_edges([a], [b]):
                 curve = BRepAdaptor_Curve(edge)
                 p = curve.Value((curve.FirstParameter() + curve.LastParameter()) / 2)
-                n, m = (_normal(k.face, (p.X(), p.Y(), p.Z()))[0] for k in (a, b))
+                n, m = (normal_near(k.face, (p.X(), p.Y(), p.Z()))[0] for k in (a, b))
                 assert sum(x * y for x, y in zip(n, m)) == pytest.approx(1, abs=1e-9)
     assert len(faces_of(body.shape)) >= 3
 

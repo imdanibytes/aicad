@@ -181,6 +181,7 @@ class Rack(Part):
         self.above = Datum.frame(at=(0 * mm, -PAD - WALL, BACK - 2 * mm), normal="-y")
         sunk(self, "title", [Sketch.text(self.word, 6 * mm).on(self.above)])
         self.allow("thin-wall", reason=MARKED)
+        self.allow("sla-hard-to-wash", reason=WASHED)
         self.allow("hole-edge", reason="keys hang in them, under 2N each: nothing is bolted there")
         self.allow("sla-first-layers", reason="`mouth` widens the groove where it meets the plate, and nothing else there fits anything")
 
@@ -237,6 +238,7 @@ def sunk(part, name: str, sketches: list) -> None:
 
 
 MARKED = "only between a mark's own strokes, where nothing bears: RISER less SUNK is left behind them"
+WASHED = "only the marks, which are filled with paint: the first gauge's came out sharp, and resin left in one harms nothing but its looks"
 
 
 def lugs(on) -> Extrude:
@@ -296,9 +298,10 @@ class Gauge(Part):
                     if name:
                         sunk(self, f"{what}_{r}_{i}", [mark.on(self.card.end, offset=(mid, side * (self.deep / 2 - at) + up))
                                                        for mark, up in marks(name, 4.8 * mm)])
-        self.notches = resin.PryNotch(self.card.start, self.card.side[3])
+        self.notches = resin.PryNotch(self.card.start, self.card.side[1])  # the end with no marks over them
         self.foot = Chamfer(BEVEL, edges_of=self.card.start)
-        self.allow("thin-wall", reason=MARKED)
+        self.allow("thin-wall", reason=f"{MARKED}; and 1.2mm over the notches, by the card's thickness")
+        self.allow("sla-hard-to-wash", reason=WASHED)
         self.allow("sla-large-layer", reason="60 layers, over a quarter of the Saturn 2's plate")
 
     def checks(self):
